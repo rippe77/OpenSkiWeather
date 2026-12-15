@@ -5,9 +5,9 @@
   const url = new URL(location.href);
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
-      !document.getElementById('liveTab')) {
+      !document.getElementById('liveTab') || !document.getElementById('buildInfo')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '12');
+      url.searchParams.set('reloadShell', '13');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -260,7 +260,56 @@ for (const id of ['layers', 'point']) {
 $('weekToggle').onclick = () => toggleWeek($('week').hidden);
 $('closeWeek').onclick = () => toggleWeek(false);
 $('retryPoint').onclick = () => loadPoint(true);
-$('aboutToggle').onclick = () => $('about').showModal();
+(() => {
+  const { revision, built } = $('buildInfo').dataset;
+  const check = $('checkBuild'), reload = $('reloadBuild'), status = $('buildStatus');
+  $('aboutToggle').onclick = $('apiVersion').onclick = () => {
+    $('about').showModal();
+    $('about').scrollTop = 0;
+    if (!check.hidden && !check.disabled) checkVersion();
+  };
+  if (!built) return; // The portable dist/ directory has no release metadata.
+
+  const format = (stamp) => new Date(stamp).toLocaleString('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit',
+    minute: '2-digit', second: '2-digit', timeZoneName: 'short',
+  });
+  const label = (sha) => sha ? sha.slice(0, 12) : 'Local build';
+  $('buildVersion').textContent = (revision ? 'Version ' : '') + label(revision);
+  $('buildVersion').title = revision;
+  $('buildTime').dateTime = built;
+  $('buildTime').textContent = 'Built ' + format(built);
+  $('buildTime').hidden = false;
+  $('apiVersion').textContent = label(revision);
+  $('apiVersion').hidden = false;
+  if (offlineMode) {
+    status.textContent = 'Offline · Showing saved version';
+    return;
+  }
+  reload.onclick = () => location.reload();
+  check.hidden = false;
+  check.onclick = checkVersion;
+  async function checkVersion() {
+    check.disabled = true;
+    reload.hidden = true;
+    status.textContent = 'Checking server…';
+    try {
+      const response = await fetch('./build.json', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+      if (!response.ok) throw Error();
+      const current = await response.json();
+      if (typeof current.revision !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})?$/.test(current.revision) ||
+          new Date(current.builtAt).toISOString() !== current.builtAt) throw Error();
+      const matches = revision === current.revision && built === current.builtAt;
+      status.textContent = matches ? 'Matches server version' :
+        'Different version on server · ' + label(current.revision) + ' · Built ' + format(current.builtAt);
+      reload.hidden = matches;
+    } catch {
+      status.textContent = 'Could not verify server version';
+    } finally {
+      check.disabled = false;
+    }
+  }
+})();
 $('closeAbout').onclick = () => $('about').close();
 $('expand').onclick = async () => {
   try {

@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=12" />
+    <link rel="stylesheet" href="style.css?v=13" />
   </head>
   <body>
     <header>
@@ -71,8 +71,8 @@
         <button
           id="aboutToggle"
           class="icon"
-          aria-label="Sources and mountain bulletins"
-          title="Sources and mountain bulletins"
+          aria-label="App version, sources and mountain bulletins"
+          title="App version, sources and mountain bulletins"
         >
           <i data-icon="info"></i>
         </button>
@@ -500,6 +500,7 @@
         <div class="api-top">
           <div class="pane-head">
             <h2>API diagnostics</h2>
+            <button type="button" id="apiVersion" aria-haspopup="dialog" title="View app version" hidden></button>
             <button type="button" class="icon" id="apiClose" aria-label="Close API diagnostics">
               <i data-icon="x"></i>
             </button>
@@ -705,6 +706,15 @@
         </div>
         <button class="icon" id="closeAbout" aria-label="Close"><i data-icon="x"></i></button>
       </div>
+      <section id="buildInfo" data-revision="" data-built="" aria-label="App version">
+        <div class="between">
+          <strong id="buildVersion">Portable copy</strong>
+          <button type="button" id="checkBuild" hidden>Check again</button>
+        </div>
+        <time id="buildTime" hidden></time>
+        <div id="buildStatus" role="status"></div>
+        <button type="button" id="reloadBuild" hidden>Reload app</button>
+      </section>
       <section class="live-info">
         <h3>Mountain bulletins</h3>
         <p>Check the issuing service for the current avalanche bulletin and coverage of your route.</p>
@@ -882,6 +892,6 @@
     <script src="live-panel.js?v=10"></script>
     <script src="imagery.js?v=12"></script>
     <script src="map-tools.js?v=12"></script>
-    <script src="app.js?v=12"></script>
+    <script src="app.js?v=13"></script>
   </body>
 </html>

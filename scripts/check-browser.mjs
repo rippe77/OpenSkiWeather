@@ -8,7 +8,41 @@ import assert from 'node:assert/strict';
 const secret = randomBytes(32).toString('base64url');
 const key = createHmac('sha256', secret).update('OpenSkiWeather/invite/v1').digest('base64url');
 const { build, ...config } = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
+const buildInfo = JSON.parse(readFileSync('.worker-assets/build.json', 'utf8'));
 const server = createTestHarness({ workers: [{config, secrets: {INVITE_SECRETS: secret}}] });
+
+async function checkBuild(page) {
+  const { revision, builtAt } = buildInfo;
+  const version = page.locator('#buildVersion'), time = page.locator('#buildTime');
+  const reload = page.locator('#reloadBuild');
+  const status = text => page.locator('#buildStatus').getByText(text).waitFor();
+  await page.click('#aboutToggle');
+  await status('Matches server version');
+  assert.equal(await version.getAttribute('title'), revision);
+  assert.equal(await time.getAttribute('datetime'), builtAt);
+  assert(await reload.isHidden());
+
+  // A second deployment of the same commit also invalidates the displayed build.
+  await page.route('**/build.json', route => route.fulfill({
+    json: {revision, builtAt: new Date(Date.parse(builtAt) + 60000).toISOString()},
+  }), {times: 1});
+  await page.click('#checkBuild');
+  await status('Different version on server');
+  assert(await reload.isVisible());
+  assert.equal(await time.getAttribute('datetime'), builtAt);
+  await page.route('**/build.json', route => route.fulfill({status: 401}), {times: 1});
+  await page.click('#checkBuild');
+  await status('Could not verify server version');
+  assert(await reload.isHidden());
+  await page.route('**/build.json', route => route.fulfill({
+    json: {revision: (revision.startsWith('a') ? 'b' : 'a').repeat(64), builtAt},
+  }), {times: 1});
+  await page.click('#checkBuild');
+  await status('Different version on server');
+  assert.equal(await version.getAttribute('title'), revision);
+  await Promise.all([page.waitForEvent('load'), reload.click()]);
+  assert(await page.locator('#about').isHidden());
+}
 
 async function checkMap(page, context, width) {
   // Leaflet creates the map before the final scripts install the controls.
@@ -115,7 +149,7 @@ async function check(browser, origin, width) {
   page.on('pageerror', err => errors.push(err.message));
   assert.equal((await page.goto(origin+'/')).status(), 401);
   assert.equal(await page.locator('#title').innerText(), 'Invitation required');
-  for (const path of ['/app.js', '/ski/index.json', '/sw.js', '/?offline=latest'])
+  for (const path of ['/app.js', '/ski/index.json', '/sw.js', '/build.json', '/?offline=latest'])
     assert.equal((await context.request.get(origin + path)).status(), 401);
 
   await page.goto(origin + '/invite#key=' + randomBytes(32).toString('base64url'));
@@ -133,7 +167,8 @@ async function check(browser, origin, width) {
     assert.equal(await page.evaluate(async p => (await fetch(p)).status, path), 200);
   console.log(width + 'px · Protected assets passed. Checking map controls.');
   await checkMap(page, context, width);
-  console.log(width + 'px · Map controls passed. Checking persistent storage and provider filters.');
+  await checkBuild(page);
+  console.log(width + 'px · Map controls and build checks passed. Checking persistent storage and provider filters.');
   await checkLiveCache(page);
   console.log(width + 'px · Cache and diagnostics passed. Checking offline startup.');
   await page.evaluate(async () => {
@@ -149,6 +184,13 @@ async function check(browser, origin, width) {
   await page.goto(origin + '/?offline=latest');
   await page.waitForSelector('#offlineButton', {state:'attached'});
   assert.equal(await page.title(), 'OpenSkiWeather · Mountain weather for freeriders');
+  // This fresh profile has no saved areas. Wait for the asynchronous lookup.
+  await page.click('#closeAreas');
+  await page.click('#apiToggle');
+  await page.click('#apiVersion');
+  assert.equal(await page.locator('#buildTime').getAttribute('datetime'), buildInfo.builtAt);
+  assert.equal(await page.locator('#buildStatus').innerText(), 'Offline · Showing saved version');
+  assert(await page.locator('#checkBuild').isHidden());
   await context.setOffline(false);
   await context.clearCookies();
   assert.equal((await page.goto(origin + '/')).status(), 401);

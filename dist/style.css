@@ -173,6 +173,40 @@ header {
 #about .pane-head {
   align-items: flex-start;
 }
+#buildInfo {
+  margin-top: 12px;
+  padding: 9px 13px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #101b1a;
+  color: var(--muted);
+  font-size: 0.81rem;
+  line-height: 1.6;
+}
+#buildInfo .between {
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+#buildVersion {
+  color: var(--fg);
+  font: 600 0.85rem var(--mono);
+}
+#buildInfo button,
+#apiVersion {
+  min-height: 36px;
+  color: var(--lime);
+  font-weight: 600;
+}
+#apiVersion {
+  margin-left: auto;
+  font: 0.74rem var(--mono);
+}
+#reloadBuild {
+  margin-top: 7px;
+  padding: 0 12px;
+  border-radius: 7px;
+  background: #344c35;
+}
 .search {
   width: min(36vw, 450px);
   position: absolute;

@@ -23,6 +23,8 @@ Open [the local map](http://127.0.0.1:8000/). On Windows, replace `python3` with
 
 **Hosted beta.** Open your full invitation link once while online. The browser removes the invitation from the address bar and keeps a secure session for up to 90 days. Keep the link private. A different device, a separate app profile or cleared cookies may require it again. The public source can be hosted independently. See [beta hosting and invitation setup](CONTRIBUTING.md#host-the-private-beta).
 
+**Check your version.** Open **ⓘ** or tap the version in the **API** panel. The hosted app shows the first 12 characters of the Git commit and the build time in your device’s time zone. **Matches server version** means this tab matches the deployed app. If a release failed, both may still show an older commit. Use **Check again** after a deployment and **Reload app** if the versions differ. Saved maps show their cached app version without contacting the server.
+
 ## Map tools
 
 - **My location** (arrow) asks the device for a single fix. Use HTTPS or localhost and allow location access in your browser. The map shows the reported accuracy. Online, the location becomes a forecast point and its coordinates go to weather providers. The browser remembers recent points. Tap again to update your position. The crosshair returns to the selected forecast point.
