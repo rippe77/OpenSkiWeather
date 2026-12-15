@@ -14,7 +14,7 @@ Reviewed 15 December 2026. This register distinguishes files shipped with the ap
 
 ## Files included in the repository
 
-The repository paths below start at `dist/`. On Pages, omit that prefix to locate a public file under the site URL.
+The repository paths below start at `dist/`. On the hosted beta, open an invitation first and omit that prefix. All distributed data files are also available directly in the public repository.
 
 | File | Origin and changes | Reuse and attribution |
 | --- | --- | --- |

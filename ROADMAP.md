@@ -2,11 +2,11 @@
 
 These are proposed priorities. Use the acceptance checks to turn an item into an issue. Add measurements and a device or test environment before setting performance targets.
 
-## 1. First GitHub Pages release
+## 1. Cloudflare beta release
 
 | Work | Acceptance check |
 | --- | --- |
-| Validate the project path | Open the deployed subdirectory and reload. The manifest, worker, 3D renderer, radar worker and ski index resolve under the same prefix. A saved area reopens offline |
+| Validate access | Open an invitation and reload. Check the manifest, 3D renderer, radar worker and ski index. Verify that a clean browser cannot fetch them without a session. A saved area reopens offline |
 | Review provider terms for the new host | Record endpoint terms and attribution for every enabled basemap. Verify the browser origin works with representative weather and radar providers. Keep a working relief option if a provider is unavailable |
 | Verify the handover | Publish a tested commit, record the URL and confirm the old site still works. Explain the new origin and re-download of offline packs before redirecting any users |
 | Check release recovery | Revert a trial change on a development branch. Verify the prior assets and existing offline data still work after an upgrade |

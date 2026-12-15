@@ -8,7 +8,7 @@ These instructions apply throughout the repository. Read the user request first.
 - Edit the files in `dist/` directly. They are the source for this buildless app. Never clear this directory as a build step. Run from the repository root.
 - Keep interface text, tooltips, documentation and tests in English. Use SI units and explicit local dates, units and time zones.
 - Preserve the worldwide, static, browser-only design. Avoid a dependency or service for a feature already covered by browser APIs. Keep private keys, provider credentials and personal trip data out of code, logs, screenshots and fixtures.
-- Keep URLs relative to the app directory. A GitHub project page usually lives below a repository path. Preserve the manifest scope and start URL, worker registration, offline URLs and lazy asset paths.
+- Keep URLs relative to the app directory. The portable app can run under a subdirectory. The Worker serves the protected deployment at the origin root. Preserve the manifest scope and start URL, worker registration, offline URLs and lazy asset paths.
 - The script order in `dist/index.html` matters. Browser files share a global lexical scope. Follow the existing closures and avoid globals that collide across scripts. Keep expensive 3D code lazy.
 
 ## Domain rules
@@ -33,4 +33,4 @@ These instructions apply throughout the repository. Read the user request first.
 
 - Treat `dist/vendor/` as third-party code. Preserve its notices and document source/version changes.
 - Regenerate `dist/ski/` as a unit with [the builder](scripts/build-ski.mjs). Preserve the index, hashed filenames, download access and ODbL attribution.
-- Keep host-specific setup out of portable archives. GitHub Pages serves only the staged static directory. The workflow gives deployment privileges only to the release job.
+- Keep the portable map in `dist/`. The Cloudflare Worker checks access before serving any staged file. Keep credentials, generated links and `.worker-assets/` out of Git. Run `npm ci` and `npm run deploy -- --dry-run` for Worker changes. GitHub Actions has read-only permissions. Workers Builds releases from `main`.

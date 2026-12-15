@@ -12,7 +12,7 @@ For a new data source, link its documentation and terms. Describe the coverage, 
 
 1. Start from the latest `main` and use a focused branch, for example `git switch -c fix/history-midnight`. For an external contribution, use a fork.
 2. Follow the [local setup](README.md#try-it-locally). The checked-in files under `dist/` are editable source. The directory is also the site root.
-3. Add a regression test with deterministic data. Run the relevant file during development and the whole suite before proposing a change. Use Node.js 24. No package manager or API key is required.
+3. Add a regression test with deterministic data. Run the relevant file during development and the whole suite before proposing a change. Use Node.js 24. The unit tests need no installation. Worker and browser checks use the locked npm development tools.
 4. Open a pull request describing what users will notice, what was tested and what remains uncertain. Include screenshots for visible changes. Keep unrelated formatting out of the diff.
 
 ```sh
@@ -51,34 +51,36 @@ node --test tests/ski-map.test.cjs
 4. Review changed counts and inspect a few resorts. The builder replaces the index and removes obsolete hashed files. Update the date in the ski legend and the inventory in [DATA_SOURCES.md](DATA_SOURCES.md). Commit the complete index and all referenced files together. Keep the data downloadable under ODbL 1.0.
 5. For station inventories or boundaries, document the upstream edition and transformation with the change. Those files do not yet have equivalent builders.
 
-## First GitHub import
+## Host the private beta
 
-Use a clean source snapshot that includes hidden files such as `.github/workflows/pages.yml` and excludes the previous host’s metadata, Git history and credentials. If the destination already has commits, clone it and import on a branch. Review any overlapping files before committing. Never force-push an import over existing history.
+Use a dedicated Cloudflare Worker and the existing GitHub repository. The public source can still be run independently. Keep GitHub Pages disabled and avoid any public static mirror of this deployment.
 
-For an empty repository with a chosen owner and visibility, an authenticated maintainer can run the following in the extracted project directory. Replace `OWNER` and the repository name as appropriate. Confirm that the staged files match the intended public contents. The account or app needs permission to write workflow files.
+1. Review the [provider register](DATA_SOURCES.md), in particular the basemaps and free weather service terms. Open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) in your own Cloudflare account. Create a **Worker** by importing the existing GitHub repository. Grant Cloudflare access to this repository only.
+2. Select `main` as production branch, use the repository root and the Worker name `openskiweather`. Leave the separate build command empty. Use `npx wrangler deploy` for deployment. Keep dependency installation enabled with Node.js 24 and disable non-production branch builds. The [Wrangler configuration](wrangler.jsonc) turns off version preview URLs.
+3. Save and deploy. Until a valid runtime secret is set, the Worker returns HTTP 503 and withholds all assets. Copy the actual HTTPS origin from the dashboard.
+4. In a trusted local terminal with Node.js 24, generate a signing secret and its matching invitation. Replace the example hostname with the deployed origin.
 
 ```sh
-git init -b main
-git add .
-git diff --cached --stat
-git diff --cached --check
-git commit -m "Import OpenSkiWeather with tests and Pages workflow"
-git remote add origin https://github.com/OWNER/openskiweather.git
-git push -u origin main
+node scripts/invite.mjs https://openskiweather.example.workers.dev
 ```
 
-A public repository exposes all tracked source files. A published Pages site has its own visibility rules. Check both choices before publishing. See [GitHub Pages visibility](https://docs.github.com/en/pages/getting-started-with-github-pages/changing-the-visibility-of-your-github-pages-site).
+5. Store the **PRIVATE** value in your password manager. In your Worker, open **Settings → Variables and Secrets**, add a runtime **Secret** named `INVITE_SECRETS`, paste the private value and deploy the change. Keep it out of build variables, Git, screenshots, issue trackers and chat. If configuring locally, use a gitignored `.dev.vars` file.
+6. Share only the **SHARE** link privately. From a fresh browser, confirm that the bare URL requests an invitation and `/app.js` returns 401. Open the full link, confirm the address bar is clean and reload. Check an offline pack and the provider credits on the new host. Existing packs on another hostname stay there.
 
-## Publish on GitHub Pages
+Anyone who receives the link can reuse or forward it. The link stays valid until its signing secret is removed. To grant separate access to another group, generate another pair and append its private value to the same runtime secret, separated by a comma. Up to eight groups are supported. Keep the individual values in a password manager because the dashboard hides stored secrets. To revoke one group, replace the list with the remaining values and deploy. This also invalidates that group's existing sessions on the next server request. Removing the whole secret locks the site. Previously downloaded files and saved offline packs cannot be recalled remotely.
 
-1. Review the [provider register](DATA_SOURCES.md) for the intended host, especially legacy basemaps and the scale of browser traffic. Preserve licences and source credits.
-2. Enable Actions and select **Settings → Pages → Build and deployment → Source → GitHub Actions**. Keep the default branch named `main` or change the workflow’s branch checks together. Limit the `github-pages` deployment environment to the release branch.
-3. Open **Actions → Test and publish → Run workflow**, select `main` and run it. A first push before Pages is configured runs tests only. Subsequent pushes to `main` with Pages enabled can publish automatically. A pull request only runs checks.
-4. Verify the **Test site** and **Publish to Pages** jobs. Open the URL reported by the deployment. Reload at the project path and check the icon, a lazy 3D load, a ski region and a saved offline area. Verify `LICENSE.txt`, `DATA_SOURCES.txt` and `ski/index.json` beneath that URL.
-5. Protect `main` with the **Test site** check when appropriate. Keep the previous host available during the transition. A new hostname needs a fresh install and new offline downloads. Avoid concurrent development in two source copies.
+### Release checks
 
-The [workflow](.github/workflows/pages.yml) pins actions to commit IDs, runs Node checks without live weather requests, adds two notice files to the runner’s site directory, and uploads only that directory. The deployment job uses GitHub’s Pages and OIDC permissions. No personal token belongs in the workflow.
+Use Node.js 24. From a clean checkout, run the following to prepare a release locally without uploading it.
 
-If an import or deployment fails, inspect the failing job, Pages source setting, branch restrictions and workflow permissions. After a faulty release, revert the offending commit through a pull request and deploy the tested result. Confirm the service worker updates and existing packs still load. Do not clear users’ storage as a release strategy.
+```sh
+npm ci --ignore-scripts
+npm run deploy -- --dry-run
+node scripts/check-browser.mjs
+```
 
-See [GitHub’s custom workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) and [manual workflow instructions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+On Linux the browser check uses a bundled Chromium executable. On other platforms it uses installed Chrome. Set `CHROME_BIN` to choose another executable. The local Worker uses disposable random test keys. The checks block live map and weather provider requests.
+
+[Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/) deploys pushes to `main`. Wrangler runs [the release checks](scripts/prepare-worker.mjs) before uploading. In CI they include both viewport tests. Failing checks abort the deploy. The parallel GitHub Actions check runs the same command with `--dry-run` and has no deployment token. The production release does not wait for the separate GitHub status. If a release needs rollback, revert the change on GitHub and verify the resulting build. Keep the invitation secrets in place.
+
+Only the generated `.worker-assets/` directory is served through the Worker. It contains the tested map, `LICENSE.txt` and `DATA_SOURCES.txt`. [Worker-first routing](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/) charges a Worker request for each protected asset. On the [free plan](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/), reaching the request quota can interrupt online use. Direct requests from the browser to external providers have separate limits.

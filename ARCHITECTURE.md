@@ -71,3 +71,11 @@ A sample key combines its group with coordinates rounded to four decimal places.
 4. An explicit `?offline=` request uses the cached shell. A failed navigation can redirect to `?offline=latest`. The app reads the saved record, renders local terrain and identifies expired weather. Browser storage may still be cleared.
 
 Deployments must preserve relative URLs. Update the shell version for shell changes, keep the asset list and query versions aligned, and test upgrades with an existing pack. See [release checks](CONTRIBUTING.md#manual-checks).
+
+## Hosted invitation flow
+
+The map in `dist/` remains self-contained. Cloudflare serves the beta at the origin root. [The Worker](worker/index.js) runs before the static asset binding for every request. It serves a minimal, same-origin [invitation page](worker/invite.js) without loading third-party code. Missing or invalid secret configuration fails closed.
+
+A guest follows `/invite#key=…`. The browser removes the fragment from its history entry and submits the 32-byte invitation as base64url in the body of a same-origin POST to `/session`. The Worker verifies the invitation with HMAC-SHA-256. It signs a host-bound, expiring session under a separate message prefix and sends a Secure, HttpOnly, SameSite=Lax cookie for up to 90 days. Separate per-group signing secrets allow selective revocation. No account database or per-user tracking is required.
+
+Network responses use private, no-store caching. The offline service worker still explicitly saves the authorised shell on demand. A denied online request returns 401. An authorised device can keep using previously downloaded files offline after access is withdrawn. The public source and independently hosted copies remain accessible.

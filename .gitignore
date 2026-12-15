@@ -17,3 +17,8 @@ Thumbs.db
 *.gpkg
 *.zip
 *.tar.gz
+# Worker builds and local secrets
+.worker-assets/
+.wrangler/
+.dev.vars
+.dev.vars.*

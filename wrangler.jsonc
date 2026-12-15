@@ -1,0 +1,16 @@
+{
+  "name": "openskiweather",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-04-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": {
+    "command": "node scripts/prepare-worker.mjs",
+    "watch_dir": ["worker", "dist", "scripts", "tests"]
+  },
+  "assets": {
+    "directory": "./.worker-assets",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  }
+}

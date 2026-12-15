@@ -2,7 +2,13 @@
 
 # OpenSkiWeather
 
-**Mountain weather for freeriders.** Explore a mountain, compare forecast models and save a map before leaving coverage. OpenSkiWeather runs in the browser. The repository includes the static site, local data and tests. The app needs no application server, database service or private API key.
+**Mountain weather for freeriders.** Explore a mountain, compare forecast models and save a map before leaving coverage. OpenSkiWeather runs in the browser. The repository includes the static site, local data and tests. The map needs no application server, database service or private weather API key. The hosted beta adds an invitation check with a Cloudflare Worker.
+
+## Private beta
+
+Open your full invitation link once while online. The browser removes the invitation from the address bar and keeps a secure session for up to 90 days. Keep the original link private. You may need it again on a different device, after clearing cookies or when launching an installed copy in a separate browser profile.
+
+The source is public. A self-hosted copy and existing offline downloads are independent of the beta. See [hosting and invitation setup](CONTRIBUTING.md#host-the-private-beta).
 
 ## Try it locally
 
@@ -46,11 +52,11 @@ Tests use local fixtures and mocks. The browser requests live data directly from
 | --- | --- |
 | Understand the map, sampling and offline storage | [Architecture](ARCHITECTURE.md) |
 | Work on the code with a coding agent | [Agent instructions](AGENTS.md) |
-| Report a problem, test a change or set up GitHub Pages | [Contributing and releasing](CONTRIBUTING.md) |
+| Report a problem, test a change or configure Workers Builds | [Contributing and releasing](CONTRIBUTING.md) |
 | Check a provider, quota or attribution | [Data sources and notices](DATA_SOURCES.md) |
 | Pick a development task | [Roadmap](ROADMAP.md) |
 
-The [GitHub Actions workflow](.github/workflows/pages.yml) tests pull requests. After Pages is enabled, successful changes on `main` publish the static app with its licence notices. Configure **Settings → Pages → Source → GitHub Actions** and run **Test and publish** on `main` for the first deployment.
+[GitHub Actions](.github/workflows/verify.yml) runs a deployment dry run on changes and pull requests. After the one-time Git connection, Cloudflare Workers Builds deploys from `main` using [the same checks](scripts/prepare-worker.mjs). Only Cloudflare holds the runtime signing secrets. Keep public static hosting disabled for the beta.
 
 ## Licensing
 
