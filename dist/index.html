@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=17" />
+    <link rel="stylesheet" href="style.css?v=18" />
   </head>
   <body>
     <header>
@@ -183,7 +183,7 @@
         <div id="modelEdge" hidden>Regional coverage ends inside this view.</div>
         <div id="groups" class="segments" role="group" aria-label="Layer groups">
           <button data-group="sky">Weather</button><button data-group="snow">Snow</button
-          ><button data-group="terrain" aria-controls="layerRows skiControls">Terrain &amp; Ski</button>
+          ><button id="terrainTab" data-group="terrain" aria-controls="layerRows skiControls">Terrain</button>
           <button data-group="live" id="liveTab" hidden>Live</button>
           <button data-group="japan" id="jmaTab" hidden>JMA</button>
         </div>
@@ -197,34 +197,35 @@
         </div>
         <div id="localPanel" hidden></div>
         <div id="layerRows"></div>
-        <section id="skiControls" aria-labelledby="skiHeading" hidden>
-          <div class="between">
-            <h3 id="skiHeading">Ski map</h3>
-            <button type="button" class="icon" id="skiKey" aria-label="Ski map legend" title="Ski map legend">
-              <i data-icon="info"></i>
-            </button>
-          </div>
-          <div class="resort-bar">
-            <button type="button" aria-pressed="true" id="skiLifts" title="Show or hide lifts">
+        <section id="skiControls" aria-label="Ski map layers" hidden>
+          <div class="layer-row">
+            <button type="button" aria-pressed="true" id="skiLifts" data-help="Mapped lifts and stations. Zoom in for names and terminals. Check local operating hours.">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   d="m2 8 20-6M12 5v5M5 17v-4l2-3h10l2 3v4a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3ZM5 16h14M12 10v6"
                 /></svg
               >Lifts
             </button>
-            <button type="button" aria-pressed="true" id="skiRuns" title="Show or hide downhill pistes">
+          </div>
+          <div class="layer-row">
+            <button type="button" aria-pressed="true" id="skiRuns" data-help="Downhill pistes coloured by regional difficulty. See the ski map legend for grades.">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M5 3v10M5 4l8 2-8 3m14 1v10m0-9-6 2 6 2M2 14c2-2 12-1 10 2-2 2-8 3-7 5h11" /></svg
               >Pistes
             </button>
-            <button type="button" aria-pressed="false" id="skiFreeride" title="Show or hide mapped freeride routes and areas">
+          </div>
+          <div class="layer-row">
+            <button type="button" aria-pressed="false" id="skiFreeride" data-help="Orange dashed routes and shaded freeride areas. Check local closures and avalanche bulletins.">
               <i class="ski-swatch freeride" aria-hidden="true"></i>Freeride
             </button>
-            <button type="button" aria-pressed="false" id="skiTouring" title="Show or hide ski touring routes. Some are ascents only.">
+          </div>
+          <div class="layer-row">
+            <button type="button" aria-pressed="false" id="skiTouring" data-help="Purple ski touring routes and areas. Some routes are ascents only. Shared sections use purple when this layer is on.">
               <i class="ski-swatch touring" aria-hidden="true"></i>Ski touring
             </button>
           </div>
           <div id="skiNotice" role="status" hidden></div>
+          <button type="button" id="skiKey" aria-haspopup="dialog">Ski map legend</button>
         </section>
         <div class="layer-settings">
           <div class="between">
@@ -902,20 +903,20 @@
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=12"></script>
     <script src="ski-data.js?v=16"></script>
-    <script src="ski-map.js?v=16"></script>
+    <script src="ski-map.js?v=18"></script>
     <script src="model-chooser.js?v=16"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=12"></script>
-    <script src="layer-help.js?v=10"></script>
+    <script src="layer-help.js?v=18"></script>
     <script src="jma.js?v=10"></script>
     <script src="live-data.js?v=10"></script>
     <script src="live-cache.js?v=12"></script>
     <script src="local-maps.js?v=12"></script>
     <script src="observations.js?v=10"></script>
     <script src="bulletins.js?v=10"></script>
-    <script src="live-panel.js?v=10"></script>
+    <script src="live-panel.js?v=18"></script>
     <script src="imagery.js?v=12"></script>
     <script src="map-tools.js?v=15"></script>
-    <script src="app.js?v=17"></script>
+    <script src="app.js?v=18"></script>
   </body>
 </html>

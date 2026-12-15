@@ -82,13 +82,15 @@ const layerHelp = (() => {
     trigger.addEventListener('click', () => show(node, true));
   }
   function attach(row, id, past = false) {
-    const name = (past ? pastMetrics : defs)[id][0], message = layerSupport.reason(id);
+    const name = (past ? pastMetrics : defs)[id][0];
+    attachHelp(row, name, (past ? historyTips : tips)[id], layerSupport.reason(id));
+  }
+  function attachHelp(row, name, help, message = '') {
     const info = document.createElement('button');
     info.type = 'button';
     info.className = 'layer-info';
     info.innerHTML = icon('info');
     info.setAttribute('aria-label', 'About ' + name);
-    const help = (past ? historyTips : tips)[id];
     for (const button of row.children) {
       button.disabled = !!message;
       button.setAttribute('aria-description', (help + ' ' + message).trim());
@@ -141,5 +143,5 @@ const layerHelp = (() => {
     };
     for (const [id, label] of Object.entries(controls)) $(id).title = label;
   }
-  return { setup, attach, pointTip, tips, hide };
+  return { setup, attach, attachHelp, pointTip, tips, hide };
 })();

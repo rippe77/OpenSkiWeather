@@ -215,13 +215,16 @@ test('MapLibre reuses its terrain source across all ski layers and saved routes'
     controls = {};
   const el = (id) => ({
     id,
+    textContent: id,
+    dataset: {},
+    parentElement: { append(toggle) { this.toggle = toggle; }, classList: { toggle() {} } },
     pressed: ['skiFreeride', 'skiTouring'].includes(id) ? 'false' : 'true',
     getContext: () => ({}),
     getAttribute() {
       return this.pressed;
     },
     setAttribute(key, v) {
-      this.pressed = v;
+      if (key === 'aria-pressed') this.pressed = v;
     },
     append() {},
     insertCell() {
@@ -231,6 +234,8 @@ test('MapLibre reuses its terrain source across all ski layers and saved routes'
   });
   const world = {
     $: (id) => (controls[id] ??= el(id)),
+    layerHelp: { attachHelp() {}, hide() {} },
+    icon: (name) => name,
     glReady: true,
     movingMap: false,
     offlineMode: false,
@@ -264,6 +269,8 @@ test('MapLibre reuses its terrain source across all ski layers and saved routes'
       },
     },
   };
+  const app = read('app.js');
+  vm.runInNewContext(app.slice(app.indexOf('function syncLayerToggle('), app.indexOf('function renderLayerGroups(')), world);
   const overlay = vm.runInNewContext(read('ski-map.js') + ';skiMap', world);
   overlay.setup();
   overlay.refresh();
@@ -298,8 +305,14 @@ test('MapLibre reuses its terrain source across all ski layers and saved routes'
   assert.equal(visible(0).length + visible(1).length, 0);
   assert.ok(visible(2).length);
   controls.skiLifts.onclick();
-  controls.skiFreeride.onclick();
+  const toggle = controls.skiFreeride.parentElement.toggle;
+  assert.equal(toggle.pressed, 'false');
+  assert.equal(toggle.innerHTML, 'plus');
+  toggle.onclick();
   await tick();
+  assert.equal(controls.skiFreeride.pressed, 'true');
+  assert.equal(toggle.pressed, 'true');
+  assert.equal(toggle.innerHTML, 'check');
   const routes = (colour) => visible(0).filter((f) => f.properties.route && f.properties.c === colour);
   const orange = routes(api.palette.orange).length;
   assert.ok(orange);
@@ -314,6 +327,8 @@ test('MapLibre reuses its terrain source across all ski layers and saved routes'
   world.skiData.load = () => assert.fail('Saved maps must use local ski data');
   controls.skiFreeride.onclick();
   await tick();
+  assert.equal(toggle.pressed, 'false');
+  assert.equal(toggle.innerHTML, 'plus');
   assert.equal(visible(0).length, purple);
   assert.equal(routes(api.palette.purple).length, purple);
   assert.equal(controls.skiNotice.hidden, true);

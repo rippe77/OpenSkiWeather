@@ -12,7 +12,7 @@ Desktop 3D was useful while phone panning was slow. Keep 3D optional and lazy. T
 
 On phones, reserve a single bottom row for the time on the left and a horizontal colour key with units on the right. Keep both in place as the slider opens above them. Include the date for other days in the forecast time zone. Keep the model selector in **Layers** to free space below **Forecast**. A desktop with the layers pane closed still shows the model name. Keep live source credits, warnings and retry actions accessible.
 
-Keep the four ski controls below slope angle and aspect in **Terrain & Ski** to leave room for more weather rows on phones. Switching groups hides the controls and leaves the chosen ski layers on the map.
+Scroll the Layers pane as a whole so a swipe over a map layer or station moves the same list. Preserve the scroll position during updates and start at the top when switching tabs. Under **Terrain**, list the four ski layers below slope angle and aspect. Each has an independent toggle so switching groups leaves the chosen ski layers on the map.
 
 Freeride and ski touring are optional layers so visitors can focus on pistes or isolate a route. A touring line can be an ascent. Keep its explicit use independent of difficulty, draw shared sections once in purple when touring is on and retain both uses in the point details. The [ski map tests](../tests/ski-map.test.cjs) check filtering, shared geometry and saved areas.
 

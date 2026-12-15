@@ -121,17 +121,44 @@ async function checkMap(page, context, width) {
   if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
   const skiControls = page.locator('#skiControls');
   assert(await skiControls.isHidden());
-  await page.click('[data-group="terrain"]');
+  const pane = page.locator('#layersPane');
+  const weather = await page.locator('#layerRows').boundingBox();
+  await page.mouse.move(weather.x + 80, weather.y + 60);
+  await page.mouse.wheel(0, 100);
+  await page.waitForFunction(() => document.getElementById('layersPane').scrollTop > 0);
+  assert(await page.evaluate(() => {
+    const pane = document.getElementById('layersPane');
+    const scroll = pane.scrollTop;
+    renderLayers();
+    return pane.scrollTop === scroll && document.getElementById('layerRows').scrollTop === 0;
+  }));
+  for (const group of ['snow', 'live', 'terrain']) {
+    await page.click('[data-group="' + group + '"]');
+    assert.equal(await pane.evaluate(el => el.scrollTop), 0);
+    assert(await page.locator('#layerRows').evaluate(el => el.scrollHeight === el.clientHeight));
+    if (group === 'live') {
+      await page.click('[data-local="stations"]');
+      assert.equal(await page.locator('#localPanel').evaluate(el => getComputedStyle(el).overflowY), 'visible');
+    }
+  }
+  assert.equal(await page.locator('#terrainTab').innerText(), 'Terrain');
   assert(await skiControls.isVisible());
+  assert.equal(await skiControls.locator('.layer-row').count(), 4);
   const rows = await page.locator('#layerRows').boundingBox();
   assert((await skiControls.boundingBox()).y >= rows.y + rows.height);
   for (const id of ['skiLifts', 'skiRuns', 'skiFreeride', 'skiTouring']) {
     const control = page.locator('#' + id);
+    const row = skiControls.locator('.layer-row').filter({has: control});
+    const toggle = row.locator('.add-layer');
     const wasOn = ['skiLifts', 'skiRuns'].includes(id);
     assert.equal(await control.getAttribute('aria-pressed'), String(wasOn));
-    await control.click();
+    assert.equal(await toggle.getAttribute('aria-pressed'), String(wasOn));
+    await (wasOn ? control : toggle).click();
     assert.equal(await control.getAttribute('aria-pressed'), String(!wasOn));
+    assert.equal(await toggle.getAttribute('aria-pressed'), String(!wasOn));
   }
+  await skiControls.getByRole('button', {name:'About Ski touring'}).click();
+  assert.match(await page.locator('#mapHelp').innerText(), /ascents only/);
   await page.waitForSelector('#skiCredit');
   await page.click('#skiKey');
   assert.match(await page.locator('#skiGuide').innerText(), /ascents only/);

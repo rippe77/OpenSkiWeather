@@ -6,9 +6,9 @@
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
-      !document.getElementById('phoneTime') || !document.getElementById('skiHeading')) {
+      !document.getElementById('phoneTime') || !document.getElementById('terrainTab')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '17');
+      url.searchParams.set('reloadShell', '18');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -415,6 +415,13 @@ function renderLegend() {
   $('motion').setAttribute('aria-label', motionOn ? 'Pause animation' : 'Resume animation');
   $('motion').title = $('motion').getAttribute('aria-label');
 }
+function syncLayerToggle(toggle, name, on) {
+  toggle.className = 'add-layer';
+  toggle.setAttribute('aria-pressed', String(on));
+  toggle.innerHTML = icon(on ? 'check' : 'plus');
+  toggle.title = (on ? 'Remove ' : 'Add ') + name + ' layer';
+  toggle.setAttribute('aria-label', toggle.title);
+}
 function renderLayerGroups() {
   $('groups').hidden = Boolean(pastMap);
   $('skiControls').hidden = Boolean(pastMap) || group !== 'terrain';
@@ -424,11 +431,11 @@ function renderLayerGroups() {
 }
 function renderLayers() {
   if (pastMap) return renderPastLayers();
+  const scroll = $('layersPane').scrollTop;
   layerHelp.hide();
   livePanel.render();
   renderLayerGroups();
   $('count').textContent = active.size;
-  const scroll = $('layerRows').scrollTop;
   $('layerRows').replaceChildren(
     ...groups[group].filter(id => group !== 'live' || localMaps.allowed(id)).map((id) => {
       const line = document.createElement('div'),
@@ -449,12 +456,7 @@ function renderLayers() {
       select.onclick = () => {
         enableLayer(id, !active.has(id));
       };
-      toggle.className = 'add-layer';
-      toggle.setAttribute('aria-pressed', String(active.has(id)));
-      toggle.innerHTML = icon(active.has(id) ? 'check' : 'plus');
-      toggle.title = (active.has(id) ? 'Remove ' : 'Add ') +
-        (product ? product.name : defs[id][0].toLowerCase()) + ' layer';
-      toggle.setAttribute('aria-label', toggle.title);
+      syncLayerToggle(toggle, product ? product.name : defs[id][0].toLowerCase(), active.has(id));
       toggle.onclick = () => {
         if (active.has(id)) {
           active.delete(id);
@@ -467,7 +469,6 @@ function renderLayers() {
       return line;
     }),
   );
-  $('layerRows').scrollTop = scroll;
   $('stack').replaceChildren(
     ...[...active].map((id) => {
       const chip = document.createElement('button');
@@ -487,6 +488,7 @@ function renderLayers() {
   );
   $('stack').hidden = active.size < 2;
   renderLegend();
+  $('layersPane').scrollTop = scroll;
 }
 function enableLayer(id, replace = false) {
   if (layerSupport.reason(id)) return;
@@ -533,7 +535,7 @@ document.querySelectorAll('[data-group]').forEach(
       group = b.dataset.group;
       livePanel.maps();
       renderLayers();
-      $('layerRows').scrollTop = 0;
+      $('layersPane').scrollTop = 0;
     }),
 );
 function refresh() {

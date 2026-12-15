@@ -470,6 +470,11 @@ dialog {
   display: flex;
   flex-direction: column;
   gap: 11px;
+  overscroll-behavior: contain;
+}
+/* The pane scrolls as a whole, including the list and any live observations. */
+#layersPane > * {
+  flex-shrink: 0;
 }
 .pane-head,
 .between,
@@ -514,11 +519,8 @@ dl div,
   background: #344a41;
   color: var(--lime);
 }
-#layerRows {
-  min-height: 110px;
-  overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #455a53 transparent;
+#layerRows,
+#skiControls {
   padding-right: 2px;
 }
 .layer-row {
@@ -1519,9 +1521,6 @@ dialog h3 {
   }
   #layersPane > * {
     margin-bottom: 7px;
-  }
-  #layerRows {
-    overflow: visible;
   }
   .layer-settings {
     padding-bottom: 12px;
@@ -3038,57 +3037,20 @@ body.disconnected .search,
   }
 }
 
-/* The two terrain rows fit without a separate scrollbar above the ski controls. */
-#layerRows:has(+ #skiControls:not([hidden])) {
-  min-height: 0;
-  flex: none;
-}
 #skiControls {
-  flex: none;
   border-top: 1px solid var(--line);
+  padding-top: 5px;
 }
-#skiHeading {
-  font-size: 0.84rem;
-  font-weight: 600;
-  margin: 0;
-}
-#skiControls .between {
-  margin-left: 6px;
-}
-.resort-bar {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: center;
-  gap: 6px;
-}
-.resort-bar button {
-  gap: 5px;
-  padding: 3px;
-  white-space: nowrap;
-  border: 1px solid #465b56;
-  border-radius: 8px;
-  min-height: 33px;
-  font-weight: 550;
-  font-size: 0.86rem;
-  color: #c5d5d0;
-}
-.resort-bar button[aria-pressed='true'] {
-  color: var(--lime);
-  background: #2c4035;
-  border-color: #58754b;
-}
-.resort-bar button:hover {
-  border-color: var(--lime);
-}
-.resort-bar .ico {
-  width: 17px;
-  height: 17px;
+#skiControls .layer-row + .layer-row {
+  margin-top: 2px;
 }
 #skiKey {
-  color: var(--muted);
-}
-#skiKey:hover {
+  min-height: 32px;
+  padding-inline: 6px;
+  font-size: 0.8rem;
   color: var(--lime);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 #skiNotice {
   font-size: 0.77rem;
@@ -3216,9 +3178,6 @@ body.disconnected .search,
   vertical-align: -1px;
 }
 @media (max-width: 860px) {
-  .resort-bar button {
-    min-height: 36px;
-  }
   #layersPane {
     gap: 8px;
   }
@@ -3526,9 +3485,6 @@ body.disconnected .search,
   #modelButton {
     padding-block: 5px;
   }
-  #layerRows {
-    min-height: 98px;
-  }
   #gridControls {
     padding-top: 5px;
     margin-top: 6px;
@@ -3536,7 +3492,6 @@ body.disconnected .search,
 }
 @media (max-height: 610px) {
   #layersPane { gap: 4px; }
-  #skiKey { height: 26px; }
 }
 @media (max-width: 540px) {
   #modelsDialog {
@@ -3857,7 +3812,7 @@ body.disconnected .search,
 #liveMenu .segments {display:grid;grid-template-columns:.75fr .99fr .93fr 1.21fr;gap:0}
 #liveMenu .segments button {font-size:.715rem; padding:8px 0;white-space:nowrap}
 #localLinks,.local-link,.bulletin-card>span {color:var(--lime);font-size:.76rem}
-#localPanel {min-height:180px;overflow:auto;scrollbar-width:thin;padding:0 3px 4px 1px}
+#localPanel {padding:0 3px 4px 1px}
 #localDialog {width:min(440px,93vw);max-height:88dvh;overflow:auto}
 #localDialog h2 {max-width:90%;font-size:1.04rem;line-height:1.3}
 #localPanel .local-heading,#localDialog .local-heading {margin:9px 0 4px;color:#e4eee6;font-size:.85rem;line-height:1.4}
@@ -3898,10 +3853,8 @@ body.disconnected .search,
 .danger-key span:last-child,.danger-score[style*="169, 59"] {color:white}
 @media (max-width:860px) {
   #liveMenu .segments button {padding:11px 0}
-  #localPanel {min-height:135px}
   .station-marker {padding:8px}
 }
-@media(max-height:700px) {#localPanel {overflow:visible} }
 
 #localExtras .local-action {font-size:.73rem;margin:6px 0 0;padding:6px}
 #localDialog.local-wide {width:min(780px,94vw);max-width:94vw}

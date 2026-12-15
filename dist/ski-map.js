@@ -33,12 +33,25 @@ const skiMap = (() => {
     ready = true;
     for (const btn of Object.values(controls)) {
       const key = 'luode-' + btn.id;
+      const row = btn.parentElement;
+      const name = btn.textContent.trim();
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      row.append(toggle);
+      const sync = () => {
+        row.classList.toggle('current-layer', enabled(btn));
+        syncLayerToggle(toggle, name.toLowerCase(), enabled(btn));
+      };
       try {
         const saved = localStorage.getItem(key);
         if (saved === 'on' || saved === 'off') btn.setAttribute('aria-pressed', String(saved === 'on'));
       } catch {}
-      btn.onclick = () => {
+      sync();
+      layerHelp.attachHelp(row, name, btn.dataset.help);
+      btn.onclick = toggle.onclick = () => {
         btn.setAttribute('aria-pressed', String(!enabled(btn)));
+        sync();
+        layerHelp.hide();
         try {
           localStorage.setItem(key, enabled(btn) ? 'on' : 'off');
         } catch {}

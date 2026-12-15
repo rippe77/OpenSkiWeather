@@ -683,7 +683,6 @@ const livePanel = (() => {
       } catch {}
       if (ticket !== sequence) return;
       panel.replaceChildren();
-      panel.scrollTop = 0;
       if (mode === 'alerts') alerts(cc, ll, result || []);
       else if (!result) notice('Source unavailable. Try again or open local services.');
       else if (mode === 'stations') stationList(result);
@@ -724,7 +723,7 @@ const livePanel = (() => {
         (b.onclick = () => {
           mode = b.dataset.local;
           picked = false;
-          if (mode === 'maps') $('layerRows').scrollTop = 0;
+          $('layersPane').scrollTop = 0;
           if (mode === 'alerts') {
             imageryMap.pause();
             stop();
