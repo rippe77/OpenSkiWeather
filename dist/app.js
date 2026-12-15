@@ -5,9 +5,9 @@
   const url = new URL(location.href);
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
-      !document.getElementById('liveTab') || !document.getElementById('buildInfo')) {
+      !document.getElementById('liveTab') || !document.getElementById('buildInfo') || !document.getElementById('phoneTime')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '13');
+      url.searchParams.set('reloadShell', '14');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');

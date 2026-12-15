@@ -325,6 +325,7 @@ function paintPastTime() {
   const start = days.length - length;
   const d = days[index];
   $('pastStamp').textContent = all ? days[start].date + ' – ' + days.at(-1).date : d.name + ' ' + d.date;
+  $('phonePast').textContent = $('pastStamp').textContent;
   $('pastZone').textContent = pastMap.model.name + ' · ' + zone.replaceAll('_', ' ');
   $('pastAll').setAttribute('aria-pressed', String(all));
   $('pastScrub').value = index - start;

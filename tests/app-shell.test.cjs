@@ -55,3 +55,14 @@ test('Offline installation covers every local page dependency and app icon', asy
   }
   for (const icon of manifest.icons) assert.ok(cached.has(icon.src), icon.src);
 });
+
+test('The folded phone clock distinguishes dates in the forecast zone, including after midnight', () => {
+  const format = vm.runInNewContext(read('weather.js') + '\nphoneTimeLabel', {
+    weatherCache: { lifetime: 3600000 }, URLSearchParams,
+  });
+  const hour = Date.parse('2026-12-15T21:00Z') / 1000;
+  assert.equal(format(hour, hour, 'Europe/Helsinki'), '23:00');
+  assert.equal(format(hour + 3600, hour, 'Europe/Helsinki'), '16 Dec · 00:00');
+  assert.equal(format(hour + 3600, hour, 'America/Denver'), '15:00');
+  assert.equal(format(hour - 86400, hour, 'Asia/Kathmandu'), '15 Dec · 02:45');
+});

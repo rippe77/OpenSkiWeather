@@ -216,6 +216,7 @@ function show() {
     minute: '2-digit',
   });
   $('stamp').textContent = offlineMode && !point ? 'Saved terrain' : text;
+  $('phoneTime').textContent = offlineMode && !point ? 'Saved terrain' : phoneTimeLabel(stamp, hour, tz);
   $('time').setAttribute('aria-valuetext', text);
   $('timeZone').textContent =
     (tz || 'UTC').replaceAll('_', ' ') +

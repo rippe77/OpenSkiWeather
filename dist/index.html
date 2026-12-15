@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=13" />
+    <link rel="stylesheet" href="style.css?v=14" />
   </head>
   <body>
     <header>
@@ -435,28 +435,31 @@
         </div>
       </section>
       <section class="timeline" id="pastTimeline" aria-label="Weather history timeline" hidden>
-        <div class="past-controls">
-          <button id="pastPlay" aria-label="Play history"><i data-icon="play"></i></button>
-          <div>
-            <strong id="pastStamp"></strong>
-            <p id="pastZone"></p>
+        <div class="time-picker" id="pastPicker">
+          <div class="past-controls">
+            <button id="pastPlay" aria-label="Play history"><i data-icon="play"></i></button>
+            <div>
+              <strong id="pastStamp"></strong>
+              <p id="pastZone"></p>
+            </div>
+            <div class="segments" role="group" id="pastPeriod" aria-label="Map history period">
+              <button data-length="7" aria-label="7 days">7d</button>
+              <button data-length="14" aria-label="14 days">14d</button>
+              <button data-length="30" aria-label="30 days">30d</button>
+            </div>
           </div>
-          <div class="segments" role="group" id="pastPeriod" aria-label="Map history period">
-            <button data-length="7" aria-label="7 days">7d</button>
-            <button data-length="14" aria-label="14 days">14d</button>
-            <button data-length="30" aria-label="30 days">30d</button>
+          <div class="past-rail" id="pastRail">
+            <button id="pastAll" aria-pressed="true">Full period</button>
+            <div>
+              <div id="pastDates"></div>
+              <input id="pastScrub" type="range" min="0" max="6" step="1" value="6" aria-label="History day" />
+            </div>
           </div>
-          <button class="fold-time" aria-controls="pastRail" aria-label="Expand timeline" aria-expanded="false">
-            <i data-icon="chevron-down"></i>
-          </button>
         </div>
-        <div class="past-rail" id="pastRail">
-          <button id="pastAll" aria-pressed="true">Full period</button>
-          <div>
-            <div id="pastDates"></div>
-            <input id="pastScrub" type="range" min="0" max="6" step="1" value="6" aria-label="History day" />
-          </div>
-        </div>
+        <button class="fold-time" aria-controls="pastPicker" aria-label="Expand timeline"
+          aria-describedby="pastStamp pastZone" aria-expanded="false">
+          <span id="phonePast"></span><i data-icon="chevron-down"></i>
+        </button>
       </section>
       <section class="timeline" id="forecastTimeline" aria-label="Forecast timeline">
         <div class="jma-controls" id="jmaControls" hidden>
@@ -480,21 +483,24 @@
           <input type="range" min="0" max="1" value="0" step="1" id="jmaScrub" disabled aria-label="JMA map time" />
           <div id="jmaTicks"></div>
         </div>
-        <div class="time-controls">
-          <button id="play" aria-label="Play forecast" disabled><i data-icon="play"></i></button>
-          <div>
-            <strong id="stamp">Forecast time</strong>
-            <div id="timeZone"></div>
+        <div class="time-picker" id="hourPicker">
+          <div class="time-controls">
+            <button id="play" aria-label="Play forecast" disabled><i data-icon="play"></i></button>
+            <div>
+              <strong id="stamp">Forecast time</strong>
+              <div id="timeZone"></div>
+            </div>
+            <button id="now">Now</button>
           </div>
-          <button id="now">Now</button>
-          <button class="fold-time" aria-controls="hourRail" aria-label="Expand timeline" aria-expanded="false">
-            <i data-icon="chevron-down"></i>
-          </button>
+          <div class="rail" id="hourRail">
+            <div id="days"></div>
+            <input id="time" type="range" min="0" max="167" value="0" disabled aria-label="Forecast hour" />
+          </div>
         </div>
-        <div class="rail" id="hourRail">
-          <div id="days"></div>
-          <input id="time" type="range" min="0" max="167" value="0" disabled aria-label="Forecast hour" />
-        </div>
+        <button class="fold-time" aria-controls="hourPicker" aria-label="Expand timeline"
+          aria-describedby="stamp timeZone" aria-expanded="false">
+          <span id="phoneTime"></span><i data-icon="chevron-down"></i>
+        </button>
       </section>
       <aside id="apiPanel" aria-label="API diagnostics" hidden>
         <div class="api-top">
@@ -795,8 +801,8 @@
         returns to your selected point without requesting a location.</p>
       <p>Select the ruler and tap two or more points. Undo removes the last point. Close the
         tool to clear the line. Distances are horizontal, excluding climbs and descents.
-        The scale bar estimates distance at the map centre. On a phone, use the timeline
-        arrow to show or hide the slider.</p>
+        The scale bar estimates distance at the map centre. On a phone, tap the forecast
+        time to open or close the slider above it. The model and colour key are on the right.</p>
       <h3>Forecast data</h3>
       <p>
         Hourly forecasts by
@@ -866,14 +872,14 @@
     <script src="terrain.js?v=10"></script>
     <script src="inspection.js?v=12"></script>
     <script src="weather-cache.js?v=12"></script>
-    <script src="weather.js?v=12"></script>
+    <script src="weather.js?v=14"></script>
     <script src="models.js?v=12"></script>
     <script src="api-monitor.js?v=12"></script>
     <script src="relief.js?v=12"></script>
     <script src="map.js?v=12"></script>
-    <script src="forecast.js?v=10"></script>
+    <script src="forecast.js?v=14"></script>
     <script src="history.js?v=10"></script>
-    <script src="history-map.js?v=12"></script>
+    <script src="history-map.js?v=14"></script>
     <script src="offline.js?v=11"></script>
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=12"></script>
@@ -892,6 +898,6 @@
     <script src="live-panel.js?v=10"></script>
     <script src="imagery.js?v=12"></script>
     <script src="map-tools.js?v=12"></script>
-    <script src="app.js?v=13"></script>
+    <script src="app.js?v=14"></script>
   </body>
 </html>

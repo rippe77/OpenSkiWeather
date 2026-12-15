@@ -10,7 +10,9 @@ The weather layer needs the strongest colours. Start with **Monochrome** so road
 
 Desktop 3D was useful while phone panning was slow. Keep 3D optional and lazy. The [renderer](../dist/map.js) already reduces pixel density, mesh size and particle count on small screens. Before lowering quality further, compare the same view in 2D and 3D on a real phone. Check that the selected point, lifts, pistes and weather remain aligned after switching back. A narrow Chromium viewport tests layout but cannot establish phone GPU performance.
 
-On phones, stack only the controls needed to read the current map. Keep the time, unit and colour key visible when the slider is folded. Keep live source credits, warnings and retry actions accessible. The ruler handles map taps until closed so measuring a path leaves the forecast point in place. Device location is a one-time request initiated by the user. Test this with a simulated public location in the [browser checks](../scripts/check-browser.mjs).
+The folded timeline, legend and model used to cover several rows at the bottom of the phone map. Keep the forecast clock in place as the slider opens above it. Include the date when leaving the current day in the forecast time zone. Keep the model selector and colour key on the right, with units and values readable. Use a horizontal key on short screens. Keep live source credits, warnings and retry actions accessible.
+
+The ruler handles map taps until closed so measuring a path leaves the forecast point in place. Device location is a one-time request initiated by the user. The [browser checks](../scripts/check-browser.mjs) test the folded and expanded phone layout and use a simulated public location.
 
 ## Preserve detail across zoom levels
 

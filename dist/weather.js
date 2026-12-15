@@ -27,6 +27,13 @@ const val = (v, unit, d = 0) => (Number.isFinite(v) ? fmt(v, d) + ' ' + unit : '
 const hourNow = () => Math.floor(Date.now() / 3600000) * 3600;
 const clock = (s, tz, opts) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: tz || 'UTC', ...opts }).format(new Date(s * 1000));
+function phoneTimeLabel(stamp, now, zone) {
+  const time = clock(stamp, zone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  if (stamp === now) return time;
+  const date = { day: 'numeric', month: 'short' };
+  const day = clock(stamp, zone, date);
+  return day === clock(now, zone, date) ? time : day + ' · ' + time;
+}
 const code = (c) =>
   !Number.isFinite(c)
     ? 'Condition unavailable'

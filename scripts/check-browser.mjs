@@ -54,13 +54,30 @@ async function checkMap(page, context, width) {
   assert.match(label, /^\d+ (km|m)$/);
   const mobile = width < 500;
   if (mobile) {
-    const button = page.locator('.time-controls .fold-time');
+    const button = page.locator('[aria-controls="hourPicker"]');
+    const folded = await button.boundingBox();
     assert(await page.locator('#time').isHidden());
-    const height = (await page.locator('#forecastTimeline').boundingBox()).height;
+    assert(await page.locator('#play').isHidden());
+    assert(await page.locator('#now').isHidden());
+    assert.match(await button.innerText(), /^\d\d:\d\d$/);
+    assert(folded.width < width / 2 && folded.height <= 44);
+    const model = await page.locator('#miniModel').boundingBox();
+    const key = await page.locator('#smallLegend').boundingBox();
+    const ramp = await page.locator('#smallLegend .ramp').boundingBox();
+    const ticks = page.locator('#smallLegend .ticks span');
+    assert(model.y + model.height < key.y && key.y < folded.y / 2);
+    assert(key.x > width * 0.75 && ramp.height > ramp.width);
+    assert((await ticks.first().boundingBox()).y > (await ticks.last().boundingBox()).y);
     await button.tap();
     assert(await page.locator('#time').isVisible());
-    assert((await page.locator('#forecastTimeline').boundingBox()).height > height + 40);
+    const picker = await page.locator('#hourPicker').boundingBox();
+    assert(picker.y + picker.height < folded.y);
+    assert.deepEqual(await button.boundingBox(), folded);
     await button.tap();
+    assert(await page.locator('#time').isHidden());
+    await page.tap('#miniModel');
+    await page.waitForSelector('#modelsDialog[open]');
+    await page.keyboard.press('Escape');
   } else assert(await page.locator('#time').isVisible());
 
   const before = await page.evaluate(() => place.slice(2, 4));

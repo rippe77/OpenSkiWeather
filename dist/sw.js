@@ -1,7 +1,7 @@
 'use strict';
 // This worker is installed on demand. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-13';
+const version = 'luode-shell-14';
 const assets = [
   './',
   'openskiweather.svg',
@@ -10,7 +10,7 @@ const assets = [
   'openskiweather-512.png',
   'openskiweather-maskable-512.png',
   'manifest.webmanifest',
-  'style.css?v=13',
+  'style.css?v=14',
   'vendor/leaflet.css',
   'vendor/leaflet.js',
   'vendor/maplibre-gl.css',
@@ -19,12 +19,12 @@ const assets = [
   'inspection.js?v=12',
   'weather-cache.js?v=12',
   'api-monitor.js?v=12',
-  'weather.js?v=12',
+  'weather.js?v=14',
   'relief.js?v=12',
   'map.js?v=12',
-  'forecast.js?v=10',
+  'forecast.js?v=14',
   'history.js?v=10',
-  'history-map.js?v=12',
+  'history-map.js?v=14',
   'offline.js?v=11',
   'vendor/delaunator.min.js',
   'grid-detail.js?v=12',
@@ -46,7 +46,7 @@ const assets = [
   'vendor/proj4.js?v=10',
   'imagery.js?v=12',
   'map-tools.js?v=12',
-  'app.js?v=13',
+  'app.js?v=14',
 ];
 const absolute = (path) => new URL(path, self.registration.scope).href;
 const urls = new Set(assets.map(absolute));
