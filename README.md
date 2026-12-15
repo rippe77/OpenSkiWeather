@@ -80,7 +80,7 @@ Choose **Monochrome** (default) for roads, borders and place names under weather
 *Brévent–Flégère, France. Hover over a piste or tap it to pin the reading. Here the card identifies Nants, its mapped grade and the terrain and weather at that point.*
 
 - **Slope angle** shades terrain from 30° in five-degree bands, with a final band at 45° and above. **Slope aspect** shows the downhill direction for slopes of at least 5°. The 3D view exaggerates height by 15%. Angle calculations use the original elevations. Short steep sections can disappear between samples.
-- Open **Layers** to toggle **Lifts**, **Pistes**, **Freeride** and **Ski touring** independently. Zoom in for station markers, route names and smaller features. The ski legend compares European, North American and Japanese piste grades. Grey indicates an unknown grade.
+- Open **Layers → Terrain & Ski → Ski map** to toggle **Lifts**, **Pistes**, **Freeride** and **Ski touring** independently. Your choices stay visible on the map when you return to Weather or Snow. Zoom in for station markers, route names and smaller features. The ski legend compares European, North American and Japanese piste grades. Grey indicates an unknown grade.
 - **Freeride** shows orange dashed routes and shaded areas. **Ski touring** uses purple, including on shared sections. Both start off and remember your selection. Touring routes may mark ascents only. Check local access, closures and avalanche bulletins before heading out.
 - The [ski map snapshot](dist/ski/index.json) contains 30,778 lifts, 104,604 lines and 12,781 polygons. The app loads regional files as needed. Coverage varies and the data contains no live lift status.
 

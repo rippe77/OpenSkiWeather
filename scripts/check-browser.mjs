@@ -119,6 +119,12 @@ async function checkMap(page, context, width) {
   // Both route types are mapped around Chamonix in the local snapshot.
   await page.evaluate(() => map.setView([45.93, 6.87], 12, {animate: false}));
   if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
+  const skiControls = page.locator('#skiControls');
+  assert(await skiControls.isHidden());
+  await page.click('[data-group="terrain"]');
+  assert(await skiControls.isVisible());
+  const rows = await page.locator('#layerRows').boundingBox();
+  assert((await skiControls.boundingBox()).y >= rows.y + rows.height);
   for (const id of ['skiLifts', 'skiRuns', 'skiFreeride', 'skiTouring']) {
     const control = page.locator('#' + id);
     const wasOn = ['skiLifts', 'skiRuns'].includes(id);
@@ -130,6 +136,12 @@ async function checkMap(page, context, width) {
   await page.click('#skiKey');
   assert.match(await page.locator('#skiGuide').innerText(), /ascents only/);
   await page.click('#closeSki');
+  await page.click('[data-group="sky"]');
+  assert(await skiControls.isHidden());
+  assert(await page.locator('#skiCredit').isVisible());
+  await page.click('[data-group="terrain"]');
+  assert.equal(await page.locator('#skiTouring').getAttribute('aria-pressed'), 'true');
+  await page.click('[data-group="sky"]');
   if (mobile) await page.click('#hideLayers');
 }
 

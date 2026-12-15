@@ -55,6 +55,33 @@ test('Each ski feature has valid geometry and is reachable from all intersected 
   assert.deepEqual(layerCounts, manifest.layers);
   assert.ok(layerCounts.freeride && layerCounts.touring);
 });
+test('Only the terrain group shows ski controls, including after leaving history', () => {
+  const script = read('app.js');
+  const elements = { groups: {}, skiControls: {} };
+  const world = {
+    $: (id) => elements[id],
+    document: { querySelectorAll: () => [] },
+    pastMap: null,
+    group: 'sky',
+  };
+  const render = vm.runInNewContext(
+    script.slice(script.indexOf('function renderLayerGroups('), script.indexOf('function renderLayers(')) +
+      'renderLayerGroups', world,
+  );
+  for (const group of ['sky', 'terrain', 'snow', 'live', 'japan', 'terrain']) {
+    world.group = group;
+    render();
+    assert.equal(elements.groups.hidden, false);
+    assert.equal(elements.skiControls.hidden, group !== 'terrain', group);
+  }
+  world.pastMap = {};
+  render();
+  assert.ok(elements.groups.hidden && elements.skiControls.hidden);
+  world.pastMap = null;
+  render();
+  assert.ok(!elements.groups.hidden && !elements.skiControls.hidden);
+});
+
 test('Freeride and ski touring stay distinct from pistes and old saved maps still decode', () => {
   const feature = (grade, layers) => ski.decode([0, grade, 0, 'Test', '', '??AA', layers]);
   const old = feature('freeride');

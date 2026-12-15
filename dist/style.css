@@ -3038,13 +3038,26 @@ body.disconnected .search,
   }
 }
 
-/* Resort references are independent of the forecast and history controls. */
+/* The two terrain rows fit without a separate scrollbar above the ski controls. */
+#layerRows:has(+ #skiControls:not([hidden])) {
+  min-height: 0;
+  flex: none;
+}
 #skiControls {
   flex: none;
+  border-top: 1px solid var(--line);
+}
+#skiHeading {
+  font-size: 0.84rem;
+  font-weight: 600;
+  margin: 0;
+}
+#skiControls .between {
+  margin-left: 6px;
 }
 .resort-bar {
   display: grid;
-  grid-template-columns: 1fr 1.15fr 28px;
+  grid-template-columns: 1fr 1fr;
   align-items: center;
   gap: 6px;
 }
@@ -3072,10 +3085,6 @@ body.disconnected .search,
   height: 17px;
 }
 #skiKey {
-  grid-column: 3;
-  grid-row: 1 / 3;
-  align-self: stretch;
-  border-color: transparent;
   color: var(--muted);
 }
 #skiKey:hover {
@@ -3525,6 +3534,10 @@ body.disconnected .search,
     margin-top: 6px;
   }
 }
+@media (max-height: 610px) {
+  #layersPane { gap: 4px; }
+  #skiKey { height: 26px; }
+}
 @media (max-width: 540px) {
   #modelsDialog {
     max-height: 94dvh;
@@ -3837,6 +3850,7 @@ body.disconnected .search,
 /* Regional data remains usable in narrow map panes and in the touch sheet. */
 #liveTab { color:var(--lime); }
 #liveTab::before { content:"";width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;margin-right:4px;vertical-align:2px; }
+#groups:has(#jmaTab:not([hidden])) #liveTab::before { display: none; }
 .live-pane #modelButton,.live-pane #modelEdge,.live-detail .layer-settings {display:none!important}
 #liveMenu {flex:none}
 #liveMenu .between {margin:0 2px 6px;font-size:.81rem}

@@ -6,9 +6,9 @@
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
-      !document.getElementById('phoneTime') || !document.getElementById('skiTouring')) {
+      !document.getElementById('phoneTime') || !document.getElementById('skiHeading')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '16');
+      url.searchParams.set('reloadShell', '17');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -415,14 +415,19 @@ function renderLegend() {
   $('motion').setAttribute('aria-label', motionOn ? 'Pause animation' : 'Resume animation');
   $('motion').title = $('motion').getAttribute('aria-label');
 }
-function renderLayers() {
-  layerHelp.hide();
-  livePanel.render();
-  if (pastMap) return renderPastLayers();
-  $('count').textContent = active.size;
+function renderLayerGroups() {
+  $('groups').hidden = Boolean(pastMap);
+  $('skiControls').hidden = Boolean(pastMap) || group !== 'terrain';
   document
     .querySelectorAll('[data-group]')
     .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.group === group)));
+}
+function renderLayers() {
+  if (pastMap) return renderPastLayers();
+  layerHelp.hide();
+  livePanel.render();
+  renderLayerGroups();
+  $('count').textContent = active.size;
   const scroll = $('layerRows').scrollTop;
   $('layerRows').replaceChildren(
     ...groups[group].filter(id => group !== 'live' || localMaps.allowed(id)).map((id) => {

@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=16" />
+    <link rel="stylesheet" href="style.css?v=17" />
   </head>
   <body>
     <header>
@@ -176,8 +176,35 @@
             </select></label
           >
         </div>
-        <div id="skiControls">
-          <div class="resort-bar" role="group" aria-label="Ski map layers">
+        <button id="modelButton" aria-label="Weather model" aria-haspopup="dialog">
+          <span><small id="modelHint">Weather model</small><strong id="modelName">Best Match</strong></span>
+          <span id="modelSize"></span><i data-icon="chevron-down"></i>
+        </button>
+        <div id="modelEdge" hidden>Regional coverage ends inside this view.</div>
+        <div id="groups" class="segments" role="group" aria-label="Layer groups">
+          <button data-group="sky">Weather</button><button data-group="snow">Snow</button
+          ><button data-group="terrain" aria-controls="layerRows skiControls">Terrain &amp; Ski</button>
+          <button data-group="live" id="liveTab" hidden>Live</button>
+          <button data-group="japan" id="jmaTab" hidden>JMA</button>
+        </div>
+        <div id="liveMenu" hidden>
+          <div class="between"><strong id="localRegion"></strong><button id="localLinks" title="Local radar, mountain observations and avalanche services">Sources ↗</button></div>
+          <div class="segments" role="group" aria-label="Local conditions">
+            <button data-local="maps">Maps</button><button data-local="stations">Stations</button>
+            <button data-local="nowcast">Next 3h</button><button data-local="alerts">Avalanche</button>
+          </div>
+          <div id="localExtras"></div>
+        </div>
+        <div id="localPanel" hidden></div>
+        <div id="layerRows"></div>
+        <section id="skiControls" aria-labelledby="skiHeading" hidden>
+          <div class="between">
+            <h3 id="skiHeading">Ski map</h3>
+            <button type="button" class="icon" id="skiKey" aria-label="Ski map legend" title="Ski map legend">
+              <i data-icon="info"></i>
+            </button>
+          </div>
+          <div class="resort-bar">
             <button type="button" aria-pressed="true" id="skiLifts" title="Show or hide lifts">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -196,33 +223,9 @@
             <button type="button" aria-pressed="false" id="skiTouring" title="Show or hide ski touring routes. Some are ascents only.">
               <i class="ski-swatch touring" aria-hidden="true"></i>Ski touring
             </button>
-            <button type="button" id="skiKey" aria-label="Ski map legend" title="Ski map legend">
-              <i data-icon="info"></i>
-            </button>
           </div>
           <div id="skiNotice" role="status" hidden></div>
-        </div>
-        <button id="modelButton" aria-label="Weather model" aria-haspopup="dialog">
-          <span><small id="modelHint">Weather model</small><strong id="modelName">Best Match</strong></span>
-          <span id="modelSize"></span><i data-icon="chevron-down"></i>
-        </button>
-        <div id="modelEdge" hidden>Regional coverage ends inside this view.</div>
-        <div id="groups" class="segments" role="group" aria-label="Layer groups">
-          <button data-group="sky">Weather</button><button data-group="snow">Snow</button
-          ><button data-group="terrain">Terrain</button>
-          <button data-group="live" id="liveTab" hidden>Live</button>
-          <button data-group="japan" id="jmaTab" hidden>JMA</button>
-        </div>
-        <div id="liveMenu" hidden>
-          <div class="between"><strong id="localRegion"></strong><button id="localLinks" title="Local radar, mountain observations and avalanche services">Sources ↗</button></div>
-          <div class="segments" role="group" aria-label="Local conditions">
-            <button data-local="maps">Maps</button><button data-local="stations">Stations</button>
-            <button data-local="nowcast">Next 3h</button><button data-local="alerts">Avalanche</button>
-          </div>
-          <div id="localExtras"></div>
-        </div>
-        <div id="localPanel" hidden></div>
-        <div id="layerRows"></div>
+        </section>
         <div class="layer-settings">
           <div class="between">
             <strong id="legendName"></strong
@@ -686,7 +689,7 @@
       <h2 id="areaTitle">Offline areas</h2>
       <div id="saveForm">
         <p>
-          Save terrain, mapped lifts and pistes, and up to seven days of weather around your selected point.
+          Save terrain, all available ski layers, and up to seven days of weather around your selected point.
           Tap the map to change the centre.
         </p>
         <div class="area-preview">
@@ -894,7 +897,7 @@
     <script src="map.js?v=16"></script>
     <script src="forecast.js?v=14"></script>
     <script src="history.js?v=10"></script>
-    <script src="history-map.js?v=14"></script>
+    <script src="history-map.js?v=17"></script>
     <script src="offline.js?v=16"></script>
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=12"></script>
@@ -913,6 +916,6 @@
     <script src="live-panel.js?v=10"></script>
     <script src="imagery.js?v=12"></script>
     <script src="map-tools.js?v=15"></script>
-    <script src="app.js?v=16"></script>
+    <script src="app.js?v=17"></script>
   </body>
 </html>

@@ -258,7 +258,7 @@ function renderPastLayers() {
   layerHelp.hide();
   $('layersTitle').textContent = 'History layers';
   livePanel.render();
-  $('groups').hidden = true;
+  renderLayerGroups();
   $('stack').hidden = true;
   const rows = $('layerRows');
   rows.replaceChildren();
@@ -444,7 +444,6 @@ function exitPastMap() {
   $('pastExit').hidden = $('pastTimeline').hidden = $('pastRetry').hidden = true;
   $('forecastTimeline').hidden = false;
   $('layersTitle').textContent = 'Map layers';
-  $('groups').hidden = false;
   imageryMap.sync();
   gridNote = '';
   setPane('layers', !smallScreen.matches && previous.priorLayersOpen);
