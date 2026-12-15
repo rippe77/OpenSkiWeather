@@ -11,6 +11,9 @@ const { build, ...config } = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
 const server = createTestHarness({ workers: [{config, secrets: {INVITE_SECRETS: secret}}] });
 
 async function checkMap(page, context, width) {
+  // Leaflet creates the map before the final scripts install the controls.
+  await page.waitForFunction(() => document.getElementById('mapScale')?.textContent &&
+    document.getElementById('measure')?.onclick != null);
   const scale = page.locator('#mapScale');
   const label = await scale.innerText();
   const scaleWidth = (await scale.boundingBox()).width;
@@ -28,8 +31,10 @@ async function checkMap(page, context, width) {
 
   const before = await page.evaluate(() => place.slice(2, 4));
   await page.click('#measure');
+  await page.waitForSelector('#measure[aria-pressed="true"]');
   const click = (x,y) => mobile ? page.touchscreen.tap(x,y) : page.mouse.click(x,y);
   await click(width/2 - 60, 300);
+  await page.waitForSelector('#measurePath circle');
   await click(width/2 + 60, 390);
   await page.waitForSelector('#measurePath line');
   assert.match(await page.locator('#toolStatus').innerText(), /km · 2 points/);
@@ -67,8 +72,13 @@ async function checkLiveCache(page) {
   const read = () => page.evaluate(() => localNet.get('https://fixture.invalid/station', 'FMI', 300));
   assert.deepEqual(await read(), {wind: 0});
   assert.deepEqual(await read(), {wind: 0});
-  await page.waitForFunction(async () => (await liveCache.usage()).count === 1);
-  await page.reload();
+  // Both the Blob and the redacted request record must survive this reload.
+  await page.waitForFunction(async () => {
+    const stats = await liveCache.usage();
+    const rows = await weatherCache.requests();
+    return stats?.count === 1 && rows?.some(row => row.provider === 'FMI' && row.outcome === 'OK');
+  });
+  assert.equal((await page.reload()).status(), 200);
   assert.deepEqual(await read(), {wind: 0});
   assert.equal(calls, 1);
   await page.evaluate(async () => {
@@ -76,6 +86,7 @@ async function checkLiveCache(page) {
   });
   assert.equal(calls, 2);
   await page.click('#apiToggle');
+  await page.waitForSelector('#apiProvider option[value="FMI"]', {state:'attached'});
   await page.selectOption('#apiProvider', 'FMI');
   await page.click('#apiFilter');
   await page.waitForSelector('#apiRows li .bad');
@@ -120,9 +131,11 @@ async function check(browser, origin, width) {
   assert(!await page.evaluate(() => document.cookie.includes('__Host-osw')));
   for (const path of ['/ski/index.json', '/LICENSE.txt', '/DATA_SOURCES.txt'])
     assert.equal(await page.evaluate(async p => (await fetch(p)).status, path), 200);
+  console.log(width + 'px · Protected assets passed. Checking map controls.');
   await checkMap(page, context, width);
+  console.log(width + 'px · Map controls passed. Checking persistent storage and provider filters.');
   await checkLiveCache(page);
-  assert.equal((await page.reload()).status(), 200);
+  console.log(width + 'px · Cache and diagnostics passed. Checking offline startup.');
   await page.evaluate(async () => {
     await navigator.serviceWorker.register('./sw.js', {scope:'./'});
     await Promise.race([
