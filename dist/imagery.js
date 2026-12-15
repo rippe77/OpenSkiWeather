@@ -12,7 +12,7 @@ const imageryMap = (() => {
     const p = glReady ? gl.getCenter() : map.getCenter();
     return localMaps.products[id] || liveData.source(id, p.lat, p.lng, zoom());
   }
-  const cache = new Map(), catalogs = new Map();
+  const catalogs = new Map();
   const canvas = $('jmaCanvas'), glName = 'jma-weather';
   let key, product, frames = [], index = -1, live = true, snowHours = 3;
   let previous = 'wind', available = false, session = 0, paintId = 0, lastCheck = 0;
@@ -227,7 +227,10 @@ const imageryMap = (() => {
   }
   function list(url) {
     const hit = catalogs.get(url);
-    if (hit && Date.now() - hit.at < 55000) return hit.task;
+    if (hit && Date.now() >= hit.at && Date.now() - hit.at < 55000) {
+      apiMonitor.reused(source?.provider || 'JMA', 'memory');
+      return hit.task;
+    }
     const channel = source;
     if (channel?.id === 'radar' && !liveData.reserve(Date.now()))
       return Promise.reject(Error('Radar request limit'));
@@ -318,62 +321,41 @@ const imageryMap = (() => {
     return source ? liveData.address(source, f, p, x, y, mask)
       : f.prefix + [p.z, p.x + x, p.y + y].join('/') + '.png';
   }
-  function tile(url, size, f) {
-    if (cache.has(url)) {
-      const prior = cache.get(url);
-      cache.delete(url);
-      cache.set(url, prior);
-      return prior;
+  async function tile(url, size, f) {
+    const channel = source, token = paintId;
+    const provider = channel?.provider || 'JMA';
+    const opts = {
+      provider, label: (channel?.name || product.name) + ' · tile',
+      kind: 'tile', units: (size / 256) ** 2, ttl: channel?.daily ? 21600 : 3600,
+      reserve: channel?.id === 'radar' ? () => liveData.reserve(Date.now()) : null,
+    };
+    async function decode(blob, acquired) {
+      if (!blob.type.startsWith('image/')) throw Error('Missing image');
+      // GIBS may substitute a nearby time when a scan is missing.
+      if (channel?.base && Date.parse(acquired) / 1000 !== f.t) throw Error('Different acquisition time');
+      const image = new Image(), objectURL = URL.createObjectURL(blob);
+      try {
+        image.src = objectURL;
+        await image.decode();
+        if (image.naturalWidth !== size || image.naturalHeight !== size) throw Error('Invalid image size');
+        return image;
+      } finally { URL.revokeObjectURL(objectURL); }
     }
-    const channel = source;
-    if (channel?.id === 'radar' && !liveData.reserve(Date.now())) {
-      rateLimited = true;
-      return Promise.resolve(null);
-    }
-    const token = paintId;
-    const task = (async () => {
-      // Retry one failed satellite tile for a stationary view. Keep the
-      // request tied to the same scan, even if a newer one has arrived.
-      for (let attempt = 0; attempt < 2; attempt++) {
-        let objectURL;
-        try {
-          const res = await fetch(url, {
-            signal: AbortSignal.timeout(17000), credentials: 'omit',
-            cache: attempt ? 'reload' : 'default',
-          });
-          if (res.status === 429) {
-            if (channel?.id === 'radar') {
-              liveData.backoff(Date.now());
-              if (channel === source) rateLimited = true;
-            }
-            break;
-          }
-          if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) throw Error('Missing image');
-          // GIBS may substitute a nearby time when a scan is missing.
-          if (channel?.base && Date.parse(res.headers.get('layer-time-actual')) / 1000 !== f.t)
-            throw Error('Different acquisition time');
-          const image = new Image();
-          objectURL = URL.createObjectURL(await res.blob());
-          image.src = objectURL;
-          await image.decode();
-          if (image.naturalWidth !== size || image.naturalHeight !== size) throw Error('Invalid image size');
-          return image;
-        } catch {
-          if (attempt || key !== 'satellite' || timer || token !== paintId || !navigator.onLine) break;
-          await new Promise((resolve) => setTimeout(resolve, 650));
-          if (token !== paintId || movingMap || timer || document.hidden) break;
-        } finally {
-          if (objectURL) URL.revokeObjectURL(objectURL);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await liveCache.read(url, {...opts, reload: !!attempt}, decode);
+      } catch (error) {
+        if (apiMonitor.paused(provider) || error.message === 'Radar request limit') {
+          if (channel?.id === 'radar' && apiMonitor.paused(provider)) liveData.backoff(Date.now());
+          if (channel?.id === 'radar' && channel === source) rateLimited = true;
+          break;
         }
+        if (attempt || key !== 'satellite' || timer || token !== paintId || !navigator.onLine) break;
+        await new Promise(resolve => setTimeout(resolve, 650));
+        if (token !== paintId || movingMap || timer || document.hidden) break;
       }
-      if (cache.get(url) === task) cache.delete(url);
-      return null;
-    })();
-    cache.set(url, task);
-    const cost = () => Array.from(cache.values()).reduce((sum, item) => sum + item.units, 0);
-    task.units = (size / 256) ** 2;
-    while (cost() > (light3D ? 72 : 184)) cache.delete(cache.keys().next().value);
-    return task;
+    }
+    return null;
   }
   // Only prefetch the next animation frame. Keep the current image and
   // timestamp together while the next small viewport is on the wire.

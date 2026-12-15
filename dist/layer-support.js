@@ -52,6 +52,8 @@ const layerSupport = (() => {
   function sync() {
     if (movingMap) return;
     const g = pastMap ? pastMap.grid : grid;
+    // A single early batch cannot decide availability for the whole view.
+    if (g?.preview) return;
     const t = stampTime();
     const localGrid = g && (!g.model || g.model === currentModel.id) && (offlineMode || covers(g, box())) ? g : null;
     // Best Match may switch providers across a border. Only use the selected

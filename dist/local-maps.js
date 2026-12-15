@@ -2,9 +2,28 @@
 // Fixed origins only. Coalesce identical requests and evict failed attempts.
 const localNet = (() => {
   const cache = new Map();
+  // Exclude personal point lookups, warning bulletins, local inventories
+  // and large historical CSV files from persistent storage.
+  const stations = new Set(['IEM', 'FMI', 'SMHI', 'JMA', 'USDA', 'GeoSphere', 'MeteoSwiss', 'Snowy Hydro']);
   function get(url, provider, ttl = 300, format = 'json', extra = {}) {
+    if (stations.has(provider) && url.startsWith('https://') && !url.includes('lat_lon=') &&
+        !url.endsWith('_recent.csv') && format !== 'headers') {
+      return liveCache.read(url, {provider, label: 'Station data', kind: 'station', ttl}, async blob => {
+        const text = await blob.text();
+        if (!text.trim() || /^\s*(?:<!doctype html|<html)/i.test(text) ||
+            (provider === 'FMI' && /<(?:\w+:)?(?:Service)?ExceptionReport\b/i.test(text)))
+          throw Error('Invalid station data');
+        if (format !== 'json') return text;
+        const data = JSON.parse(text);
+        if (!data || typeof data !== 'object' || data.error) throw Error('Invalid station data');
+        return data;
+      });
+    }
     const item = cache.get(url);
-    if (item?.expires > Date.now()) return item.task;
+    if (item?.expires > Date.now()) {
+      apiMonitor.reused?.(provider, 'memory');
+      return item.task;
+    }
     const task = apiMonitor.fetchJSON(
       url,
       AbortSignal.timeout(22000),
@@ -579,6 +598,7 @@ const localMaps = (() => {
     idle;
   function reset() {
     clearTimeout(idle);
+    pending?.controller.abort();
     pending?.reject(Error('Cancelled'));
     worker?.terminate();
     pending = worker = null;
@@ -593,10 +613,11 @@ const localMaps = (() => {
     const w = Math.ceil(east * units) - left,
       h = Math.ceil(south * units) - top;
     const plan = { units, left, top, w, h };
-    if (!worker) worker = new Worker('radar-worker.js?v=10');
+    if (!worker) worker = new Worker('radar-worker.js?v=12');
     return new Promise((resolve, reject) => {
       const seq = ++sequence;
-      pending = { reject };
+      const controller = new AbortController();
+      pending = { reject, controller };
       worker.onerror = reset;
       idle = setTimeout(reset, 43000);
       worker.onmessage = ({ data }) => {
@@ -604,7 +625,10 @@ const localMaps = (() => {
         pending = null;
         clearTimeout(idle);
         idle = setTimeout(reset, 60000);
-        if (data.error) return reject(Error(data.error));
+        if (data.error) {
+          liveCache.discard('radar', s.provider, f.prefix);
+          return reject(Error(data.error));
+        }
         const m = document.createElement('canvas');
         m.width = w;
         m.height = h;
@@ -616,7 +640,23 @@ const localMaps = (() => {
         };
         resolve({ m, plan });
       };
-      worker.postMessage({ s, plan, url: f.prefix, seq });
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(24000)]);
+      liveCache.read(f.prefix, {
+        kind: 'radar', provider: s.provider, label: s.name, ttl: 3600, signal,
+      }, async blob => {
+        if (blob.size > 12000000) throw Error('Unexpected image size');
+        const [a,b] = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+        if (s.provider === 'MRMS' ? a !== 31 || b !== 139 : !((a === 73 || a === 77) && a === b))
+          throw Error('Unexpected radar format');
+        return blob;
+      }).then(blob => {
+        if (pending?.controller === controller) worker.postMessage({ s, plan, blob, seq });
+      }).catch(error => {
+        if (pending?.controller !== controller) return;
+        pending = null;
+        reset();
+        reject(error);
+      });
     });
   }
   // Exact colour lookup only. Do not assign numerical measurements to

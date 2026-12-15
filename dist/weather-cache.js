@@ -248,7 +248,7 @@ const weatherCache = (() => {
   }
   async function read(
     points,
-    { group, load, signal, valid = () => true, force = false, batchSize = 12, mapLabel, suffixes },
+    { group, load, signal, valid = () => true, force = false, batchSize = 12, mapLabel, suffixes, preview },
   ) {
     const jobs = points.map((ll, i) => ({
       ll,
@@ -284,6 +284,16 @@ const weatherCache = (() => {
       });
     }
     signal.throwIfAborted();
+    // Offer one early frame from cached matches or the first returned
+    // batch. A partial frame can never satisfy a subsequent full load.
+    function showAvailable() {
+      if (!preview || signal.aborted) return;
+      const available = entries.filter(Boolean);
+      if (available.length < 4 || available.length === entries.length) return;
+      preview(entries.map(e => e?.row ?? null), Math.min(...available.map(e => e.at)));
+      preview = null;
+    }
+    if (missing.length) showAvailable();
     async function batch() {
       const own = [],
         joined = [];
@@ -342,7 +352,10 @@ const weatherCache = (() => {
       while (missing.length && !signal.aborted && !error) {
         if (mapLabel) await acquire();
         try {
-          if (!signal.aborted && !error && missing.length) await batch();
+          if (!signal.aborted && !error && missing.length) {
+            await batch();
+            showAvailable();
+          }
         } finally {
           if (mapLabel) release();
         }

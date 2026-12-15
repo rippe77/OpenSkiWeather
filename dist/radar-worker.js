@@ -1,17 +1,5 @@
 'use strict';
-// A single worker owns the compressed frame cache. No full-size RGBA raster
-// is ever copied to the UI thread, even for the 7000 x 3500 US grid.
-const files = new Map();
-async function download(url) {
-  if (files.has(url)) return files.get(url);
-  const r = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(24000) });
-  if (!r.ok) throw Error('Image missing');
-  const bytes = await r.arrayBuffer();
-  if (bytes.byteLength > 12000000) throw Error('Unexpected image size');
-  files.set(url, bytes);
-  while (files.size > 5) files.delete(files.keys().next().value);
-  return bytes;
-}
+// Decode the compressed Blob in the worker. Only the viewport is sent back.
 function inflate(data, format) {
   return new Response(new Blob(data).stream().pipeThrough(new DecompressionStream(format))).arrayBuffer();
 }
@@ -193,9 +181,9 @@ async function paint(s, plan, bytes) {
   }
   return { samples, rgba };
 }
-self.onmessage = async ({ data: { seq, s, url, plan } }) => {
+self.onmessage = async ({ data: { seq, s, blob, plan } }) => {
   try {
-    const { samples, rgba } = await paint(s, plan, await download(url));
+    const { samples, rgba } = await paint(s, plan, await blob.arrayBuffer());
     self.postMessage({ seq, samples, rgba }, [samples.buffer, rgba.buffer]);
   } catch (e) {
     self.postMessage({ seq, error: e.message });

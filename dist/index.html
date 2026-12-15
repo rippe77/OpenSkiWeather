@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=11" />
+    <link rel="stylesheet" href="style.css?v=12" />
   </head>
   <body>
     <header>
@@ -101,6 +101,8 @@
           >
         </button>
         <div id="stationMarks"></div>
+        <svg id="measurePath" aria-hidden="true"></svg>
+        <div id="mapScale" title="Approximate horizontal distance at map centre"></div>
         <div id="gridMarks" aria-hidden="true"></div>
         <div id="inspection" role="group" aria-label="Map point readings" hidden>
           <div class="read-head">
@@ -123,6 +125,14 @@
           <button id="center" aria-label="Recenter on forecast point" title="Recenter on forecast point">
             <i data-icon="locate-fixed"></i>
           </button>
+          <div class="field-tools">
+            <button id="locate" aria-label="Use my location" title="Use my location for the forecast">
+              <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 21 3l-7 18-3-8z"/></svg>
+            </button>
+            <button id="measure" aria-label="Measure distance" title="Measure distance" aria-pressed="false">
+              <i data-icon="ruler"></i>
+            </button>
+          </div>
           <button id="dimension" aria-pressed="false" title="Toggle 3D terrain">
             <i data-icon="box"></i>3D
           </button>
@@ -133,6 +143,11 @@
         <button id="pointToggle" class="floating" aria-expanded="true" aria-controls="pointPane">
           <i data-icon="map-pin"></i><span>Forecast</span>
         </button>
+      </div>
+      <div id="toolBar" class="floating" hidden>
+        <span id="toolStatus" role="status"></span>
+        <button id="undoMeasure" hidden>Undo</button>
+        <button id="endTool" aria-label="Close map tool"><i data-icon="x"></i></button>
       </div>
       <div id="camera3d" class="camera" hidden>
         <button id="leftTurn" aria-label="Rotate left" title="Rotate left">
@@ -264,8 +279,10 @@
         <div id="activity" role="status"></div>
         <div id="modelNotice" role="status" hidden></div>
         <button id="pastRetry" class="apply" hidden>Retry history map</button>
-        <div id="smallLegend" hidden></div>
-        <button id="miniModel" aria-label="Map weather model" aria-haspopup="dialog" hidden></button>
+        <div class="map-key">
+          <div id="smallLegend" hidden></div>
+          <button id="miniModel" aria-label="Map weather model" aria-haspopup="dialog" hidden></button>
+        </div>
       </div>
       <aside class="pane" id="pointPane" aria-label="Point forecast">
         <div class="pane-head">
@@ -429,8 +446,11 @@
             <button data-length="14" aria-label="14 days">14d</button>
             <button data-length="30" aria-label="30 days">30d</button>
           </div>
+          <button class="fold-time" aria-controls="pastRail" aria-label="Expand timeline" aria-expanded="false">
+            <i data-icon="chevron-down"></i>
+          </button>
         </div>
-        <div class="past-rail">
+        <div class="past-rail" id="pastRail">
           <button id="pastAll" aria-pressed="true">Full period</button>
           <div>
             <div id="pastDates"></div>
@@ -446,6 +466,9 @@
             <strong id="jmaStamp"></strong>
           </div>
           <button id="jmaLive" title="Follow the latest analysis" disabled>Live</button>
+          <button class="fold-time" aria-controls="jmaRail" aria-label="Expand timeline" aria-expanded="false">
+            <i data-icon="chevron-down"></i>
+          </button>
         </div>
         <div class="jma-rail" id="jmaRail" hidden>
           <div class="jma-line">
@@ -464,8 +487,11 @@
             <div id="timeZone"></div>
           </div>
           <button id="now">Now</button>
+          <button class="fold-time" aria-controls="hourRail" aria-label="Expand timeline" aria-expanded="false">
+            <i data-icon="chevron-down"></i>
+          </button>
         </div>
-        <div class="rail">
+        <div class="rail" id="hourRail">
           <div id="days"></div>
           <input id="time" type="range" min="0" max="167" value="0" disabled aria-label="Forecast hour" />
         </div>
@@ -473,65 +499,73 @@
       <aside id="apiPanel" aria-label="API diagnostics" hidden>
         <div class="api-top">
           <div class="pane-head">
-            <div class="eyebrow">Open-Meteo</div>
+            <h2>API diagnostics</h2>
             <button type="button" class="icon" id="apiClose" aria-label="Close API diagnostics">
               <i data-icon="x"></i>
             </button>
           </div>
-          <div class="api-heading">
-            <h2>API diagnostics</h2>
-            <span id="apiState">This browser</span>
+          <div class="segments" id="apiViews" role="group" aria-label="API view">
+            <button aria-controls="apiActivity" aria-pressed="true">Requests</button>
+            <button aria-controls="apiCache" aria-pressed="false">Cache</button>
+            <button aria-controls="apiQuota" aria-pressed="false">Quota</button>
           </div>
         </div>
         <div class="api-content">
-          <div class="api-cache">
-            <div class="api-heading">
-              <span id="apiCacheTitle">Map cache</span><strong id="apiHitCount"></strong>
+          <div id="apiState" role="status"></div>
+          <section id="apiActivity">
+            <label for="apiProvider">Source · last 24 hours</label>
+            <select id="apiProvider"><option value="">All sources</option></select>
+            <div class="api-stats">
+              <div><strong id="apiCount">0</strong>Requests</div>
+              <div><strong id="apiSuccess">0</strong>Succeeded</div>
+              <div><strong id="apiErrors">0</strong>Errors</div>
             </div>
-            <div id="apiHitInfo"></div>
-            <div id="apiGrid" hidden></div>
-            <small id="apiCacheNote"></small>
-            <details id="modelCache">
-              <summary>Points by model</summary>
-              <div id="modelCounts"></div>
+            <p id="apiLatest" hidden></p>
+            <div class="api-heading api-recent">
+              <h3>Recent requests</h3>
+              <button id="apiFilter" aria-pressed="false">Errors only</button>
+            </div>
+            <ol id="apiRows"></ol>
+            <p class="api-hint">Up to 20 recent attempts. Includes weather tiles, station data,
+              bulletins and searches. Excludes basemap, terrain and ski tiles. Network errors
+              can include browser access restrictions.</p>
+          </section>
+          <section id="apiCache" hidden>
+            <div class="api-cache">
+              <div class="api-heading">
+                <span id="apiCacheTitle">Map cache</span><strong id="apiHitCount"></strong>
+              </div>
+              <div id="apiHitInfo"></div>
+              <div id="apiGrid" hidden></div>
+              <small id="apiCacheNote"></small>
+              <details id="modelCache">
+                <summary>Points by model</summary>
+                <div id="modelCounts"></div>
+              </details>
+            </div>
+            <h3>Live data · this page</h3>
+            <p class="api-hint">Reused images and regional data. Memory includes shared downloads.</p>
+            <div id="liveHits"></div>
+            <p id="liveStorage" class="api-hint"></p>
+            <p class="api-hint">Images expire after up to 1 h, daily images after 6 h.
+              Stations follow their source refresh interval. Saved offline areas stay separate.</p>
+          </section>
+          <section id="apiQuota" hidden>
+            <div class="api-heading">
+              <h3>Open-Meteo · estimated calls left</h3>
+            </div>
+            <div id="apiLimits"></div>
+            <p><strong id="apiCalls">0</strong> estimated calls in the last 24 hours.</p>
+            <p class="api-hint">Only weather requests count here. Other devices on your network can affect the actual quota.</p>
+            <details>
+              <summary>How estimates work</summary>
+              <p>Each weather request is weighted by models, locations, variables and days using the
+                <a href="https://open-meteo.com/en/pricing" target="_blank" rel="noopener">Open-Meteo free plan</a>.
+                Cancelled or failed attempts may count. Place searches and other providers have separate limits.</p>
+              <p>Grid detail pauses before the limits to leave room for a new view or a tapped point.
+                Choose Base under Layers to stop extra sampling and keep matching cached points.</p>
             </details>
-          </div>
-          <p id="apiLatest" hidden></p>
-          <div class="api-heading">
-            <h3>Estimated calls left</h3>
-            <span>Rolling windows</span>
-          </div>
-          <div id="apiLimits"></div>
-          <div class="api-stats">
-            <div><strong id="apiCount">0</strong>HTTP requests</div>
-            <div><strong id="apiCalls">0</strong>Est. calls</div>
-            <div><strong id="apiErrors">0</strong>Errors</div>
-          </div>
-          <p class="api-hint">
-            Last 24 hours in this browser. Other users on your network can affect the actual quota.
-          </p>
-          <details>
-            <summary>How estimates work</summary>
-            <p>
-              Each weather request is weighted by models, locations, variables and days using the
-              <a href="https://open-meteo.com/en/pricing" target="_blank" rel="noopener"
-                >Open-Meteo free plan</a
-              >. Attempts may count even when cancelled or unsuccessful. Place searches and image timeline requests appear
-              in HTTP totals only. Map tiles are excluded.
-            </p>
-            <p>
-              The cache holds up to 24,000 points across all models. Forecast points are reused for an
-              hour. Daily map summaries are reused for 24 hours within the same model, date window and time
-              zone. Grid detail requests count toward the estimated limits. Base pauses extra sampling while
-              keeping all matching samples. Shared points use an existing request. Your saved offline areas
-              are separate.
-            </p>
-          </details>
-          <div class="api-heading api-recent">
-            <h3>Recent requests</h3>
-            <button id="apiFilter" aria-pressed="false">Errors only</button>
-          </div>
-          <ol id="apiRows"></ol>
+          </section>
         </div>
       </aside>
     </main>
@@ -745,6 +779,14 @@
           and period totals use separate colour scales.
         </p>
       </section>
+      <h3>Map tools</h3>
+      <p>The arrow requests your location once. Online, it sets the forecast point and sends
+        coordinates to weather services. The browser remembers recent points. The crosshair
+        returns to your selected point without requesting a location.</p>
+      <p>Select the ruler and tap two or more points. Undo removes the last point. Close the
+        tool to clear the line. Distances are horizontal, excluding climbs and descents.
+        The scale bar estimates distance at the map centre. On a phone, use the timeline
+        arrow to show or hide the slider.</p>
       <h3>Forecast data</h3>
       <p>
         Hourly forecasts by
@@ -812,32 +854,34 @@
     </dialog>
     <script src="vendor/leaflet.js"></script>
     <script src="terrain.js?v=10"></script>
-    <script src="inspection.js?v=10"></script>
-    <script src="weather-cache.js?v=10"></script>
-    <script src="weather.js?v=10"></script>
-    <script src="models.js?v=10"></script>
-    <script src="api-monitor.js?v=10"></script>
-    <script src="relief.js?v=10"></script>
-    <script src="map.js?v=10"></script>
+    <script src="inspection.js?v=12"></script>
+    <script src="weather-cache.js?v=12"></script>
+    <script src="weather.js?v=12"></script>
+    <script src="models.js?v=12"></script>
+    <script src="api-monitor.js?v=12"></script>
+    <script src="relief.js?v=12"></script>
+    <script src="map.js?v=12"></script>
     <script src="forecast.js?v=10"></script>
     <script src="history.js?v=10"></script>
-    <script src="history-map.js?v=10"></script>
+    <script src="history-map.js?v=12"></script>
     <script src="offline.js?v=11"></script>
     <script src="vendor/delaunator.min.js"></script>
-    <script src="grid-detail.js?v=10"></script>
+    <script src="grid-detail.js?v=12"></script>
     <script src="ski-data.js?v=10"></script>
     <script src="ski-map.js?v=10"></script>
     <script src="model-chooser.js?v=10"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
-    <script src="layer-support.js?v=10"></script>
+    <script src="layer-support.js?v=12"></script>
     <script src="layer-help.js?v=10"></script>
     <script src="jma.js?v=10"></script>
     <script src="live-data.js?v=10"></script>
-    <script src="local-maps.js?v=10"></script>
+    <script src="live-cache.js?v=12"></script>
+    <script src="local-maps.js?v=12"></script>
     <script src="observations.js?v=10"></script>
     <script src="bulletins.js?v=10"></script>
     <script src="live-panel.js?v=10"></script>
-    <script src="imagery.js?v=10"></script>
-    <script src="app.js?v=10"></script>
+    <script src="imagery.js?v=12"></script>
+    <script src="map-tools.js?v=12"></script>
+    <script src="app.js?v=12"></script>
   </body>
 </html>

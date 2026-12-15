@@ -10,6 +10,84 @@ const key = createHmac('sha256', secret).update('OpenSkiWeather/invite/v1').dige
 const { build, ...config } = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
 const server = createTestHarness({ workers: [{config, secrets: {INVITE_SECRETS: secret}}] });
 
+async function checkMap(page, context, width) {
+  const scale = page.locator('#mapScale');
+  const label = await scale.innerText();
+  const scaleWidth = (await scale.boundingBox()).width;
+  assert.match(label, /^\d+ (km|m)$/);
+  const mobile = width < 500;
+  if (mobile) {
+    const button = page.locator('.time-controls .fold-time');
+    assert(await page.locator('#time').isHidden());
+    const height = (await page.locator('#forecastTimeline').boundingBox()).height;
+    await button.tap();
+    assert(await page.locator('#time').isVisible());
+    assert((await page.locator('#forecastTimeline').boundingBox()).height > height + 40);
+    await button.tap();
+  } else assert(await page.locator('#time').isVisible());
+
+  const before = await page.evaluate(() => place.slice(2, 4));
+  await page.click('#measure');
+  const click = (x,y) => mobile ? page.touchscreen.tap(x,y) : page.mouse.click(x,y);
+  await click(width/2 - 60, 300);
+  await click(width/2 + 60, 390);
+  await page.waitForSelector('#measurePath line');
+  assert.match(await page.locator('#toolStatus').innerText(), /km · 2 points/);
+  assert.deepEqual(await page.evaluate(() => place.slice(2,4)), before);
+  await page.click('#zoomIn');
+  await page.waitForFunction(old => {
+    const bar = document.getElementById('mapScale');
+    const kmPerPixel = parseFloat(bar.textContent) / bar.getBoundingClientRect().width;
+    return !bar.hidden && Math.abs(kmPerPixel / old - 0.5) < 0.02;
+  }, parseFloat(label) / scaleWidth);
+  assert.equal(await page.locator('#measurePath circle').count(), 2);
+  await page.click('#undoMeasure');
+  assert.equal(await page.locator('#measurePath circle').count(), 1);
+  await page.click('#endTool');
+  assert.equal(await page.locator('#measurePath circle').count(), 0);
+
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({latitude: 46.8, longitude: 9.8, accuracy: 18});
+  await page.click('#locate');
+  await page.waitForFunction(() => place[2] === 46.8 && place[3] === 9.8);
+  assert.match(await page.locator('#toolStatus').innerText(), /18 m/);
+  await page.click('#endTool');
+}
+
+async function checkLiveCache(page) {
+  let calls = 0;
+  await page.route('https://fixture.invalid/**', route => {
+    calls++;
+    return route.fulfill({
+      status: route.request().url().endsWith('bad') ? 429 : 200,
+      headers: {'Access-Control-Allow-Origin': '*', 'Cache-Control': 'max-age=300'},
+      json: {wind: 0},
+    });
+  });
+  const read = () => page.evaluate(() => localNet.get('https://fixture.invalid/station', 'FMI', 300));
+  assert.deepEqual(await read(), {wind: 0});
+  assert.deepEqual(await read(), {wind: 0});
+  await page.waitForFunction(async () => (await liveCache.usage()).count === 1);
+  await page.reload();
+  assert.deepEqual(await read(), {wind: 0});
+  assert.equal(calls, 1);
+  await page.evaluate(async () => {
+    for (let i=0; i<2; i++) await localNet.get('https://fixture.invalid/bad', 'FMI', 300).catch(() => {});
+  });
+  assert.equal(calls, 2);
+  await page.click('#apiToggle');
+  await page.selectOption('#apiProvider', 'FMI');
+  await page.click('#apiFilter');
+  await page.waitForSelector('#apiRows li .bad');
+  assert.equal(await page.locator('#apiRows li').count(), 1);
+  assert.match(await page.locator('#apiRows').innerText(), /HTTP 429/);
+  assert.match(await page.locator('#apiState').innerText(), /FMI paused/);
+  assert.equal(await page.locator('#apiCount').innerText(), '2');
+  await page.click('[aria-controls="apiCache"]');
+  assert.match(await page.locator('#liveHits').innerText(), /1 device/);
+  await page.click('#apiClose');
+}
+
 async function check(browser, origin, width) {
   const context = await browser.newContext({
     viewport: {width, height: 820}, hasTouch: width < 500, isMobile: width < 500,
@@ -42,6 +120,8 @@ async function check(browser, origin, width) {
   assert(!await page.evaluate(() => document.cookie.includes('__Host-osw')));
   for (const path of ['/ski/index.json', '/LICENSE.txt', '/DATA_SOURCES.txt'])
     assert.equal(await page.evaluate(async p => (await fetch(p)).status, path), 200);
+  await checkMap(page, context, width);
+  await checkLiveCache(page);
   assert.equal((await page.reload()).status(), 200);
   await page.evaluate(async () => {
     await navigator.serviceWorker.register('./sw.js', {scope:'./'});
@@ -62,7 +142,7 @@ async function check(browser, origin, width) {
   assert.equal(await page.locator('#title').innerText(), 'Invitation required');
   assert.deepEqual(errors, []);
   await context.close();
-  console.log(width + 'px · Invite, cookie, protected map assets, offline shell and access after clearing cookies passed.');
+  console.log(width + 'px · Map tools, timeline, live cache, API diagnostics, invite, cookie, protected map assets, offline shell and access after clearing cookies passed.');
 }
 
 let browser;

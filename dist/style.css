@@ -306,13 +306,6 @@ header {
 .leaflet-bottom.leaflet-right {
   max-width: 80%;
 }
-.leaflet-control-scale {
-  margin-bottom: 3px !important;
-}
-.leaflet-control-scale-line {
-  border-width: 1px;
-  font-size: 10px;
-}
 .pin {
   border: 2px solid #f1ffd5;
   border-radius: 50%;
@@ -1481,10 +1474,7 @@ dialog h3 {
     margin-top: 0;
   }
   .timeline {
-    bottom: 17px;
-  }
-  #smallLegend {
-    display: none;
+    bottom: 21px;
   }
   #layersPane,
   #pointPane {
@@ -2677,7 +2667,7 @@ body.disconnected .search,
   gap: 6px;
   flex-wrap: wrap;
 }
-.api-heading h2 {
+.api-top h2 {
   font-size: 1.33rem;
   letter-spacing: -0.05em;
 }
@@ -2762,7 +2752,7 @@ body.disconnected .search,
 }
 .api-stats {
   display: grid;
-  grid-template-columns: 1.25fr 1fr 0.75fr;
+  grid-template-columns: repeat(3, 1fr);
   border-block: 1px solid var(--line);
   padding: 12px 0;
   margin-bottom: 10px;
@@ -3174,31 +3164,6 @@ body.disconnected .search,
   }
   #layersPane {
     gap: 8px;
-  }
-  #skiCredit {
-    left: 6px;
-    bottom: 24px;
-    transform: none;
-  }
-}
-@media (max-width: 660px) {
-  #skiCredit {
-    bottom: calc(var(--rail) + 32px);
-    max-width: 90px;
-    white-space: normal;
-    line-height: 1.1;
-    font-size: 10px;
-    padding: 4px 2px;
-  }
-  #atlas.layers-open #skiCredit {
-    visibility: hidden;
-  }
-}
-@media (max-width: 860px) and (min-width: 661px) {
-  #skiCredit {
-    bottom: 2px;
-    left: 40%;
-    transform: translateX(-50%);
   }
 }
 
@@ -3899,3 +3864,173 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 
 #liveMenu .local-action {color:#dbf8c1}
 #localPanel .local-note,#localBody .local-note {overflow-wrap:anywhere}
+
+/* Map instruments stay independent of the forecast pin. */
+.field-tools, .map-key {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+.map-key { flex-direction: column; gap: 6px; }
+#measure[aria-pressed='true'], #locate[aria-busy] {
+  background: var(--lime);
+  color: #14251e;
+}
+#toolBar {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  top: calc(var(--edge) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  width: max-content;
+  max-width: min(320px, 100% - 20px);
+  height: auto;
+  min-height: 40px;
+  padding: 3px 4px 3px 12px;
+}
+.terrain-view #toolBar { top: calc(var(--edge) + 96px); }
+#toolBar button {
+  min-height: 34px;
+  min-width: 34px;
+  padding-inline: 5px;
+  color: var(--lime);
+}
+#toolBar .ico { display: block; }
+#measurePath {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+  stroke: #162621;
+  stroke-width: 2;
+  fill: var(--lime);
+  filter: drop-shadow(0 1px 2px #142522cc);
+}
+#measurePath line { stroke: var(--lime); stroke-width: 3; }
+#atlas:has(#measure[aria-pressed="true"]) :is(#map, #glmap canvas) { cursor: crosshair; }
+#mapScale {
+  position: absolute;
+  left: 7px;
+  bottom: 3px;
+  z-index: 4;
+  pointer-events: none;
+  text-align: center;
+  font: bold 11px/14px var(--mono);
+  color: #fff;
+  background: #10211fcd;
+  border: 2px solid currentColor;
+  border-top: 0;
+  box-shadow: 0 1px 2px #11201f;
+  white-space: nowrap;
+}
+.fold-time { display: none; }
+@media (max-width: 860px) {
+  .fold-time {
+    display: flex;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: #293d39;
+    color: var(--lime);
+  }
+  .compact-time .fold-time .ico { transform: rotate(180deg); }
+  #atlas.compact-time { --rail: 50px; }
+  .compact-time :is(#pastTimeline, #forecastTimeline) {
+    padding: 6px 8px;
+    min-height: 50px;
+    gap: 3px;
+  }
+  .compact-time :is(.rail, .past-rail, #pastPeriod, #jmaScrub, #jmaTicks) { display: none; }
+  .compact-time .jma-rail { grid-template-rows: auto; }
+  .compact-time .time-controls, .compact-time .past-controls { width: 100%; }
+  .time-controls, .jma-controls, .past-controls { gap: 7px; }
+  .time-controls > div, .jma-info { min-width: 0; }
+  #timeZone, #jmaSource { overflow-wrap: anywhere; }
+  .map-status { bottom: calc(var(--clock-height, var(--rail)) + 29px); gap: 4px; }
+  .map-key { flex-direction: row; max-width: 100%; }
+  #smallLegend {
+    width: 156px;
+    line-height: 1.15;
+    padding: 4px 8px;
+    font-size: 0.73rem;
+  }
+  #smallLegend .ramp { margin-block: 3px; height: 6px; }
+  #smallLegend .ticks { font-size: 0.67rem; }
+  #smallLegend .compact-grid { display: none; }
+  #miniModel { font-size: 0.76rem; max-width: 125px; min-height: 38px; padding: 5px 8px; gap: 0; }
+  #skiCredit {
+    bottom: 1px;
+    left: 46%;
+    transform: translateX(-50%);
+    max-width: none;
+    padding: 2px;
+    white-space: nowrap;
+    font-size: 10px;
+  }
+}
+@media (max-width: 530px) {
+  .field-tools {
+    position: fixed;
+    top: 47px;
+    left: calc(50% - 50vw + var(--edge));
+    padding: 3px;
+    border: 1px solid #657b7066;
+    border-radius: 11px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    flex-direction: column;
+  }
+  .camera .field-tools button { width: 34px; height: 35px; }
+  .layers-open .field-tools { visibility: hidden; }
+  #toolBar { left: 57px; transform: none; max-width: calc(100% - 66px); }
+  .timeline { bottom: 26px; }
+  .map-status { bottom: calc(var(--clock-height, var(--rail)) + 32px); }
+  #skiCredit { max-width: 96px; white-space: normal; line-height: 1.05; padding: 1px; left: 44%; }
+  .leaflet-bottom.leaflet-right { max-width: 40%; }
+  .leaflet-control-attribution { line-height: 1.15 !important; }
+  #mapScale { bottom: 5px; }
+  #miniModel { max-width: 114px; }
+  .map-status { max-width: calc(100% - 16px); }
+  #pastStamp { white-space: normal; }
+}
+@media (max-width: 370px) {
+  .time-controls strong { font-size: 0.77rem; }
+  #now, #jmaLive { padding-inline: 6px; }
+  #miniModel { max-width: 96px; padding-inline: 5px; }
+  #smallLegend:has(.jma-ticks) { width: 195px; }
+}
+
+#apiViews { margin-top: 8px; }
+#apiViews button, #apiFilter { min-height: 36px; }
+#apiState {
+  margin: 10px 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+#apiProvider {
+  display: block;
+  width: 100%;
+  margin: 5px 0 12px;
+  padding: 9px;
+  background: #203530;
+  border: 1px solid #465e53;
+  border-radius: 8px;
+}
+#apiPanel .api-hint { margin: 10px 0; }
+#apiPanel .api-stats { font-size: 0.79rem; }
+#apiSuccess, #apiCalls { color: var(--lime); }
+#apiErrors { color: #ffc99a; }
+#liveHits > div {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#liveHits strong { font-weight: 500; color: var(--lime); }

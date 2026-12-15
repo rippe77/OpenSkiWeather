@@ -9,7 +9,9 @@ const apiMonitor = (() => {
   ];
   const day = 86400000,
     log = new Map(),
-    pauses = new Map();
+    pauses = new Map(),
+    hits = new Map();
+  const providerName = id => id === 'Weather' ? 'Open-Meteo' : id === 'Search' ? 'Place search' : id;
   let cacheCount,
     lastMap,
     channel,
@@ -24,18 +26,26 @@ const apiMonitor = (() => {
       ? 'Rate limit'
       : row.code >= 500
         ? 'Server error'
-        : row.code >= 400
+        : row.code === 403 || row.code === 401
+          ? 'Access denied'
+          : row.code >= 400
           ? 'Request rejected'
           : row.outcome;
   const failure = (row) => !['Pending', 'OK', 'Cancelled', 'Interrupted'].includes(row.outcome);
   const codeText = (row) => (row.code ? 'HTTP ' + row.code : row.outcome);
+  function reused(provider, kind) {
+    const row = hits.get(provider) || { memory: 0, device: 0 };
+    row[kind]++;
+    hits.set(provider, row);
+    logRevision++;
+  }
   function usage(now) {
     const rows = [...log.values()].filter((r) => r.at > now - day).sort((a, b) => b.at - a.at);
     const windows = limits.map(([label, seconds, limit]) => {
       const used = rows.reduce((sum, r) => sum + (r.at > now - seconds * 1000 ? r.weight : 0), 0);
       return { label, limit, used, left: Math.max(0, limit - used) };
     });
-    return { rows, windows, errors: rows.filter(failure) };
+    return { rows, windows };
   }
   function accept(row) {
     const previous = log.get(row.key);
@@ -54,7 +64,7 @@ const apiMonitor = (() => {
     channel = new BroadcastChannel('luode-api');
     channel.onmessage = (event) => {
       accept(event.data);
-      refresh();
+      schedule();
     };
   } catch {}
   function update(row) {
@@ -63,11 +73,19 @@ const apiMonitor = (() => {
     try {
       channel?.postMessage(row);
     } catch {}
-    refresh();
+    schedule();
+  }
+  // Tile batches can settle together. Keep accounting synchronous but
+  // coalesce sorting and panel updates during playback.
+  let queued = false;
+  function schedule() {
+    if (queued || !$('apiToggle')) return;
+    queued = true;
+    setTimeout(() => { queued = false; refresh(); }, 120);
   }
   function cooldown(response) {
     const raw = response.headers.get('Retry-After');
-    if (raw && /^\d+$/.test(raw)) return Date.now() + Number(raw) * 1000;
+    if (raw && /^\d+$/.test(raw)) return Date.now() + Math.max(1, Number(raw)) * 1000;
     const until = Date.parse(raw);
     return until > Date.now() ? until : Date.now() + 60000;
   }
@@ -77,7 +95,7 @@ const apiMonitor = (() => {
   async function fetchJSON(
     url,
     signal,
-    { label, points = 1, fields = 1, days = 1, models = 1, provider = 'Weather', format = 'json' },
+    { label, points = 1, fields = 1, days = 1, models = 1, provider = 'Weather', format = 'json', reload = false },
     parse,
   ) {
     await ready;
@@ -97,14 +115,16 @@ const apiMonitor = (() => {
     };
     update({ ...row });
     try {
-      const response = await fetch(url, { signal });
+      const response = await fetch(url, format === 'response'
+        ? {signal, credentials: 'omit', cache: reload ? 'reload' : 'no-cache'}
+        : {signal});
       row.code = response.status;
       if (!response.ok) {
         row.outcome = 'HTTP error';
         if (row.code === 429) row.retryAt = cooldown(response);
         throw Error('HTTP ' + row.code + ' · ' + cause(row));
       }
-      const result = parse(format === 'headers' ? response.headers :
+      const result = await parse(format === 'response' ? response : format === 'headers' ? response.headers :
         format === 'xml' ? await response.text() : await response.json());
       row.outcome = 'OK';
       return result;
@@ -157,14 +177,42 @@ const apiMonitor = (() => {
       if (failure(row)) status.className = 'bad';
       const detail =
         row.provider === 'Weather'
-          ? row.points + ' pt · ~' + row.weight.toFixed(1) + ' calls'
-          : row.provider === 'Search' ? 'Place search' : row.provider + (row.label.endsWith('regional data')?' data':' timeline');
+          ? 'Open-Meteo · ' + row.points + ' pt · ~' + row.weight.toFixed(1) + ' calls'
+          : providerName(row.provider);
       const duration =
         row.ms == null ? '' : row.ms < 1000 ? row.ms + ' ms' : (row.ms / 1000).toFixed(1) + ' s';
       const meta = textNode('small', time(row.at) + ' · ' + detail);
       item.append(title, status, meta, textNode('small', duration));
       if (failure(row)) item.title = codeText(row) + ' · ' + cause(row);
       list.append(item);
+    }
+  }
+  function renderSources(rows) {
+    const select = $('apiProvider'), chosen = select.value;
+    const counts = new Map();
+    for (const row of rows) {
+      const summary = counts.get(row.provider) || {total: 0, errors: 0};
+      summary.total++;
+      if (failure(row)) summary.errors++;
+      counts.set(row.provider, summary);
+    }
+    const options = [...counts].sort(([a],[b]) => providerName(a).localeCompare(providerName(b)))
+      .map(([id, summary]) => {
+        const option = textNode('option', providerName(id) + ' · ' + number(summary.total) +
+          (summary.errors ? ' · ' + number(summary.errors) + (summary.errors === 1 ? ' error' : ' errors') : ''));
+        option.value = id;
+        return option;
+      });
+    select.options.length = 1;
+    select.append(...options);
+    select.value = counts.has(chosen) ? chosen : '';
+    const list = $('liveHits');
+    list.replaceChildren();
+    if (!hits.size) list.textContent = 'No live data reused yet.';
+    for (const [provider, hit] of hits) {
+      const line = textNode('div', providerName(provider));
+      line.append(textNode('strong', number(hit.memory) + ' memory · ' + number(hit.device) + ' device'));
+      list.append(line);
     }
   }
   function refresh() {
@@ -180,12 +228,12 @@ const apiMonitor = (() => {
       }
     }
     if (document.hidden && $('apiPanel').hidden) return;
-    const { rows, windows, errors } = usage(now);
-    const last = errors[0],
+    const { rows, windows } = usage(now);
+    const last = rows.find(failure),
       warn = last && now - last.at < 60000;
-    const hold = ['Weather', 'Search', 'JMA']
+    const hold = [...pauses.keys()]
       .filter((p) => paused(p))
-      .map((p) => p + ' paused · HTTP 429 · ' + paused(p) + ' s')
+      .map((p) => providerName(p) + ' paused · HTTP 429 · ' + paused(p) + ' s')
       .join(' / ');
     const button = $('apiToggle');
     button.classList.toggle('alert', !!(warn || hold));
@@ -193,23 +241,24 @@ const apiMonitor = (() => {
       'API diagnostics · ' +
       number(windows[0].left) +
       ' estimated calls left this minute' +
-      (last ? ' · Last error ' + codeText(last) : '');
+      (last ? ' · Last error ' + providerName(last.provider) + ' · ' + codeText(last) : '');
     if ($('apiPanel').hidden) return;
-    $('apiCount').textContent = number(rows.length);
+    if (visibleRevision !== logRevision) renderSources(rows);
+    const provider = $('apiProvider').value;
+    const filtered = provider ? rows.filter(row => row.provider === provider) : rows;
+    const errors = filtered.filter(failure);
+    $('apiCount').textContent = number(filtered.length);
+    $('apiSuccess').textContent = number(filtered.filter(row => row.outcome === 'OK').length);
     $('apiCalls').textContent = number(windows[2].used);
     $('apiErrors').textContent = number(errors.length);
     $('apiState').textContent =
       hold || (rows.some((r) => r.outcome === 'Pending') ? 'Fetching…' : 'This browser');
     $('apiState').classList.toggle('bad', !!hold);
-    $('apiLatest').hidden = !last;
-    if (last)
-      $('apiLatest').textContent =
-        'Last error · ' +
-        time(last.at) +
-        ' · ' +
-        last.label +
-        ' · ' +
-        (last.code ? codeText(last) + ' · ' + cause(last) : last.outcome);
+    const recent = errors[0];
+    $('apiLatest').hidden = !recent;
+    if (recent)
+      $('apiLatest').textContent = 'Last error · ' + time(recent.at) + ' · ' + providerName(recent.provider) +
+        ' · ' + recent.label + ' · ' + (recent.code ? codeText(recent) + ' · ' + cause(recent) : recent.outcome);
     for (const [i, w] of windows.entries()) {
       const line = $('apiLimits').children[i];
       line.querySelector('strong').textContent = number(w.left) + ' / ' + number(w.limit);
@@ -236,11 +285,15 @@ const apiMonitor = (() => {
         ' points · Forecast 1 h · History grid 24 h'
       : 'Device storage unavailable · Memory only';
     if (visibleRevision !== logRevision) {
-      renderRows(errorOnly ? errors : rows);
+      renderRows(errorOnly ? errors : filtered);
       visibleRevision = logRevision;
     }
   }
   function updateOccupancy() {
+    liveCache.usage().then(stats => {
+      $('liveStorage').textContent = stats ? stats.count + ' live files · ' +
+        (stats.bytes / 1048576).toFixed(1) + ' / 32 MiB on device' : 'Live storage unavailable · Memory only';
+    });
     weatherCache.counts().then((counts) => {
       const list = $('modelCounts');
       list.replaceChildren();
@@ -282,6 +335,16 @@ const apiMonitor = (() => {
     }
     $('apiToggle').onclick = () => toggle($('apiPanel').hidden);
     $('apiClose').onclick = () => toggle(false);
+    $('apiProvider').onchange = () => { visibleRevision = -1; refresh(); };
+    for (const button of $('apiViews').children) button.onclick = () => {
+      for (const tab of $('apiViews').children) {
+        tab.setAttribute('aria-pressed', String(tab === button));
+        $(tab.getAttribute('aria-controls')).hidden = tab !== button;
+      }
+      $('apiPanel').scrollTop = 0;
+      if (!$('apiCache').hidden) updateOccupancy();
+      refresh();
+    };
     $('apiFilter').onclick = () => {
       errorOnly = !errorOnly;
       $('apiFilter').setAttribute('aria-pressed', String(errorOnly));
@@ -305,5 +368,5 @@ const apiMonitor = (() => {
   function detailComplete() {
     if (!$('apiPanel').hidden) updateOccupancy();
   }
-  return { fetchJSON, mapResult, setup, toggle, detailBudget, detailComplete };
+  return { fetchJSON, paused, reused, mapResult, setup, toggle, detailBudget, detailComplete };
 })();

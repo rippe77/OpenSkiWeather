@@ -119,7 +119,7 @@ function pastKey(state, ll) {
 function historyGroup(state) {
   return 'history-grid-v1/' + modelKey(state.zone + '/' + state.days.at(-1).key, state.model);
 }
-function historySamples(points, signal, state, onMap, force = false, detail = false) {
+function historySamples(points, signal, state, onMap, force = false, detail = false, preview) {
   const label = detail ? 'History detail' : onMap ? 'History map' : 'History pin';
   return weatherCache.read(points, {
     // Different local midnight boundaries must not share daily summaries.
@@ -127,6 +127,7 @@ function historySamples(points, signal, state, onMap, force = false, detail = fa
     signal,
     force,
     batchSize: 10,
+    preview,
     mapLabel: onMap ? label : null,
     load: (batch, inner) => requestPast(batch, inner, state, label),
   });
@@ -161,7 +162,8 @@ async function loadPastGrid(seq, force) {
   $('pastRetry').hidden = true;
   drawField();
   try {
-    const { rows: nodes, at } = await historySamples(plan.points, controller.signal, state, true, force);
+    const { rows: nodes, at } = await historySamples(plan.points, controller.signal, state, true, force,
+      false, state.grid ? null : gridPreview(plan, seq, state));
     if (seq !== gridSeq || state !== pastMap) return;
     const partial = nodes.includes(null);
     if (nodes.some(Boolean)) state.grid = surfaceFor(plan, nodes, partial, at);

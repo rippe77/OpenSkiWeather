@@ -163,3 +163,17 @@ test('Quota, HTTP errors, Retry-After, timeouts, network errors and search separ
   assert.equal(saved.size, 7);
   assert(!JSON.stringify([...saved.values()]).includes('secret'));
 });
+
+test('A cached map preview preserves holes and never replaces the complete result', async () => {
+  const { weatherCache } = cacheEnvironment();
+  const points = Array.from({length: 8}, (_, i) => [i, 1]);
+  const options = {
+    group: 'preview', mapLabel: 'Forecast map', signal: new AbortController().signal,
+    load: async batch => batch.map(p => p[0]),
+  };
+  await weatherCache.read(points.slice(0,4), options);
+  const frames = [];
+  const result = await weatherCache.read(points, {...options, preview: nodes => frames.push([...nodes])});
+  assert.deepEqual(frames, [[0,1,2,3,null,null,null,null]]);
+  assert.deepEqual([...result.rows], [0,1,2,3,4,5,6,7]);
+});

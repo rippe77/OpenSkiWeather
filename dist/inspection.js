@@ -254,7 +254,7 @@ async function resolveHover(target, key) {
 }
 
 function inspectPointer(event) {
-  if (event.pointerType === 'touch' || event.buttons || movingMap || inspection?.pinned) return;
+  if (mapTools.measuring() || event.pointerType === 'touch' || event.buttons || movingMap || inspection?.pinned) return;
   if (event.target.closest('.leaflet-control,.maplibregl-ctrl')) return leaveHover();
   const latlng = pointerLocation(event);
   if (!latlng) return leaveHover();
@@ -284,6 +284,7 @@ function inspectPointer(event) {
 }
 
 function pinInspection(latlng) {
+  if (mapTools.measuring()) return mapTools.add(latlng);
   const ll = latlng.wrap();
   updatePlace(['Map point', 'Selected terrain', ll.lat, ll.lng], false);
   if (typeof livePanel!=='undefined') livePanel.pin();

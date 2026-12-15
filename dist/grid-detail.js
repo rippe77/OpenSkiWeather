@@ -55,11 +55,16 @@ const gridDetail = (() => {
       true,
     );
   }
-  // The parent and child grids share nodes. Cell centres in Auto and the
-  // extra edge midpoints in Fine are actual model queries, never averages.
+  // Both modes start with cell centres. Spend the rest of the Auto
+  // budget on nearby edge midpoints. Fine can fill the outer edges too.
+  function ranked(out, detail) {
+    const centres = out.filter(p => p.centre).length;
+    const limit = detail === 'fine' ? 144 : Math.min(64, Math.max(centres, Math.ceil(out.length * 2 / 3)));
+    return out.sort((a, b) => a.rank - b.rank).slice(0, limit).map(p => p.ll);
+  }
   function candidates(plan, b, detail) {
     if (detail === 'base') return [];
-    if (plan.layout) return nativeCandidates(plan, b, detail);
+    if (plan.layout) return ranked(nativeCandidates(plan, b), detail);
     const { bounds, step, n, points } = plan;
     const lat = coords(0, (b[1] + b[3]) / 2)[0];
     const km = 40075.01669 * step * Math.cos((lat * Math.PI) / 180);
@@ -68,18 +73,15 @@ const gridDetail = (() => {
     for (let j = 0; j <= 2 * lastRow; j++)
       for (let i = 0; i < 2 * n - 1; i++) {
         const centre = i % 2 && j % 2;
-        if (!(i % 2 || j % 2) || (!centre && detail !== 'fine')) continue;
+        if (!(i % 2 || j % 2)) continue;
         const x = bounds[0] + (step * i) / 2,
           y = bounds[1] + (step * j) / 2;
         if (!inside({ x, y }, b)) continue;
         if (km * (centre ? Math.SQRT1_2 : 0.5) < plan.floorKm) continue;
         const distance = ((x - (b[0] + b[2]) / 2) / step) ** 2 + ((y - (b[1] + b[3]) / 2) / step) ** 2;
-        out.push({ ll: coords(x, y), rank: distance + (centre ? 0 : 1000) });
+        out.push({ ll: coords(x, y), centre, rank: distance + (centre ? 0 : 1000) });
       }
-    return out
-      .sort((a, b) => a.rank - b.rank)
-      .slice(0, detail === 'fine' ? 144 : 44)
-      .map((p) => p.ll);
+    return ranked(out, detail);
   }
   function cancel() {
     generation++;
@@ -126,7 +128,7 @@ const gridDetail = (() => {
       // including foreground work in other tabs and server cooldowns.
       let first = true;
       while (missing.length && valid()) {
-        await delay(first ? 1350 : 950, signal);
+        await delay(first ? 450 : 200, signal);
         first = false;
         if (!valid()) return;
         if (document.hidden) {
@@ -141,7 +143,7 @@ const gridDetail = (() => {
           continue;
         }
         note = 'Refining…';
-        const batch = missing.splice(0, Math.min(8, budget)).filter((ll) => !retained.has(keyOf(ll)));
+        const batch = missing.splice(0, Math.min(state ? 10 : 12, budget)).filter((ll) => !retained.has(keyOf(ll)));
         if (!batch.length) continue;
         const result = state
           ? await historySamples(batch, signal, state, true, false, true)
@@ -424,7 +426,7 @@ const gridDetail = (() => {
         if (!p) return;
         if (smallScreen.matches) setPane('layers', false);
         if (!relief) viewLocation(p.ll, glReady ? gl.getZoom() + 1 : map.getZoom());
-        pinInspection(L.latLng(...p.ll));
+        if (!mapTools.measuring()) pinInspection(L.latLng(...p.ll));
       };
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && note === 'Paused' && !movingMap) loadGrid();

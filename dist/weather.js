@@ -385,9 +385,10 @@ async function fetchHourly(
     },
   );
 }
-function forecastSamples(points, signal, label, force = false, model = currentModel) {
+function forecastSamples(points, signal, label, force = false, model = currentModel, preview) {
   return weatherCache.read(points, {
     group: forecastGroup(model),
+    preview,
     signal,
     force,
     valid: (row) =>
@@ -544,6 +545,19 @@ function gridPlan(b, m = currentModel) {
     }
   return { bounds, n: east - west + 1, points, step, floorKm: km, km: step * circumference, model: m.id };
 }
+function gridPreview(plan, seq, state) {
+  return (nodes, at) => {
+    if (seq !== gridSeq || movingMap || pastMap !== state) return;
+    const frame = surfaceFor(plan, nodes, true, at);
+    frame.preview = true;
+    if (state) state.grid = frame;
+    else {
+      grid = frame;
+      gridAt = at;
+    }
+    drawField();
+  };
+}
 async function loadGrid(force = false) {
   if (offlineMode) {
     drawField();
@@ -596,7 +610,8 @@ async function loadGrid(force = false) {
       rows: nodes,
       at,
       error,
-    } = await forecastSamples(plan.points, controller.signal, 'Forecast map', force);
+    } = await forecastSamples(plan.points, controller.signal, 'Forecast map', force, currentModel,
+      covers(grid, b) && hasGridTime(grid) ? null : gridPreview(plan, seq, null));
     if (seq !== gridSeq) return;
     const partial = nodes.includes(null);
     if (!nodes.some(Boolean) || (partial && covers(grid, b) && !grid.partial && hasGridTime(grid))) {

@@ -3,11 +3,11 @@
 // without its new dependencies. Recover once, retaining the requested view.
 (() => {
   const url = new URL(location.href);
-  if (typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
+  if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       !document.getElementById('liveTab')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '10');
+      url.searchParams.set('reloadShell', '12');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -523,6 +523,7 @@ function init() {
   }
   defaultPanes();
   setupInspection();
+  mapTools.setup();
   setupAreas();
   apiMonitor.setup();
   gridDetail.setup();

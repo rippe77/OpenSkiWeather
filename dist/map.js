@@ -28,6 +28,8 @@ function savedView() {
       typeof view.pin[1] !== 'string'
     )
       return;
+    // A one-time fix restored in a later visit is no longer a current position.
+    if (view.pin[0] === 'My location') view.pin = ['Map point', 'Previous location', view.pin[2], view.pin[3]];
     return view;
   } catch {}
 }
@@ -55,7 +57,6 @@ const map = L.map('map', {
   attributionControl: true,
 });
 map.attributionControl.setPrefix(false);
-L.control.scale({ position: 'bottomleft', imperial: false }).addTo(map);
 const bases = {
   imagery: ['World_Imagery', 19],
   mono: ['World_Street_Map', 19],
@@ -611,6 +612,7 @@ function startMove() {
   clearTimeout(settleTimer);
   weatherMesh = null;
   movingMap = true;
+  mapTools.moving();
   clearSurface();
   clearTimeout(reloadTimer);
   cancelGrid();
@@ -620,13 +622,14 @@ function startMove() {
 function viewportChange() {
   rememberView();
   movingMap = false;
+  mapTools.draw();
   modelChooser.moved();
   imageryMap.viewport();
   skiMap.refresh();
   drawField();
   renderInspection();
   clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(() => loadGrid(), offlineMode ? 0 : 510);
+  reloadTimer = setTimeout(() => loadGrid(), offlineMode ? 0 : 300);
 }
 map
   .on('movestart zoomstart', () => {
@@ -731,6 +734,7 @@ async function toggle3D() {
       baseKey = $('basemap').value;
     gl = new maplibregl.Map({
       container: 'glmap',
+      doubleClickZoom: !mapTools.measuring(),
       pixelRatio: Math.min(
         light3D ? 0.9 : 1.25,
         window.devicePixelRatio || 1,
@@ -772,7 +776,6 @@ async function toggle3D() {
       },
     });
     gl.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
-    gl.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(Error('3D load timeout')), 9000);
       const finish = () => {
@@ -800,7 +803,10 @@ async function toggle3D() {
       .on('moveend', cameraMoved)
       .on('resize', cameraMoved)
       .on('idle', () => {
-        if (glReady && !movingMap) skiMap.labels();
+        if (glReady && !movingMap) {
+          skiMap.labels();
+          mapTools.draw();
+        }
         if (!glReady || movingMap || !weatherMesh || (!pastMap && !weatherLayers().length)) return;
         // The last DEM tiles can change the projection after movement.
         if (weatherMesh.settled) return;

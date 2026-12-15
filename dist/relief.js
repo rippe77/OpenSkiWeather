@@ -317,6 +317,7 @@ class ReliefView {
     gpuNote = missing ? 'Some 3D tiles unavailable' : '';
     if (movingMap || !wasPresented) viewportChange();
     else {
+      mapTools.draw();
       skiMap.refresh();
       drawField();
       renderInspection();
@@ -328,6 +329,7 @@ class ReliefView {
     if (!this.scene) return;
     if (!this.adjusting) {
       this.adjusting = true;
+      mapTools.moving();
       skiMap.moving();
       $('jmaCanvas').hidden = true;
       clearSurface();
@@ -341,6 +343,7 @@ class ReliefView {
         this.adjusting = false;
         if (!this.scene || relief !== this || movingMap) return;
         this.render(false);
+        mapTools.draw();
         skiMap.refresh();
         drawField();
         renderInspection();

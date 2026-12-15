@@ -16,13 +16,13 @@ flowchart TD
     G --> H["Map, point estimate and sample extrema"]
 ```
 
-[map.js](dist/map.js) delays a new grid request after movement. [weather.js](dist/weather.js) and [history-map.js](dist/history-map.js) maintain separate request state. A newer view cancels queued work and invalidates obsolete render results. An already-started shared download may populate the cache without replacing the current view.
+[map.js](dist/map.js) waits 300 ms after movement before requesting the next grid. When a complete surface is unavailable, the map can draw one early preview from cached points or the first returned batch. Only the completed load can change layer availability. [weather.js](dist/weather.js) and [history-map.js](dist/history-map.js) maintain separate request state. A newer view cancels queued work and invalidates obsolete render results. An already-started shared download may populate the cache without replacing the current view.
 
 ### Where a number comes from
 
 - **Model selection.** [models.js](dist/models.js) describes forecast domains, projections, nominal spacing and lead times. [model-chooser.js](dist/model-chooser.js) checks eligible models when the picker opens. Ranking favours usable coverage and local detail. It does not measure forecast skill. Best Match is the general default. Japan can select JMA MSM automatically until the user chooses a model.
 - **Base grid.** Regional grids map the viewport into reference-grid coordinates and choose a stride. Other models use a world-aligned grid with power-of-two spacing and an approximate model spacing floor. Panning reuses shared nodes. The number of points varies with view, model and latitude.
-- **Refinement.** [grid-detail.js](dist/grid-detail.js) incorporates finer matching samples from earlier views even in Base mode. Auto can request cell centres and Fine adds edge points. The first idle delay is 1,350 ms. Each refinement batch has at most eight points, subject to estimated headroom. Sample markers and Min/Max describe available samples in the viewport. An unsampled local maximum can still be missed.
+- **Refinement.** [grid-detail.js](dist/grid-detail.js) incorporates finer matching samples from earlier views even in Base mode. Auto prioritises cell centres, then nearby edge midpoints, up to 64 candidates. Fine includes up to 144 candidates. The first idle delay is 450 ms. Subsequent batches wait 200 ms. Each batch has up to 12 forecast points or 10 history points, subject to estimated headroom. Sample markers and Min/Max describe available samples in the viewport. An unsampled local maximum can still be missed.
 - **Surface.** A base grid cell supplies weighted neighbours. Delaunator triangulates retained and new points for the refined surface. Screen-space rendering and [point inspection](dist/inspection.js) share those samples. Values outside valid coverage and incomplete inputs remain missing. Point forecasts can replace a labelled map estimate.
 - **Time and units.** Match rows by Unix seconds even across time-zone boundaries. Wind direction wraps through north, so blend vector components. Keep snowfall in cm, snow depth distinct from fresh snow, liquid precipitation in mm, wind in m/s and temperature in °C. Field conversions and display units live in [weather.js](dist/weather.js).
 - **Availability.** [layer-support.js](dist/layer-support.js) checks actual fields and complete accumulation windows. Changing the model can disable a layer. Missing input and an unsuccessful request have different UI semantics.
@@ -37,6 +37,7 @@ flowchart TD
 | History | `history.js`, `history-map.js` | Completed local days and map statistics for 7, 14 or 30 days |
 | Terrain | `map.js`, `terrain.js`, `relief.js` | Leaflet and canvas in 2D, lazy MapLibre GL JS for 3D, decoded elevation for slope and aspect |
 | Lifts and pistes | `ski-data.js`, `ski-map.js` | A zoom-11 spatial index selects regional files. Shared decoded geometry feeds 2D, 3D and saved areas |
+| Map tools | `map-tools.js` | One-shot device location, metric scale, multi-point distance and the phone timeline |
 | Imagery | `jma.js`, `live-data.js`, `local-maps.js`, `imagery.js` | Region selection, provider clocks, reprojection, legends and cached frames |
 | Raster processing | `radar-worker.js` | Decodes selected regional products off the UI thread, with GeoTIFF.js and proj4js loaded when needed |
 | Observations | `observations.js`, `live-panel.js`, `bulletins.js` | Nearby stations, previous-run checks, public provider links and published warnings |
@@ -54,6 +55,7 @@ Imagery has its own acquisition and forecast times. JMA imagery uses Japan Stand
 | IndexedDB `luode-weather` | Shared target of 24,000 entries across model namespaces. Forecast and point-history rows age out after an hour. History grid summaries age out after 24 hours |
 | IndexedDB `luode-weather/requests` | Rolling request records for diagnostics. Entries include labels, timings, estimated weights and status codes |
 | Session and local storage | View, manual model choice, basemap, ski preferences, recent point forecasts and radar budget, with different lifetimes |
+| IndexedDB `luode-live` | [Live cache](dist/live-cache.js) for selected public observations and dated weather images. At most 160 entries and 32 MiB of payloads. Prune expired records and evict oldest first on write |
 | IndexedDB `luode-offline` | Explicitly saved areas. Metadata and payload commit together. Routine weather eviction leaves them alone |
 | Cache Storage `luode-shell-*` | Versioned app assets for offline startup |
 
@@ -61,7 +63,7 @@ The `luode` prefix predates the OpenSkiWeather name. Storage is partitioned by b
 
 A sample key combines its group with coordinates rounded to four decimal places. Groups distinguish model, forecast, point history and map history. Map history adds the reference time zone and final local date. The time selector reuses the loaded series. Never refresh the timestamp of a whole grid using just the newest row.
 
-[api-monitor.js](dist/api-monitor.js) estimates forecast cost from locations, models, fields and days. It records errors, handles provider cooldowns and shares updates via BroadcastChannel where available. The weather cache allows up to two concurrent sample batches. The diagnostics panel has no authoritative view of other devices, provider accounting or the entire application’s quota.
+[api-monitor.js](dist/api-monitor.js) estimates forecast cost from locations, models, fields and days. It records errors, handles provider cooldowns and shares updates via BroadcastChannel where available. The weather cache allows up to two concurrent sample batches. The same monitor records station feeds, image requests and raw radar downloads with zero forecast weight. The panel groups requests by provider and reports per-page live reuse separately. The diagnostics panel has no authoritative view of other devices, provider accounting or the entire application’s quota.
 
 ## Offline startup
 

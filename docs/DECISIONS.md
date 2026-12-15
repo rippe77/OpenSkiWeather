@@ -10,6 +10,8 @@ The weather layer needs the strongest colours. Start with **Monochrome** so road
 
 Desktop 3D was useful while phone panning was slow. Keep 3D optional and lazy. The [renderer](../dist/map.js) already reduces pixel density, mesh size and particle count on small screens. Before lowering quality further, compare the same view in 2D and 3D on a real phone. Check that the selected point, lifts, pistes and weather remain aligned after switching back. A narrow Chromium viewport tests layout but cannot establish phone GPU performance.
 
+On phones, stack only the controls needed to read the current map. Keep the time, unit and colour key visible when the slider is folded. Keep live source credits, warnings and retry actions accessible. The ruler handles map taps until closed so measuring a path leaves the forecast point in place. Device location is a one-time request initiated by the user. Test this with a simulated public location in the [browser checks](../scripts/check-browser.mjs).
+
 ## Preserve detail across zoom levels
 
 The original report was a patch of roughly **30 m/s wind** disappearing on zoom-out. A coarser grid can skip a known high value, leaving interpolation to smooth over the ridge. The same failure can hide a cold valley or a pocket of fresh snow.
@@ -21,6 +23,12 @@ The original report was a patch of roughly **30 m/s wind** disappearing on zoom-
 **Regression check.** Pick a model and hour. Zoom into a ridge, show samples, pan away, return, zoom out and reload. Reselect the same hour and model if needed. Check the original location while its sample is still fresh and in view. The value there should survive even if the wider view has a different maximum. Repeat with snow, temperature and a completed day of history. Compare reuse and weighted calls in **API**. Switch models and confirm the old model's values disappear.
 
 Start with [grid tests](../tests/grid-detail.test.cjs), [cache tests](../tests/weather-cache.test.cjs) and [model tests](../tests/models.test.cjs). The [cache limits](../dist/weather-cache.js) are shared across models. Measure misses, evictions and storage before increasing them. Browser diagnostics estimate local demand. Other devices can share an IP and a batch can consume multiple calls.
+
+Waiting for every batch left the map blank on slow connections. Show one partial frame while the rest arrives and defer availability decisions until the load completes. Auto adds edge midpoints when native spacing permits. Shorter waits increase demand on new views, so keep the foreground reserve, per-batch quota check and Base option.
+
+## Reuse live data without changing observation time
+
+Repeated pans and page reloads can download the same large radar scan. Cache timestamped weather images and selected station responses separately from offline packs. Use the full request identity and retain acquisition metadata for validation. A disk hit keeps its original deadline. Exclude warning feeds and personal nowcast queries from the live disk cache. Honour shorter provider cache rules, discard failed reads and keep the map working when device storage is unavailable. See [live cache tests](../tests/live-cache.test.cjs) and the [browser checks](../scripts/check-browser.mjs).
 
 ## Explain which data the skier is seeing
 

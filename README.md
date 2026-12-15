@@ -23,6 +23,13 @@ Open [the local map](http://127.0.0.1:8000/). On Windows, replace `python3` with
 
 **Hosted beta.** Open your full invitation link once while online. The browser removes the invitation from the address bar and keeps a secure session for up to 90 days. Keep the link private. A different device, a separate app profile or cleared cookies may require it again. The public source can be hosted independently. See [beta hosting and invitation setup](CONTRIBUTING.md#host-the-private-beta).
 
+## Map tools
+
+- **My location** (arrow) asks the device for a single fix. Use HTTPS or localhost and allow location access in your browser. The map shows the reported accuracy. Online, the location becomes a forecast point and its coordinates go to weather providers. The browser remembers recent points. Tap again to update your position. The crosshair returns to the selected forecast point.
+- **Measure distance** (ruler) lets you tap two or more points without moving the forecast pin. Pan or zoom to continue, choose **Undo** to remove a point and close the tool to clear the path. The total is horizontal distance. It excludes elevation gain and trail bends between taps.
+- **Scale** shows metres or kilometres at the map centre. In a tilted view it is approximate and varies across the screen.
+- **Phone timeline** starts compact. Tap the chevron to show the slider and again to hide it. The browser remembers your choice. The selected time and colour key stay on the map.
+
 ## Snow and wind
 
 ### How much snow will fall before the first lift?
@@ -112,7 +119,7 @@ The map samples the current view at a spacing suited to the model. It aligns reg
 | Grid detail | What happens when the map stops moving |
 | --- | --- |
 | **Base** | Keeps the initial grid and any compatible cached samples. Useful on a slow connection. |
-| **Auto** | Adds samples in small batches while the map is still and the request budget allows. |
+| **Auto** | Adds cell centres and nearby edge points in small batches while the map is still and the request budget allows. |
 | **Fine** | Requests a denser pass where the model grid allows it. Uses more API calls. |
 
 Select the sample count to reveal the locations. **Min** and **Max** centre the map on the lowest and highest available samples in the view, including points under the panels. A local peak between samples can still be missed. Zooming cannot increase the forecast model’s native resolution.
@@ -183,16 +190,13 @@ For a home-screen shortcut, use your browser’s install or **Add to Home Screen
 
 ## Cache and API diagnostics
 
-Open **API** to see how many points the last map reused, memory and disk hits, points by model, HTTP requests, estimated calls remaining over the last minute, hour and day, and recent errors. Select **Errors only** for failed requests and status codes.
+Open **API** to inspect the last 24 hours in this browser.
 
-<details>
-<summary>See a map update that reused all 42 base points</summary>
+- **Requests** shows attempts, successes and errors. Select a source such as Open-Meteo, RainViewer or FMI. **Errors only** shows up to 20 recent failures for that source. The list includes weather images, station feeds, searches and bulletins. Basemap, terrain and ski tiles are excluded.
+- **Cache** shows reuse on the last base grid, storage by model and live data reused from memory and disk during this page visit. The browser keeps up to 600 recent weather points in memory and targets 24,000 entries across models on disk. Forecasts are reused for one hour and daily history summaries for 24 hours.
+- **Quota** estimates Open-Meteo weather calls remaining over the last minute, hour and day. Other providers have their own limits.
 
-![API diagnostics showing 42 reused map points, no new points fetched, estimated budgets and HTTP results](docs/screenshots/api-diagnostics.webp)
-
-The app keeps up to 600 recent points in memory and targets 24,000 entries across models in IndexedDB. This cache survives page reloads. Forecast points are reused for an hour and daily map summaries for 24 hours. Matching requests share downloads. Background sampling pauses when the budget is low. Saved offline areas are stored separately.
-
-</details>
+Recent radar frames, satellite tiles and selected station feeds can use another 32 MiB on the device. Image reuse is limited to one hour, or six hours for daily products. Station data follows each feed’s refresh interval. A shorter provider expiry takes precedence. Live layers still need a connection to find new frames. Saved offline areas stay separate.
 
 If a map stalls, switch to **Base** and check the last response. For HTTP 429, let the cooldown finish before retrying. One HTTP request can count as multiple weather calls. The estimates cover this browser only. Other users on the same network and provider accounting can affect the actual allowance.
 

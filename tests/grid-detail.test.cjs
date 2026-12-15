@@ -91,10 +91,10 @@ test('World-aligned detail budgets, map-edge rounding, nested grids and all-dire
   assert.equal(d.candidates(p, viewport, 'base').length, 0);
   const auto = d.candidates(p, viewport, 'auto'),
     fine = d.candidates(p, viewport, 'fine');
-  assert.equal(auto.length, 18);
+  assert.equal(auto.length, 38);
   assert.equal(fine.length, 57);
   await add(a, group, auto, (b) => b.map(() => row(8)));
-  assert.equal(collect().visible.length, 38);
+  assert.equal(collect().visible.length, 58);
   await add(a, group, fine, (b) => b.map(() => row(8)));
   assert.equal(collect().visible.length, 77);
   for (const [x, y] of [
@@ -176,13 +176,13 @@ test('Lazy detail pauses at quota, resumes in small batches and stops on a new v
     await next();
   }
   assert.equal(a.hits.length, 0);
-  await advance(1350);
+  await advance(450);
   assert.equal(a.hits.length, 0);
   budget = 40;
   await advance(15000);
-  await advance(950);
+  await advance(200);
   assert.equal(a.hits.length, 1);
-  assert.equal(a.hits[0].length, 8);
+  assert.equal(a.hits[0].length, 12);
   controller.abort();
   await promise;
   assert.equal(a.hits.length, 1);
@@ -211,4 +211,12 @@ test('Missing base requests keep the cached footprint without filling distant ga
   assert.equal(at(plan.bounds[0], plan.bounds[1]), null);
   controller.abort();
   assert.equal(await d.cachedSurface(plan, controller.signal, null), null);
+});
+test('Auto keeps every eligible centre when a model spacing floor rules out edge samples', () => {
+  const a = app();
+  const plan = a.gridPlan(viewport);
+  plan.floorKm = plan.km * 0.6;
+  const auto = a.gridDetail.candidates(plan, viewport, 'auto');
+  assert.equal(auto.length, 18);
+  assert.deepEqual(auto, a.gridDetail.candidates(plan, viewport, 'fine'));
 });
