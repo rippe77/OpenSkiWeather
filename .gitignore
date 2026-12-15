@@ -1,0 +1,19 @@
+# Private hosting metadata is retained only by its original source repository.
+.openai/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+node_modules/
+coverage/
+test-results/
+playwright-report/
+*.log
+.DS_Store
+Thumbs.db
+# Keep raw provider downloads and local export archives out of the source tree.
+*.geojson
+*.gpkg
+*.zip
+*.tar.gz
