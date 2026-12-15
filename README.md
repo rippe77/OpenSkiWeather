@@ -1,63 +1,219 @@
-<img src="dist/openskiweather.svg" width="82" height="82" alt="">
+# <img src="dist/openskiweather.svg" width="46" height="46" alt=""> OpenSkiWeather
 
-# OpenSkiWeather
+**Mountain weather for freeriders, worldwide.** Track incoming snow, check the wind at lift opening and compare conditions from valley to summit. Explore terrain in 3D and save the map and forecast before you lose reception.
 
-**Mountain weather for freeriders.** Explore a mountain, compare forecast models and save a map before leaving coverage. OpenSkiWeather runs in the browser. The repository includes the static site, local data and tests. The map needs no application server, database service or private weather API key. The hosted beta adds an invitation check with a Cloudflare Worker.
+[Run locally](#run-locally) · [Snow and wind](#snow-and-wind) · [Terrain](#terrain-and-ski-maps) · [Models](#choosing-a-model) · [History](#weather-history) · [Live data](#live-data) · [Offline](#offline-on-a-phone) · [API](#cache-and-api-diagnostics) · [Development](#development)
 
-## Private beta
+![Wind gusts over the Mont Blanc massif with animated trails, a 32.3 m/s maximum sample and the Plan de l’Aiguille forecast](docs/screenshots/chamonix-gusts.webp)
 
-Open your full invitation link once while online. The browser removes the invitation from the address bar and keeps a secure session for up to 90 days. Keep the original link private. You may need it again on a different device, after clearing cookies or when launching an installed copy in a separate browser profile.
+*Chamonix, France · 20 December 2026, 00:00 CET. The forecast at Plan de l’Aiguille shows 6.1 m/s wind from the southeast and gusts of 32.3 m/s. Compare **Wind** with **Wind gusts** before you pick an hour to head up.*
 
-The source is public. A self-hosted copy and existing offline downloads are independent of the beta. See [hosting and invitation setup](CONTRIBUTING.md#host-the-private-beta).
+> [!IMPORTANT]
+> These screenshots show examples captured in December 2026. Check the latest local avalanche bulletin, its validity period, resort closures and conditions on the ground before heading out. An unshaded area can mean missing data. A mapped line says nothing about whether a route is open or safe.
 
-## Try it locally
+## Run locally
 
-From the repository root, serve the contents of [dist](dist) with any static HTTP server. For example, with Python 3 installed, run
+The map runs in a browser. It needs no build step, application server, database service or private weather API key. Serve [dist](dist) with any static HTTP server. With Python 3, run this command from the repository root.
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1 --directory dist
 ```
 
-Open [the local map](http://127.0.0.1:8000/). On Windows the equivalent launcher is `py -3` in place of `python3`. Use a modern browser. Opening the HTML file directly breaks relative fetches and service workers. The initial map and current weather require internet access. No package install or build step is needed.
+Open [the local map](http://127.0.0.1:8000/). On Windows, replace `python3` with `py -3`. Use HTTP on localhost or HTTPS on a deployed site. Opening the HTML file directly breaks data loading and offline storage. Connect to the internet for the first visit and for fresh data.
 
-## Explore the map
+**Hosted beta.** Open your full invitation link once while online. The browser removes the invitation from the address bar and keeps a secure session for up to 90 days. Keep the link private. A different device, a separate app profile or cleared cookies may require it again. The public source can be hosted independently. See [beta hosting and invitation setup](CONTRIBUTING.md#host-the-private-beta).
 
-1. Search for a resort or coordinates. Try **Chamonix** for Alpine models or **Niseko** for Japanese radar. Hover or tap to inspect a point.
-2. Select **Weather model** and compare the available fields and time horizon. Use **Grid detail** to show the sampled locations and inspect the lowest and highest samples in view. Zooming in cannot add detail beyond a provider’s underlying grid.
-3. Switch between **Weather**, **Snow**, **Terrain** and **Live**. Combine forecast fields with lift and piste geometry. Use the timeline to distinguish the forecast hour from the acquisition time of a radar or satellite image.
-4. Open **History**, choose 7, 14 or 30 completed days and select **Show on map**. Inspect daily values or the whole period. History uses weather model estimates. Station measurements are separate.
-5. On a constrained connection or a phone, start in 2D with **Base** grid detail. Open **API** to inspect cache hits, estimated call usage and recent errors.
+## Snow and wind
 
-### Before going offline
+### How much snow will fall before the first lift?
 
-Open **Offline**, choose a 10, 20 or 40 km area and save it while connected. Use the same browser or installed app that you plan to take into the mountains. Reopen the area in airplane mode and check its timestamp and coverage.
+1. Search for a resort, town or coordinates such as `45.902, 6.884`. Open the empty search box for 15 mountain destinations. Click or tap the map to move the forecast point.
+2. Choose **Snow → Snow forecast**. Set the timeline to the start of the window and choose **24h**, **48h** or **72h**. To look back from lift opening, use **New snow** and choose **6h**, **12h**, **24h**, **48h** or **72h**.
+3. Add **Wind** with **+**. Select an active layer to adjust its opacity or read its colour scale. Play the forecast hour by hour, drag the time slider or jump back to **Now**. The pause button beside the colour scale stops the moving trails independently.
+4. Open **Forecast → Elevations**. Enter three heights in metres above sea level and choose **Update elevations (m)**. The comparison keeps the coordinates fixed and requests the forecast at each elevation.
 
-A pack contains terrain, a forecast for the selected model, and ski geometry when available. Live feeds, current bulletins and satellite basemaps need a connection. Local data can expire or be evicted. A new hostname has separate storage, so download packs again after a move.
+![Snow forecast with wind trails and a three-column comparison of temperature, wind, gusts, snow and visibility near Chamonix](docs/screenshots/snow-and-elevations.webp)
 
-> **Mountain safety**
->
-> Check the current local avalanche bulletin, its validity period, resort closures and conditions on the ground. A blank radar tile, a low regional rating or a mapped piste cannot establish that a slope is safe or open.
+*At noon on 19 December, the forecast ranges from +4.2 °C at 1,370 m to −9.3 °C at 3,170 m. Over the next 24 hours it gives 0.3 cm of snow at the lower elevation, 6.9 cm in the middle and 12.7 cm at the top.*
 
-## Develop and publish
+### Which hour looks best?
 
-Use Node.js 24 and run the test suite from the repository root.
+The timeline uses the forecast point’s local time. Open **7-day forecast** to compare daily highs and lows, snowfall, precipitation, peak gusts and the freezing level around noon. Select a day for the hourly snowfall and temperature chart. Pick an hour to move the map to that time. The length of the forecast depends on the model. A partial final day is marked with an asterisk.
+
+<details>
+<summary>See the hourly forecast for Sunday in Chamonix</summary>
+
+![Seven-day table and hourly chart for 20 December showing snowfall before dawn and again in the afternoon](docs/screenshots/hourly-forecast.webp)
+
+The point panel shows snowfall for the previous and next 24 hours relative to the selected time. Daily totals use local midnight to midnight, so they can differ from either rolling total.
+
+</details>
+
+### Layer guide
+
+| Find out | Layers and units |
+| --- | --- |
+| Where the wind is strongest | **Wind** and **Wind gusts** at 10 m above ground, in m/s. Trails travel downwind. The point panel names the direction the wind comes from. |
+| How much snow is falling or already on the ground | **Snowfall** in cm/h, **Snow forecast** and **New snow** in cm, **Snow depth** in cm including older snow. Settling, wind and melt affect depth. |
+| Where rain may reach the snowpack | **Precipitation** in mm/h includes snow as water equivalent. **Rain on snow** shows rain and showers where the model had snow cover one hour earlier. |
+| Where the rain–snow transition may sit | **Air temperature** at 2 m and **Wet bulb** in °C. **Freezing level** and **Snow line** are separate heights above sea level in metres. |
+| Whether the ridge may be in cloud | **Visibility** in km, **Cloud cover**, **Low clouds**, **Mid clouds** and **High clouds** in %. **Cloud base est.** uses temperature and dew point to estimate height above ground. **Sunshine** gives minutes in the preceding hour. |
+
+Wind, gusts, precipitation and snowfall have animated overlays. Hourly gusts, precipitation and snowfall refer to the preceding hour. Hover over a layer or tap its information button for a definition. A dimmed option explains which field or time window is unavailable. A dash means a missing or incomplete value. Zero is a valid forecast.
+
+## Terrain and ski maps
+
+Choose **Monochrome** (default) for roads, borders and place names under weather colours, **Topographic** for map detail, **Satellite** for ground imagery or **Shaded relief** for terrain with 100 m contours. Zoom, recenter on the pin, hide either side panel or use full screen. In **3D**, rotate the map, adjust **Tilt** and reset the bearing to north. Phones use a lighter 3D view. Switch back to 2D for faster panning on slower devices.
+
+![The Nants piste in 3D with slope bands, lifts and a point card reporting 36.4 degrees, south aspect and 1,644 m elevation](docs/screenshots/nants-3d.webp)
+
+*Brévent–Flégère, France. Hover over a piste or tap it to pin the reading. Here the card identifies Nants, its mapped grade and the terrain and weather at that point.*
+
+- **Slope angle** shades terrain from 30° in five-degree bands, with a final band at 45° and above. **Slope aspect** shows the downhill direction for slopes of at least 5°. The 3D view exaggerates height by 15%. Angle calculations use the original elevations. Short steep sections can disappear between samples.
+- Toggle **Lifts** and **Pistes** separately. Zoom in for station markers, route names and smaller features. The legend compares European, North American and Japanese grades. Dashed orange lines indicate freeride or extreme routes. Grey indicates an unknown grade.
+- The [ski map snapshot](dist/ski/index.json) contains 30,774 lift records, 98,399 run lines and 12,679 piste polygons. The app loads regional files as needed. Coverage varies and the data contains no live lift status.
+
+<details>
+<summary>See which way the slopes above Les Praz face</summary>
+
+![Slope aspect colours over the Flégère and Brévent lifts and pistes, with a north, east, south and west legend](docs/screenshots/flegere-aspect.webp)
+
+</details>
+
+## Choosing a model
+
+Open **Weather model** at the map centre, or from **History** at the forecast point. The picker checks availability, shows the provider, nominal grid and remaining hours, and flags gaps for the selected layer or period. Open the information icon for a model’s coverage and intended use.
+
+**Best Match** blends forecasts automatically. **Local pick** favours a regional model that covers the requested field and time. To compare two models, keep the same pin, hour and layer and switch between them. The choice applies to the map, point, elevation comparison and history. Leaving a model’s region switches back to Best Match with a notice.
+
+<details>
+<summary>Explore all 25 model choices plus Best Match</summary>
+
+![The forecast model picker in the French Alps, showing ICON CH2 as the local pick for gusts 103 hours ahead](docs/screenshots/model-selection.webp)
+
+| Coverage | Forecasts in the catalogue |
+| --- | --- |
+| Global | IFS HRES, IFS 0.25°, AIFS, GFS, ICON Global, UKMO Global, GEM Global |
+| Alps and central Europe | ICON CH1, ICON CH2, C-LAEF, ICON-D2, AROME HD, AROME, ICON 2I |
+| Northern and western Europe | MET Nordic, UKV, DMI HARMONIE, KNMI NL, KNMI Europe, ICON-EU |
+| North America | HRDPS West, HRDPS, RRFS, HRRR |
+| Japan | JMA MSM, selected automatically in Japan unless you have made a manual choice |
+
+The [model catalogue](dist/models.js) defines the regional grids and nominal forecast lengths. The ranking reflects coverage and grid spacing. Forecast accuracy varies with the weather and terrain. For a check against measurements, try [station comparisons](#checking-a-forecast-against-a-station).
+
+</details>
+
+### Why do values change when I zoom?
+
+Hover for an interpolated **Map estimate**. Hold still or tap for a **Point forecast** at those coordinates. A point request can resolve a different model cell or elevation. Read the label below the values to see which source you have.
+
+The map samples the current view at a spacing suited to the model. It aligns regional samples to the reference grid and reuses matching data from earlier pans and closer zooms. Forecast layers share the same samples. History has its own grid.
+
+| Grid detail | What happens when the map stops moving |
+| --- | --- |
+| **Base** | Keeps the initial grid and any compatible cached samples. Useful on a slow connection. |
+| **Auto** | Adds samples in small batches while the map is still and the request budget allows. |
+| **Fine** | Requests a denser pass where the model grid allows it. Uses more API calls. |
+
+Select the sample count to reveal the locations. **Min** and **Max** centre the map on the lowest and highest available samples in the view, including points under the panels. A local peak between samples can still be missed. Zooming cannot increase the forecast model’s native resolution.
+
+## Weather history
+
+**History** covers the last **7, 14 or 30 completed days**, ending yesterday in the forecast point’s time zone. Switch the chart between precipitation and snowfall, follow the temperature line and select a table row to inspect individual hours. These are hourly model estimates. For measured conditions, use **Live → Stations**.
+
+| Which day brought the snow? | Where did it fall? |
+| --- | --- |
+| [![Fourteen days of temperature and snowfall at Plan de l’Aiguille, with the largest snowfall on 10 December](docs/screenshots/chamonix-history.webp)](docs/screenshots/chamonix-history.webp) | [![New snow across the Mont Blanc massif on 10 December, with a grid estimate at the pointer](docs/screenshots/daily-snow-map.webp)](docs/screenshots/daily-snow-map.webp) |
+| The model estimates **22.3 cm** over 14 days at Plan de l’Aiguille, including **12.8 cm** on 10 December. | Choose **Show on map → New snow** and select 10 December. The highest sample in this view is **24.3 cm**. |
+
+Play the days in sequence, scrub to a date or select **Full period**. Map the precipitation and snowfall totals, mean temperature, lowest low, highest high or strongest gust. Daily and full-period totals use different colour scales. The time zone on the timeline applies to the entire map.
+
+## Live data
+
+Open **Live → Maps** to follow a front. In Japan, open **JMA** for the local layers. Choose one image sequence, adjust its opacity and combine it with terrain or a forecast layer. Play the frames, scrub to a time or return to **Live**. Look at the image timestamp as well as the model hour. The **Satellite** basemap shows the ground. **Satellite clouds** uses infrared images to track cloud systems day and night.
+
+![JMA snow depth over Hokkaido with the Niseko Annupuri pin, a colour scale in centimetres and the Japan Standard Time timeline](docs/screenshots/hokkaido-snow-depth.webp)
+
+*Hokkaido, Japan · JMA analysis for 16 December 2026, 00:00 JST. The colours show snow depth in 5 km cells. Hover or tap a shaded cell to read its range. The wind and temperature readings still come from the selected forecast model.*
+
+### Regional coverage
+
+The menu follows the map centre. **Live → Sources** opens the local services, including links and provider charts where a direct overlay is unavailable. Coverage, update times and seasonal availability vary.
+
+| Area | Maps, observations and local services |
+| --- | --- |
+| Worldwide, where covered | RainViewer radar and coverage mask, Meteosat, GOES and Himawari infrared imagery, global cloud mosaic, VIIRS snow cover, IMERG satellite precipitation and airport observations. Snow cover indicates the presence of snow. Satellite rain may arrive hours late. |
+| Finland and the Nordics | FMI radar and 1–24 h totals, Luosto and Kaunispää precipitation type, FMI and SMHI observations, MET Norway radar, and seNorge snow depth, water equivalent, wetness and 24/72 h new snow. |
+| Alps and Europe | EUMETNET OPERA radar and hourly totals, MeteoSwiss and GeoSphere Austria observations and regional avalanche services. |
+| Japan | **JMA Radar** at 250 m over land, up to 30 minutes ahead. **JMA Precipitation** at 1 km. **JMA Snowfall** over 3, 6 or 24 h and **JMA Snow Depth** at 5 km. Hourly products extend up to six hours. AMeDAS stations and a separate 5 km JMA MSM forecast. |
+| US and Canada | NOAA MRMS precipitation rate and type, NOHRSC snow depth and water equivalent, SNOTEL stations, ECCC rain, snow, precipitation type and radar extrapolation to 72 minutes, plus Avalanche Canada stations. |
+| Andes and Patagonia | Satellite products and links to SINARAME, MeteoChile and mountain reports for Argentina and Chile. Ground radar coverage is limited. |
+| Australia and New Zealand | Compare Snowy Hydro survey seasons, open Bureau of Meteorology stations and radar, and view NIWA mountain snow charts and local service links. |
+
+**Live → Next 3h** plots precipitation and available gusts at the map centre or a tapped point. The source label identifies a MET Norway radar nowcast of up to two hours, Austria’s INCA nowcast or an Open-Meteo forecast in 15-minute intervals. Some model values are interpolated from hourly data.
+
+### Checking a forecast against a station
+
+Open **Live → Stations**, choose a variable and select a map marker or list entry. Check the station’s distance, reporting time and elevation where supplied. Depending on the network, you can inspect temperature, wind, gusts, snow depth, water equivalent and fresh snow over **24, 48 or 72 hours**.
+
+<details>
+<summary>Compare three forecasts with FMI observations at Laukukero, Finland</summary>
+
+![Muonio Laukukero temperature observations and mean absolute errors for IFS, MET Nordic and GFS over 25 matched hours](docs/screenshots/laukukero-observations.webp)
+
+Choose **Compare forecasts · 24 h lead** for temperature, wind or gusts. The app matches archived forecasts issued roughly a day earlier to reports within 30 minutes. Here IFS 0.25° had the smallest mean absolute temperature error over 25 matched hours. Rankings can change with the station, elevation and time window.
+
+</details>
+
+### Avalanche bulletins
+
+**Live → Avalanche** shows published warning regions in 2D where supported. Select a region for the issuer, validity period, elevation bands, aspects and avalanche problems when available. Coverage includes parts of Europe and Canada. In Finland, open the FMI avalanche map from this panel. The map uses the highest published rating across the covered times and elevations. Elsewhere, follow the local service links or the bulletin link in the forecast panel. Always open the original bulletin for the complete assessment.
+
+## Offline on a phone
+
+| 1. Save an area | 2. Inspect terrain | 3. Replay the forecast |
+| --- | --- | --- |
+| ![Saved area in Chamonix with forecast expiry and update controls](docs/screenshots/save-area.webp) | ![Offline ski map with Aiguille du Midi cable car details, slope aspect, elevation, temperature and wind](docs/screenshots/offline-inspection.webp) | ![Saved gust forecast with ski routes, maximum sample and hourly slider on a phone](docs/screenshots/offline-gusts.webp) |
+
+1. Open the map in the browser or installed home-screen app you plan to use. Select a point and model while online. Choose **Offline → 10, 20 or 40 km → Save area** and keep the page open. The actual extent follows terrain tile boundaries.
+2. Check the saved size, timestamp and forecast expiry. Use **Open offline**, then reopen the app in airplane mode before leaving. The saved 2D map includes shaded terrain, 100 m contours, available ski data and up to seven days of weather. Shorter models expire earlier. Values away from the original point use the saved grid.
+3. Reconnect and use **Update area** to refresh the forecast or **Remove** to free space. Expired forecasts leave the terrain available. Live feeds, fresh avalanche reports, 3D and satellite imagery require a connection.
+
+For a home-screen shortcut, use your browser’s install or **Add to Home Screen** option where supported. Downloads belong to the browser profile and site address. A different hostname or app profile has separate storage. Browsers can evict data, so test downloads on the device you will carry.
+
+## Cache and API diagnostics
+
+Open **API** to see how many points the last map reused, memory and disk hits, points by model, HTTP requests, estimated calls remaining over the last minute, hour and day, and recent errors. Select **Errors only** for failed requests and status codes.
+
+<details>
+<summary>See a map update that reused all 42 base points</summary>
+
+![API diagnostics showing 42 reused map points, no new points fetched, estimated budgets and HTTP results](docs/screenshots/api-diagnostics.webp)
+
+The app keeps up to 600 recent points in memory and targets 24,000 entries across models in IndexedDB. This cache survives page reloads. Forecast points are reused for an hour and daily map summaries for 24 hours. Matching requests share downloads. Background sampling pauses when the budget is low. Saved offline areas are stored separately.
+
+</details>
+
+If a map stalls, switch to **Base** and check the last response. For HTTP 429, let the cooldown finish before retrying. One HTTP request can count as multiple weather calls. The estimates cover this browser only. Other users on the same network and provider accounting can affect the actual allowance.
+
+## Development
+
+The editable web app lives in [dist](dist). Run the unit tests from the repository root with Node.js 24.
 
 ```sh
 node --test
 ```
 
-Tests use local fixtures and mocks. The browser requests live data directly from third parties, which can receive the client IP address, queried coordinates and place names. Provider limits, network errors and regional coverage affect the live map.
+For the Worker and browser checks, follow the [release instructions](CONTRIBUTING.md#release-checks). [GitHub Actions](.github/workflows/verify.yml) runs a deployment dry run. With the Git connection enabled, Cloudflare Workers Builds publishes from `main` after its own [checks](scripts/prepare-worker.mjs). Only Cloudflare needs the runtime signing secrets. Keep public static hosting disabled for the private beta.
 
-| I want to… | Start here |
-| --- | --- |
-| Understand the map, sampling and offline storage | [Architecture](ARCHITECTURE.md) |
-| Work on the code with a coding agent | [Agent instructions](AGENTS.md) |
-| Report a problem, test a change or configure Workers Builds | [Contributing and releasing](CONTRIBUTING.md) |
-| Check a provider, quota or attribution | [Data sources and notices](DATA_SOURCES.md) |
-| Pick a development task | [Roadmap](ROADMAP.md) |
+[Architecture](ARCHITECTURE.md) · [Contributing and hosting](CONTRIBUTING.md) · [Agent instructions](AGENTS.md) · [Roadmap](ROADMAP.md) · [Screenshot gallery](docs/screenshots)
 
-[GitHub Actions](.github/workflows/verify.yml) runs a deployment dry run on changes and pull requests. After the one-time Git connection, Cloudflare Workers Builds deploys from `main` using [the same checks](scripts/prepare-worker.mjs). Only Cloudflare holds the runtime signing secrets. Keep public static hosting disabled for the beta.
+## Data, privacy and licensing
 
-## Licensing
+The browser requests data directly from providers. They may receive your IP address, map extent, queried coordinates and place names. The default Open-Meteo endpoint is for non-commercial use. Check [data sources, limits and notices](DATA_SOURCES.md) before hosting a public instance.
 
-The [MIT licence](LICENSE) covers the original software and documentation. Libraries, map data, imagery, station records and services have separate terms. The [ski database](dist/ski/index.json) is shared under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The default Open-Meteo endpoint is for non-commercial use. Review [provider terms](DATA_SOURCES.md) before operating a public instance or changing its audience.
+The [MIT licence](LICENSE) covers the original software and documentation. Third-party libraries, map data, imagery, station records and services retain their own terms.
+
+- Forecasts and history from [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). OpenSkiWeather interpolates samples, converts units and calculates totals and comparisons.
+- Screenshots use shaded relief and contours derived from [Mapzen Terrain Tiles and their sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md), reprojected [Japan Meteorological Agency](https://www.jma.go.jp/jma/en/copyright.html) snow imagery in the Japan example and [FMI open data](https://en.ilmatieteenlaitos.fi/open-data-licence) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) in Finland.
+- Ski data from [OpenSkiData](https://www.openskidata.org/) / [OpenSkiMap.org](https://openskimap.org/), [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [Skimap.org](https://skimap.org/), [Who’s On First](https://whosonfirst.org/docs/licenses/) and [© Mapterhorn](https://mapterhorn.com/). The [modified ski database](dist/ski/index.json) is available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
