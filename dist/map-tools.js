@@ -152,11 +152,15 @@ const mapTools = (() => {
       fold(compact);
       try { localStorage.setItem('luode-compact-time', String(compact)); } catch {}
     };
-    // Live warnings and long zone names can wrap to an extra line.
+    // Let long layer names wrap without pushing the legend into the open picker.
     const resize = new ResizeObserver(entries => {
-      for (const {target} of entries)
-        if (!target.hidden) $('atlas').style.setProperty('--clock-height', target.offsetHeight + 'px');
+      for (const {target} of entries) {
+        const key = target.id === 'smallLegend';
+        if (key || !target.hidden)
+          $('atlas').style.setProperty(key ? '--legend-height' : '--clock-height', target.offsetHeight + 'px');
+      }
     });
+    resize.observe($('smallLegend'));
     for (const clock of document.querySelectorAll('.timeline')) resize.observe(clock);
     draw();
   }

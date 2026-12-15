@@ -3958,7 +3958,7 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
   box-shadow: 0 1px 2px #11201f;
   white-space: nowrap;
 }
-.time-picker { display: contents; }
+.time-picker, .jma-clock { display: contents; }
 .fold-time { display: none; }
 @media (max-width: 860px) {
   .fold-time {
@@ -3971,10 +3971,18 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
     color: var(--lime);
   }
   .compact-time .fold-time .ico { transform: rotate(180deg); }
-  /* The clock stays in place. Only the open picker intercepts touches above it. */
-  #atlas .timeline:not(.jma-mode) {
+  #atlas {
+    --rail: var(--clock-height, 44px);
+    --clock-bottom: 22px;
+    --key-width: clamp(150px, 44vw, 202px);
+    --time-width: calc(100vw - 2 * var(--edge) - var(--key-width) - 8px);
+  }
+  /* Both ends of the bottom row stay anchored as the picker opens above them. */
+  #atlas .timeline {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
+    bottom: var(--clock-bottom);
     min-height: 0;
     gap: 6px;
     background: none;
@@ -3984,26 +3992,27 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
     padding: 0;
     pointer-events: none;
   }
-  #atlas.compact-time .timeline:not(.jma-mode) {
-    width: fit-content;
-    margin-inline: auto;
-  }
-  .timeline > .fold-time, .time-picker {
+  #atlas.compact-time .timeline:not(.jma-mode) { width: fit-content; }
+  .timeline > .fold-time, .time-picker, .jma-clock, .jma-rail {
     pointer-events: auto;
     background: var(--panel);
     border: 1px solid #657b7080;
     box-shadow: var(--shadow);
   }
-  .timeline > .fold-time {
-    height: 40px;
+  .timeline > .fold-time, .jma-clock {
     width: auto;
-    min-width: 96px;
-    padding: 0 12px 0 16px;
-    border-radius: 20px;
+    max-width: var(--time-width);
+    min-height: max(44px, var(--legend-height, 0px));
+    border-radius: 11px;
+  }
+  .timeline > .fold-time {
+    height: auto;
+    min-width: 90px;
+    padding: 0 11px;
     color: var(--fg);
     font-weight: 650;
     font-variant-numeric: tabular-nums;
-    gap: 8px;
+    gap: 6px;
   }
   .timeline > .fold-time .ico { color: var(--lime); width: 16px; }
   #phonePast { font-size: 0.85rem; }
@@ -4015,24 +4024,38 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
     border-radius: 14px;
     gap: 5px;
   }
-  #atlas { --rail: var(--clock-height, 40px); }
-  #forecastTimeline.jma-mode { min-height: 0; }
-  .compact-time :is(.time-picker, #jmaScrub, #jmaTicks) { display: none; }
-  .compact-time #forecastTimeline.jma-mode {
-    width: fit-content;
-    max-width: calc(100% - 2 * var(--edge));
-    margin-inline: auto;
-    gap: 2px;
-    padding: 5px 8px;
+  /* Keep the image time and source together, even when playback is folded. */
+  #atlas #forecastTimeline.jma-mode {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0;
   }
-  .compact-time :is(#jmaPlay, #jmaLive) { display: none; }
-  .compact-time .jma-controls { justify-content: space-between; }
+  .jma-controls { display: contents; }
+  .jma-clock {
+    display: flex;
+    grid-area: 2 / 1 / 3 / -1;
+    justify-self: start;
+    align-items: center;
+    padding: 3px 4px 3px 8px;
+    gap: 4px;
+  }
+  .jma-info { gap: 1px; line-height: 1.15; }
+  #jmaSource { font-size: 0.7rem; text-wrap: balance; }
+  #jmaStamp { font-size: 0.76rem; text-wrap: balance; }
+  #jmaPlay, #jmaLive { pointer-events: auto; margin: 0; }
+  #jmaPlay { grid-area: 1 / 1; margin-right: 5px; }
+  #jmaLive { grid-area: 1 / 3; margin-left: 5px; }
+  .jma-rail { grid-area: 1 / 2; border-radius: 11px; padding: 4px 8px; }
+  .jma-line { flex-wrap: wrap; gap: 3px 6px; }
+  .compact-time :is(.time-picker, #jmaScrub, #jmaTicks, #jmaPlay, #jmaLive) { display: none; }
   .compact-time .jma-rail { grid-template-rows: auto; }
-  .time-controls, .jma-controls, .past-controls { gap: 7px; }
+  .time-controls, .past-controls { gap: 7px; }
   .time-controls > div, .jma-info { min-width: 0; }
   #timeZone, #jmaSource { overflow-wrap: anywhere; }
   .map-status {
-    inset: var(--edge) var(--edge) calc(var(--rail) + 29px);
+    inset: var(--edge) var(--edge) var(--clock-bottom);
+    padding-bottom: calc(var(--rail) + 6px);
     transform: none;
     max-width: none;
     width: auto;
@@ -4048,20 +4071,23 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
     grid-area: 1 / 2 / -1 / -1;
     align-self: start;
     margin-top: 48px;
-    align-items: flex-end;
-    flex-direction: column-reverse;
-    gap: 8px;
   }
-  #smallLegend {
-    width: 156px;
-    line-height: 1.15;
-    padding: 4px 8px;
-    font-size: 0.73rem;
+  #atlas #smallLegend {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: var(--key-width);
+    min-height: 44px;
+    line-height: 1.1;
+    padding: 3px 8px;
+    border-radius: 11px;
   }
-  #smallLegend .ramp { margin-block: 3px; height: 6px; }
-  #smallLegend .ticks { font-size: 0.67rem; }
+  #smallLegend strong { display: block; font-size: 0.73rem; }
+  #smallLegend .ramp { margin-block: 2px; height: 6px; }
+  #smallLegend .ticks { font-size: 0.67rem; line-height: 1.1; color: #e3ebe9; }
+  #smallLegend .jma-ticks { height: 12px; }
   #smallLegend .compact-grid { display: none; }
-  #miniModel { font-size: 0.76rem; max-width: 125px; min-height: 38px; padding: 5px 8px; gap: 0; }
+  #miniModel { font-size: 0.8rem; min-height: 38px; padding: 5px 11px; gap: 0; }
   #skiCredit {
     bottom: 1px;
     left: 46%;
@@ -4087,55 +4113,15 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
   .camera .field-tools button { width: 34px; height: 35px; }
   .layers-open .field-tools { visibility: hidden; }
   #toolBar { left: 57px; transform: none; max-width: calc(100% - 66px); }
-  .timeline { bottom: 26px; }
-  .map-status { bottom: calc(var(--rail) + 32px); }
+  #atlas { --clock-bottom: 26px; }
   #skiCredit { max-width: 96px; white-space: normal; line-height: 1.05; padding: 1px; left: 44%; }
   .leaflet-bottom.leaflet-right { max-width: 40%; }
   .leaflet-control-attribution { line-height: 1.15 !important; }
   #mapScale { bottom: 5px; }
-  #miniModel { max-width: 114px; }
   #pastStamp { white-space: normal; }
 }
-@media (max-width: 860px) and (min-height: 561px) {
-  /* Use the same gradient and thresholds as Layers, with low values at the bottom. */
-  #atlas:not(.bulletin-view) #smallLegend {
-    --scale-length: clamp(120px, 19dvh, 156px);
-    display: grid;
-    grid-template-columns: auto 7px auto;
-    grid-template-rows: var(--scale-length);
-    align-items: center;
-    gap: 5px;
-    width: auto;
-    padding: 9px 5px;
-    border-radius: 11px;
-  }
-  #smallLegend strong {
-    writing-mode: vertical-rl;
-    transform: rotate(180deg);
-    max-height: 100%;
-    font-size: 0.73rem;
-  }
-  #smallLegend .ramp {
-    justify-self: center;
-    width: var(--scale-length);
-    height: 7px;
-    transform: rotate(-90deg);
-    margin: 0;
-  }
-  #smallLegend .ticks {
-    height: 100%;
-    flex-direction: column-reverse;
-    align-items: flex-start;
-    line-height: 1;
-    font-weight: 600;
-    color: #e3ebe9;
-  }
-  /* JMA thresholds mark interval boundaries inside the ramp. */
-  #smallLegend .jma-ticks { justify-content: space-evenly; }
-  #smallLegend .jma-ticks span { position: static; transform: none; line-height: 0; }
-}
-/* If the open picker leaves little height, keep alerts beside the key. */
-@container map-status (max-height: 370px) {
+/* Keep alerts beside the model shortcut in a short landscape view. */
+@container map-status (max-height: 220px) {
   #activity, #modelNotice, #pastRetry { grid-column-end: 2; }
 }
 @media (max-width: 600px) {
@@ -4143,10 +4129,15 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
   #atlas.terrain-view:has(#toolBar:not([hidden])) .map-key { margin-top: 144px; }
 }
 @media (max-width: 370px) {
+  #atlas { --key-width: 144px; }
+  .jma-clock { padding-left: 6px; gap: 2px; }
+  .jma-clock .fold-time { width: 32px; }
+  #jmaStamp { font-size: 0.72rem; }
   .time-controls strong { font-size: 0.77rem; }
   #now, #jmaLive { padding-inline: 6px; }
-  #miniModel { max-width: 96px; padding-inline: 5px; }
-  #smallLegend:has(.jma-ticks) { width: 195px; }
+  .timeline > .fold-time { font-size: 0.86rem; padding-inline: 7px; gap: 4px; }
+  #phonePast { font-size: 0.78rem; }
+  #smallLegend .jma-ticks { font-size: 0.6rem; }
 }
 
 #apiViews { margin-top: 8px; }

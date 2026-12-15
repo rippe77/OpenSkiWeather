@@ -30,8 +30,8 @@ Open [the local map](http://127.0.0.1:8000/). On Windows, replace `python3` with
 - **My location** (arrow) asks the device for a single fix. Use HTTPS or localhost and allow location access in your browser. The map shows the reported accuracy. Online, the location becomes a forecast point and its coordinates go to weather providers. The browser remembers recent points. Tap again to update your position. The crosshair returns to the selected forecast point.
 - **Measure distance** (ruler) lets you tap two or more points without moving the forecast pin. Pan or zoom to continue, choose **Undo** to remove a point and close the tool to clear the path. The total is horizontal distance. It excludes elevation gain and trail bends between taps.
 - **Scale** shows metres or kilometres at the map centre. In a tilted view it is approximate and varies across the screen.
-- **Phone timeline** starts as a clock showing the selected forecast hour in the forecast location’s time zone. A date appears for other days. Tap the clock to open the days, slider and playback controls above it. Tap again to close. The browser remembers your choice.
-- **Phone map key** sits on the right below the model selector. In portrait view the colour scale runs from low at the bottom to high at the top. Tap the model name below **Forecast** to switch models.
+- **Phone timeline** shows the selected forecast hour at bottom left in the forecast location’s time zone. A date appears for other days. Tap the time to open the days, slider and playback controls above it. Tap again to close. The browser remembers your choice.
+- **Phone map key** shows the horizontal colour scale and units at bottom right, on the same row as the time. Tap **Model** below **Forecast** to see the current weather model or switch models.
 
 ## Snow and wind
 

@@ -10,6 +10,8 @@ const slice = (name, from, to) => {
 };
 function fixture() {
   const requests = [];
+  const elements = {};
+  const smallScreen = { matches: true, addEventListener(event, callback) { this.resize = callback; } };
   const context = vm.createContext({
     setTimeout: () => 0,
     clearTimeout() {},
@@ -18,7 +20,10 @@ function fixture() {
     offlinePack: null,
     offlineMode: false,
     L: { latLng: (lat, lng) => ({ lat, lng }) },
-    document: { getElementById: () => ({ hidden: true }) },
+    document: { getElementById: id => elements[id] ??= {
+      hidden: true, addEventListener() {}, setAttribute(name, value) { this[name] = value; },
+    } },
+    smallScreen,
     layer: 'wind',
     glReady: false,
     map: { getCenter: () => ({ lat: 45.902, lng: 6.884 }) },
@@ -63,7 +68,7 @@ function fixture() {
     ].join('\n'),
     context,
   );
-  return { ...api, requests, get: (id) => api.modelAtlas.byId.get(id) };
+  return { ...api, requests, elements, smallScreen, get: (id) => api.modelAtlas.byId.get(id) };
 }
 const alps = [45.902, 6.884],
   lapland = [68.056, 24.039],
@@ -73,6 +78,17 @@ function viewport(api, ll, km) {
   const d = km / (2 * 40075 * Math.cos((ll[0] * Math.PI) / 180));
   return [x - d, y - d * 0.7, x + d, y + d * 0.7];
 }
+
+test('The phone model shortcut keeps the current model accessible across layout changes', () => {
+  const { modelChooser, elements, smallScreen, modelAtlas } = fixture();
+  modelChooser.setup();
+  assert.equal(elements.miniModel.textContent, 'Model');
+  assert.ok(elements.miniModel['aria-label'].includes(modelAtlas.best.name));
+  assert.equal(elements.modelName.textContent, modelAtlas.best.name);
+  smallScreen.matches = false;
+  smallScreen.resize();
+  assert.equal(elements.miniModel.textContent, modelAtlas.best.name);
+});
 
 test('Regional domains select different models in Finland, the Alps, Japan and North America', () => {
   const a = fixture();

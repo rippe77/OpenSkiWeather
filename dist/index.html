@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=14" />
+    <link rel="stylesheet" href="style.css?v=15" />
   </head>
   <body>
     <header>
@@ -464,14 +464,16 @@
       <section class="timeline" id="forecastTimeline" aria-label="Forecast timeline">
         <div class="jma-controls" id="jmaControls" hidden>
           <button id="jmaPlay" aria-label="Play JMA animation" disabled><i data-icon="play"></i></button>
-          <div class="jma-info">
-            <a id="jmaSource" target="_blank" rel="noopener" title="Source · Japan Meteorological Agency"></a>
-            <strong id="jmaStamp"></strong>
+          <div class="jma-clock">
+            <div class="jma-info">
+              <a id="jmaSource" target="_blank" rel="noopener" title="Source · Japan Meteorological Agency"></a>
+              <strong id="jmaStamp"></strong>
+            </div>
+            <button class="fold-time" aria-controls="jmaRail" aria-label="Expand timeline" aria-expanded="false">
+              <i data-icon="chevron-down"></i>
+            </button>
           </div>
           <button id="jmaLive" title="Follow the latest analysis" disabled>Live</button>
-          <button class="fold-time" aria-controls="jmaRail" aria-label="Expand timeline" aria-expanded="false">
-            <i data-icon="chevron-down"></i>
-          </button>
         </div>
         <div class="jma-rail" id="jmaRail" hidden>
           <div class="jma-line">
@@ -802,7 +804,8 @@
       <p>Select the ruler and tap two or more points. Undo removes the last point. Close the
         tool to clear the line. Distances are horizontal, excluding climbs and descents.
         The scale bar estimates distance at the map centre. On a phone, tap the forecast
-        time to open or close the slider above it. The model and colour key are on the right.</p>
+        time at bottom left to open the slider above it. The colour key is at bottom right.
+        Tap Model below Forecast to check or change the weather model.</p>
       <h3>Forecast data</h3>
       <p>
         Hourly forecasts by
@@ -885,7 +888,7 @@
     <script src="grid-detail.js?v=12"></script>
     <script src="ski-data.js?v=10"></script>
     <script src="ski-map.js?v=10"></script>
-    <script src="model-chooser.js?v=10"></script>
+    <script src="model-chooser.js?v=15"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=12"></script>
     <script src="layer-help.js?v=10"></script>
@@ -897,7 +900,7 @@
     <script src="bulletins.js?v=10"></script>
     <script src="live-panel.js?v=10"></script>
     <script src="imagery.js?v=12"></script>
-    <script src="map-tools.js?v=12"></script>
+    <script src="map-tools.js?v=15"></script>
     <script src="app.js?v=14"></script>
   </body>
 </html>

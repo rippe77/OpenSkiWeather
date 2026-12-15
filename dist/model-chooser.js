@@ -61,7 +61,10 @@ const modelChooser = (() => {
         : '';
     $('modelThrough').hidden = !(last && m !== best && !pastMap);
     const compact = $('miniModel');
-    compact.textContent = m.name;
+    compact.textContent = smallScreen.matches ? 'Model' : m.name;
+    compact.setAttribute('aria-label', 'Model · ' + m.name);
+    compact.title = m.name;
+    $('modelTitle').textContent = smallScreen.matches ? 'Weather model · ' + m.name : 'Weather model';
     compact.hidden = offlineMode;
     if (m !== best && m.domain && !offlineMode) {
       const [w, t, e, s] = box();
@@ -458,6 +461,7 @@ const modelChooser = (() => {
   }
   function setup() {
     ready = true;
+    smallScreen.addEventListener('change', sync);
     for (const id of ['modelButton', 'miniModel', 'historyModel']) $(id).onclick = () => open();
     $('modelRetry').onclick = () => open(true);
     $('closeModels').onclick = () => picker.close();
