@@ -1,0 +1,306 @@
+'use strict';
+
+let inspection = null;
+let hoverTimer;
+let hoverRequest;
+let paintInspection;
+let lastLookup = 0;
+
+function compass(degrees) {
+  if (!Number.isFinite(degrees)) return '';
+  return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(degrees / 45) % 8];
+}
+
+// Match the map's refined weather surface while a coordinate forecast loads.
+function gridReadings(latlng, stamp) {
+  if (!grid) return null;
+  const [x, y] = world(latlng);
+  if (!inModelDomain(grid, x, y)) return null;
+  const cell = gridDetail.lookup(x, y, true) || surfaceCell(grid, x, y);
+  if (!cell) return null;
+  const corners = cell.neighbors.map((row) => ({ data: row.hourly, index: sampleAt(row, stamp) }));
+  if (corners.some((corner) => corner.index < 0)) return null;
+
+  function blend(getValue) {
+    let total = 0;
+    for (let i = 0; i < corners.length; i++) {
+      if (cell.weights[i] === 0) continue;
+      const { data, index } = corners[i];
+      const value = getValue(data, index);
+      if (!Number.isFinite(value)) return null;
+      total += value * cell.weights[i];
+    }
+    return total;
+  }
+
+  // Interpolate wind vectors so 359° and 1° average to north.
+  function component(trig) {
+    return blend((data, index) => {
+      const dir = readValue(data, index, 'wind_direction_10m');
+      const speed = readValue(data, index, 'wind_speed_10m');
+      if (dir == null || speed == null) return null;
+      return trig((dir * Math.PI) / 180) * speed;
+    });
+  }
+  return (key) => {
+    if (key !== 'wind_direction_10m') return blend((data, index) => readValue(data, index, key));
+    const east = component(Math.sin),
+      north = component(Math.cos);
+    if (east == null || north == null || Math.hypot(east, north) < 0.05) return null;
+    return ((Math.atan2(east, north) * 180) / Math.PI + 360) % 360;
+  };
+}
+
+function inspectionValues(latlng, get) {
+  const values = {};
+  for (const [id, [label, unit, key]] of Object.entries(defs)) {
+    if (!key) continue;
+    const value = get?.(key);
+    const precision = [
+      'freeze',
+      'depth',
+      'snowline',
+      'cloudBase',
+      'sun',
+      'clouds',
+      'high',
+      'low',
+      'midCloud',
+    ].includes(id)
+      ? 0
+      : 1;
+    let formatted = val(value, unit, precision);
+    if (id === 'wind' && value > 0) formatted += ' ' + compass(get('wind_direction_10m'));
+    values[id] = [layerLabel(id), formatted];
+  }
+  if (offlinePack || active.has('slope') || active.has('aspect')) {
+    const reading = readTerrain(latlng);
+    const missing = demNote ? 'Unavailable' : 'Loading…';
+    values.elevation = ['Elevation', reading ? val(reading.elevation, 'm') : missing];
+    values.slope = ['Slope angle', reading ? fmt(reading.angle, 1) + '°' : missing];
+    let aspect = missing;
+    if (reading)
+      aspect =
+        reading.aspect === null
+          ? 'Below 5°'
+          : compass(reading.aspect) + ' · ' + (Math.round(reading.aspect) % 360) + '°';
+    values.aspect = ['Slope aspect', aspect];
+  }
+  return values;
+}
+
+function positionInspection(panel, cursor, size) {
+  const gap = 15,
+    edge = 8,
+    w = panel.offsetWidth,
+    h = panel.offsetHeight;
+  const rightEdge = pastMap || $('pointPane').hidden ? size.x : $('pointPane').offsetLeft;
+  const leftEdge = $('layersPane').hidden ? edge : $('layersPane').offsetLeft + $('layersPane').offsetWidth;
+  const bottomEdge = $(pastMap ? 'pastTimeline' : 'forecastTimeline').offsetTop;
+  let left = cursor.x + gap;
+  let top = cursor.y - h / 2;
+  if (left + w > rightEdge - edge) {
+    if (cursor.x - gap - w >= leftEdge) left = cursor.x - gap - w;
+    else {
+      left = cursor.x - w / 2;
+      top = cursor.y < size.y / 2 ? cursor.y + gap : cursor.y - h - gap;
+    }
+  }
+  panel.style.left = Math.max(edge, Math.min(left, size.x - w - edge)) + 'px';
+  panel.style.top = Math.max(edge, Math.min(top, bottomEdge - h - edge)) + 'px';
+}
+
+function renderInspection() {
+  const panel = $('inspection');
+  if (!inspection || movingMap) {
+    panel.hidden = true;
+    return;
+  }
+  const { latlng, pinned, forecast } = inspection;
+  const size = map.getSize(),
+    cursor = screenPoint(latlng);
+  if (cursor.x < 0 || cursor.y < 0 || cursor.x > size.x || cursor.y > size.y) {
+    closeInspection();
+    return;
+  }
+  skiMap.read(latlng, pinned);
+  const band = imageryMap.reading(latlng);
+  $('readJma').hidden = !band;
+  $('readJma').textContent = band;
+  if (pastMap) return renderPastInspection(panel, cursor, size);
+  const stamp = stampTime();
+  const row = pinned ? point : forecast;
+  const index = row ? sampleAt(row, stamp) : -1;
+  const get = index >= 0 ? (key) => readValue(row.hourly, index, key) : gridReadings(latlng, stamp);
+  const values = inspectionValues(latlng, get);
+  const secondary =
+    offlinePack || isTerrain()
+      ? ['elevation', 'slope', 'aspect', 'temp', 'wind']
+      : ['temp', 'wind', 'fresh', 'depth', 'gust'];
+  // Only display numeric model fields. The JMA raster bins are not point readings.
+  const metrics = [...new Set([layer, ...[...active].reverse(), ...secondary]
+    .map((id) => imageryMap.products[id]?.metric || id))].slice(0, 5);
+  const ll = latlng.wrap();
+  $('readCoords').textContent =
+    Math.abs(ll.lat).toFixed(4) +
+    '°' +
+    (ll.lat < 0 ? 'S' : 'N') +
+    '  ' +
+    Math.abs(ll.lng).toFixed(4) +
+    '°' +
+    (ll.lng < 0 ? 'W' : 'E');
+  $('readMetrics').replaceChildren(
+    ...metrics.map((key) => {
+      const line = document.createElement('div');
+      const label = document.createElement('span'),
+        value = document.createElement('strong');
+      label.textContent = values[key][0];
+      value.textContent = values[key][1];
+      line.append(label, value);
+      return line;
+    }),
+  );
+  let source = get ? 'Map estimate' : 'Forecast unavailable';
+  if (index >= 0)
+    source = row.estimated
+      ? 'Map estimate'
+      : pinned && pointNote !== 'Updated'
+        ? 'Saved forecast'
+        : 'Point forecast';
+  else if (!get && (pinned ? pointNote.startsWith('Loading') : !inspection.failed))
+    source = 'Loading forecast…';
+  const time = clock(stamp, row?.timezone || point?.timezone, {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+  if (offlineMode)
+    source = get ? (row?.estimated || !row ? 'Saved grid' : 'Saved forecast') : 'No saved weather';
+  $('readSource').textContent =
+    (currentModel.covers([ll.lat, ll.lng])
+      ? currentModel.name + ' · ' + source
+      : 'Outside ' + currentModel.name) +
+    ' · ' +
+    time;
+  $('readClose').hidden = !pinned;
+  panel.hidden = false;
+  positionInspection(panel, cursor, size);
+}
+
+function cancelHover() {
+  clearTimeout(hoverTimer);
+  cancelAnimationFrame(paintInspection);
+  hoverRequest?.abort();
+  hoverRequest = null;
+}
+
+function closeInspection() {
+  clearTimeout(pointerTimer);
+  pointerTimer = deferredPointer = null;
+  cancelHover();
+  inspection = null;
+  $('inspection').hidden = true;
+  $('map').classList.remove('inspecting');
+}
+
+let deferredPointer,
+  pointerTimer,
+  lastPointer = -Infinity;
+function queueInspection(e) {
+  if (!$('historyPanel').hidden) return;
+  if (!glReady && !relief) return inspectPointer(e);
+  if (e.pointerType === 'touch' || e.buttons || movingMap || inspection?.pinned) return;
+  // Limit synchronous terrain picking. Keep the final point when motion stops.
+  deferredPointer = e;
+  if (pointerTimer) return;
+  const wait = Math.max(0, lastPointer + 75 - performance.now());
+  pointerTimer = setTimeout(() => {
+    pointerTimer = null;
+    lastPointer = performance.now();
+    const event = deferredPointer;
+    deferredPointer = null;
+    if (event) inspectPointer(event);
+  }, wait);
+}
+function leaveHover() {
+  clearTimeout(pointerTimer);
+  pointerTimer = deferredPointer = null;
+  if (!inspection?.pinned) closeInspection();
+}
+
+async function resolveHover(target, key) {
+  const { controller, close } = boundedRequest();
+  hoverRequest = controller;
+  lastLookup = Date.now();
+  const ll = target.latlng.wrap();
+  try {
+    const {
+      rows: [row],
+      at,
+    } = await forecastSamples([[ll.lat, ll.lng]], controller.signal, 'Map hover');
+    if (inspection !== target) return;
+    target.forecast = row;
+    rememberPoint(key, { at, row });
+    if (!movingMap && !pastMap) drawField();
+  } catch {
+    target.failed = true;
+  } finally {
+    close();
+    if (hoverRequest === controller) hoverRequest = null;
+    if (inspection === target) renderInspection();
+  }
+}
+
+function inspectPointer(event) {
+  if (event.pointerType === 'touch' || event.buttons || movingMap || inspection?.pinned) return;
+  if (event.target.closest('.leaflet-control,.maplibregl-ctrl')) return leaveHover();
+  const latlng = pointerLocation(event);
+  if (!latlng) return leaveHover();
+  const ll = latlng.wrap();
+  const key = pointKeyFor([null, null, ll.lat, ll.lng]);
+  if (inspection?.key === key) {
+    // The terrain pixel can change within one rounded forecast coordinate.
+    inspection.latlng = latlng;
+    cancelAnimationFrame(paintInspection);
+    paintInspection = requestAnimationFrame(renderInspection);
+    return;
+  }
+  cancelHover();
+  const target = { latlng, key, pinned: false };
+  inspection = target;
+  if (pastMap || offlineMode || !currentModel.covers([ll.lat, ll.lng])) {
+    paintInspection = requestAnimationFrame(renderInspection);
+    return;
+  }
+  const known = cache.get(key);
+  if (known && Date.now() - known.at < 20 * 60000) target.forecast = known.row;
+  else {
+    const delay = Math.max(450, lastLookup + 1100 - Date.now());
+    hoverTimer = setTimeout(() => resolveHover(target, key), delay);
+  }
+  paintInspection = requestAnimationFrame(renderInspection);
+}
+
+function pinInspection(latlng) {
+  const ll = latlng.wrap();
+  updatePlace(['Map point', 'Selected terrain', ll.lat, ll.lng], false);
+  if (typeof livePanel!=='undefined') livePanel.pin();
+  inspection = { latlng, pinned: true };
+  if (pastMap) resolvePastPin(inspection);
+  $('map').classList.add('inspecting');
+  renderInspection();
+}
+function setupInspection() {
+  for (const container of [$('map'), $('glmap')]) {
+    container.addEventListener('pointermove', queueInspection);
+    container.addEventListener('pointerleave', leaveHover);
+    container.addEventListener('pointerdown', leaveHover);
+  }
+  map.on('click', (event) => pinInspection(event.latlng));
+  $('readClose').onclick = closeInspection;
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeInspection();
+  });
+}

@@ -1,0 +1,375 @@
+'use strict';
+// A separate disposable store keeps routine browsing independent of offline packs.
+const weatherCache = (() => {
+  // All model namespaces share one eviction budget. Never multiply storage
+  // by the number of models. Forecast payloads are packed on disk below.
+  const maxPoints = 24000,
+    memoryLimit = 600,
+    lifetime = 60 * 60000,
+    day = 86400000;
+  const ageLimit = (key) => (key.startsWith('history-grid-v1/') ? day : lifetime);
+  const memory = new Map(),
+    pending = new Map();
+  let db,
+    available = true,
+    pruneTimer,
+    activeBatches = 0;
+  const waiting = [];
+
+  function connect() {
+    if (!db)
+      db = new Promise((resolve) => {
+        let timer;
+        const unavailable = () => {
+          clearTimeout(timer);
+          available = false;
+          resolve(null);
+        };
+        timer = setTimeout(unavailable, 2000);
+        try {
+          const open = indexedDB.open('luode-weather', 1);
+          open.onupgradeneeded = () => {
+            for (const name of ['points', 'requests']) {
+              const store = open.result.createObjectStore(name, { keyPath: 'key' });
+              store.createIndex('at', 'at');
+            }
+          };
+          open.onerror = open.onblocked = unavailable;
+          open.onsuccess = () => {
+            clearTimeout(timer);
+            if (!available) {
+              open.result.close();
+              return;
+            }
+            open.result.onversionchange = () => {
+              open.result.close();
+              db = null;
+            };
+            resolve(open.result);
+          };
+        } catch {
+          unavailable();
+        }
+      });
+    return db;
+  }
+
+  async function transaction(name, mode, run) {
+    const database = await connect();
+    if (!database) return;
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = database.transaction(name, mode);
+        tx.onabort = () => reject(tx.error);
+        const result = run(tx.objectStore(name));
+        tx.oncomplete = () => resolve(result?.());
+      });
+    } catch {
+      available = false;
+    }
+  }
+
+  // Bulk key reads avoid one cursor round trip per expired sample. Keep
+  // daily summaries on their longer clock and apply the cap oldest first.
+  function prune() {
+    pruneTimer = null;
+    const now = Date.now();
+    transaction('requests', 'readwrite', (store) => {
+      const old = store.index('at').getAllKeys(IDBKeyRange.upperBound(now - day));
+      old.onsuccess = () => old.result.forEach((key) => store.delete(key));
+    });
+    transaction('points', 'readwrite', (store) => {
+      const index = store.index('at');
+      const old = index.getAllKeys(IDBKeyRange.upperBound(now - day));
+      const hourly = index.getAllKeys(IDBKeyRange.bound(now - day, now - lifetime, true, false));
+      const count = store.count();
+      count.onsuccess = () => {
+        let remaining = count.result;
+        const expired = new Set(old.result);
+        for (const key of hourly.result) if (ageLimit(key) === lifetime) expired.add(key);
+        remaining -= expired.size;
+        if (remaining === 0 && count.result) {
+          store.clear();
+          return;
+        }
+        expired.forEach((key) => store.delete(key));
+        if (remaining <= maxPoints) return;
+        const excess = index.getAllKeys(null, remaining - maxPoints);
+        excess.onsuccess = () => excess.result.forEach((key) => store.delete(key));
+      };
+    });
+  }
+  function save(table, values) {
+    if (!pruneTimer) pruneTimer = setTimeout(prune, 12000);
+    return transaction(table, 'readwrite', (store) => {
+      for (const v of values) store.put(v);
+    });
+  }
+  function requests() {
+    return transaction('requests', 'readonly', (store) => {
+      const all = store.index('at').getAll(IDBKeyRange.lowerBound(Date.now() - day));
+      return () => all.result;
+    });
+  }
+  // Compact the large hourly series without changing precision or nulls.
+  function pack(entry) {
+    if (!entry.row?.hourly) return entry;
+    const { hourly, ...row } = entry.row;
+    const arrays = {};
+    for (const [field, values] of Object.entries(hourly)) {
+      if (field === 'time' && values.length && values.every((v, i) => v === values[0] + i * 3600)) {
+        arrays.time = { start: values[0], hours: values.length };
+        continue;
+      }
+      if (field === 'time') {
+        arrays.time = values;
+        continue;
+      }
+      const scaled = values.every(
+        (v) =>
+          v == null ||
+          (Number.isFinite(v) && Math.abs(v) < 32767 && Math.abs(Math.round(v * 100) - v * 100) < 1e-6),
+      );
+      if (!scaled) {
+        arrays[field] = values;
+        continue;
+      }
+      const Wide = values.some((v) => Math.abs(v) > 327);
+      const Type = Wide ? Int32Array : Int16Array;
+      arrays[field] = Type.from(values, (v) =>
+        v == null ? (Wide ? -2147483648 : -32768) : Math.round(v * 100),
+      );
+    }
+    return { ...entry, row, arrays };
+  }
+  function unpack(entry) {
+    if (!entry?.arrays) return entry;
+    const { arrays, ...stored } = entry;
+    const hourly = {};
+    for (const [field, a] of Object.entries(arrays)) {
+      if (field === 'time' && Number.isInteger(a.hours))
+        hourly.time = Array.from({ length: a.hours }, (_, i) => a.start + 3600 * i);
+      else if (ArrayBuffer.isView(a)) {
+        const none = a.BYTES_PER_ELEMENT === 4 ? -2147483648 : -32768;
+        hourly[field] = Array.from(a, (v) => (v === none ? null : v / 100));
+      } else hourly[field] = a;
+    }
+    return { ...stored, row: { ...stored.row, hourly } };
+  }
+  function remember(entry) {
+    memory.delete(entry.key);
+    memory.set(entry.key, entry);
+    if (memory.size > memoryLimit) memory.delete(memory.keys().next().value);
+  }
+  // The index scan reads keys only. Decode series only for points inside
+  // this map, in the same forecast or history time zone and date window.
+  function nearby(group, wanted, accept, alive, memoryOnly = false, known = () => false) {
+    const prefix = group + '/',
+      now = Date.now();
+    const seen = new Set();
+    function take(entry) {
+      if (
+        !entry ||
+        !alive() ||
+        !entry.key.startsWith(prefix) ||
+        entry.at > now ||
+        now - entry.at >= ageLimit(entry.key)
+      )
+        return;
+      const key = entry.key.slice(prefix.length);
+      if (!wanted(key)) return;
+      seen.add(entry.key);
+      accept(key, entry);
+    }
+    for (const entry of memory.values()) take(entry);
+    if (memoryOnly) return;
+    return transaction('points', 'readonly', (store) => {
+      const req = store.index('at').getAllKeys(IDBKeyRange.lowerBound(now - ageLimit(prefix)));
+      req.onsuccess = () => {
+        if (!alive()) return;
+        const keys = req.result.filter(
+          (key) =>
+            key.startsWith(prefix) &&
+            !seen.has(key) &&
+            !known(key.slice(prefix.length)) &&
+            wanted(key.slice(prefix.length)),
+        );
+        // A small rolling window avoids queuing thousands of obsolete reads after a pan.
+        function next() {
+          if (!alive() || !keys.length) return;
+          const get = store.get(keys.pop());
+          get.onsuccess = () => {
+            take(unpack(get.result));
+            next();
+          };
+        }
+        for (let i = 0; i < 12; i++) next();
+      };
+    });
+  }
+  async function counts() {
+    return transaction('points', 'readonly', (store) => {
+      const req = store.index('at').getAllKeys(IDBKeyRange.lowerBound(Date.now() - day));
+      return () => {
+        const all = new Map();
+        for (const k of req.result) {
+          const id = k.match(/@([a-z0-9_]+)/)?.[1] || 'best_match';
+          all.set(id, (all.get(id) || 0) + 1);
+        }
+        return all;
+      };
+    });
+  }
+  async function occupancy() {
+    return transaction('points', 'readonly', (store) => {
+      const count = store.count();
+      return () => count.result;
+    });
+  }
+  function pointKey(group, ll) {
+    // Match the exact precision sent to Open-Meteo, independent of camera or layer.
+    return group + '/' + ll.map((c) => c.toFixed(4)).join(',');
+  }
+  function fresh(entry, valid) {
+    return entry && entry.at <= Date.now() && Date.now() - entry.at < ageLimit(entry.key) && valid(entry.row);
+  }
+  // Limit large map batches across consecutive camera positions. Obsolete queued
+  // work is skipped. Batches that already reached the API can still fill the cache.
+  function acquire() {
+    if (activeBatches < 2) {
+      activeBatches++;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => waiting.push(resolve));
+  }
+  function release() {
+    if (waiting.length) waiting.shift()();
+    else activeBatches--;
+  }
+  async function read(
+    points,
+    { group, load, signal, valid = () => true, force = false, batchSize = 12, mapLabel, suffixes },
+  ) {
+    const jobs = points.map((ll, i) => ({
+      ll,
+      i,
+      key: pointKey(group, ll) + (suffixes ? '/' + suffixes[i] : ''),
+    }));
+    const entries = Array(jobs.length).fill(null),
+      disk = [],
+      missing = [];
+    const stats = { label: mapLabel, total: jobs.length, memory: 0, device: 0, shared: 0, downloaded: 0 };
+    let error = null;
+    for (const job of jobs) {
+      const entry = memory.get(job.key);
+      if (!force && fresh(entry, valid)) {
+        entries[job.i] = entry;
+        remember(entry);
+        stats.memory++;
+      } else if (force) missing.push(job);
+      else disk.push(job);
+    }
+    if (disk.length) {
+      const found = await transaction('points', 'readonly', (store) => {
+        const gets = disk.map((job) => store.get(job.key));
+        return () => gets.map((req) => unpack(req.result));
+      });
+      disk.forEach((job, i) => {
+        const entry = found?.[i];
+        if (fresh(entry, valid)) {
+          entries[job.i] = entry;
+          remember(entry);
+          stats.device++;
+        } else missing.push(job);
+      });
+    }
+    signal.throwIfAborted();
+    async function batch() {
+      const own = [],
+        joined = [];
+      while (missing.length && own.length < batchSize) {
+        const job = missing.shift(),
+          hit = memory.get(job.key),
+          task = pending.get(job.key);
+        if (!force && fresh(hit, valid)) {
+          entries[job.i] = hit;
+          stats.memory++;
+        } else if (task) joined.push({ job, task });
+        else own.push(job);
+      }
+      if (own.length) {
+        const task = (async () => {
+          const { controller, close } = boundedRequest();
+          try {
+            const rows = await load(
+              own.map((p) => p.ll),
+              controller.signal,
+              own,
+            );
+            const at = Date.now();
+            const result = new Map();
+            for (const [i, job] of own.entries()) {
+              if (rows[i] == null) continue;
+              const entry = { key: job.key, at, row: rows[i] };
+              result.set(job.key, entry);
+              entries[job.i] = entry;
+              remember(entry);
+              stats.downloaded++;
+            }
+            await save('points', Array.from(result.values(), pack));
+            return { result };
+          } catch (reason) {
+            return { reason };
+          } finally {
+            close();
+            for (const job of own) pending.delete(job.key);
+          }
+        })();
+        for (const job of own) pending.set(job.key, task);
+        const reply = await task;
+        if (reply.reason) error = reply.reason;
+      }
+      for (const { job, task } of joined) {
+        const reply = await task;
+        if (reply.reason) error = reply.reason;
+        else if (reply.result.has(job.key)) {
+          entries[job.i] = reply.result.get(job.key);
+          stats.shared++;
+        }
+      }
+    }
+    async function worker() {
+      while (missing.length && !signal.aborted && !error) {
+        if (mapLabel) await acquire();
+        try {
+          if (!signal.aborted && !error && missing.length) await batch();
+        } finally {
+          if (mapLabel) release();
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: mapLabel ? 2 : 1 }, worker));
+    signal.throwIfAborted();
+    if (mapLabel?.endsWith('detail')) {
+      apiMonitor.detailComplete?.();
+    } else if (mapLabel) apiMonitor.mapResult(stats);
+    if (!mapLabel && (error || entries.includes(null))) throw error || Error('Requested point unavailable');
+    const at = Math.min(Date.now(), ...entries.filter(Boolean).map((e) => e.at));
+    return { rows: entries.map((e) => e?.row ?? null), at, error };
+  }
+  return {
+    read,
+    nearby,
+    ageLimit,
+    maxPoints,
+    occupancy,
+    counts,
+    lifetime,
+    requests,
+    record: (entry) => save('requests', [entry]),
+    persistent: () => available,
+    reuse(label, total) {
+      apiMonitor.mapResult({ label, total, memory: total, device: 0, shared: 0, downloaded: 0 });
+    },
+  };
+})();

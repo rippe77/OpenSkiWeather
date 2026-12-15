@@ -1,0 +1,114 @@
+'use strict';
+// This worker is installed on demand. Only the local app shell is precached.
+// User-selected terrain and model data live in independent IndexedDB records.
+const version = 'luode-shell-11';
+const assets = [
+  './',
+  'openskiweather.svg',
+  'openskiweather-180.png',
+  'openskiweather-192.png',
+  'openskiweather-512.png',
+  'openskiweather-maskable-512.png',
+  'manifest.webmanifest',
+  'style.css?v=11',
+  'vendor/leaflet.css',
+  'vendor/leaflet.js',
+  'vendor/maplibre-gl.css',
+  'vendor/icons.svg',
+  'terrain.js?v=10',
+  'inspection.js?v=10',
+  'weather-cache.js?v=10',
+  'api-monitor.js?v=10',
+  'weather.js?v=10',
+  'relief.js?v=10',
+  'map.js?v=10',
+  'forecast.js?v=10',
+  'history.js?v=10',
+  'history-map.js?v=10',
+  'offline.js?v=11',
+  'vendor/delaunator.min.js',
+  'grid-detail.js?v=10',
+  'ski-data.js?v=10',
+  'ski-map.js?v=10',
+  'models.js?v=10',
+  'model-chooser.js?v=10',
+  'layer-support.js?v=10',
+  'layer-help.js?v=10',
+  'jma.js?v=10',
+  'live-data.js?v=10',
+  'local-maps.js?v=10',
+  'observations.js?v=10',
+  'bulletins.js?v=10',
+  'live-panel.js?v=10',
+  'radar-worker.js?v=10',
+  'vendor/geotiff.js?v=10',
+  'vendor/proj4.js?v=10',
+  'imagery.js?v=10',
+  'app.js?v=10',
+];
+const absolute = (path) => new URL(path, self.registration.scope).href;
+const urls = new Set(assets.map(absolute));
+async function cacheAssets(shell, urls) {
+  await shell.addAll(urls.map((url) => new Request(url, { cache: 'reload' })));
+}
+self.addEventListener('install', (event) =>
+  event.waitUntil(
+    (async () => {
+      const shell = await caches.open(version);
+      await cacheAssets(shell, [...urls]);
+      await self.skipWaiting();
+    })(),
+  ),
+);
+self.addEventListener('activate', (event) =>
+  event.waitUntil(
+    (async () => {
+      await self.clients.claim();
+      const old = (await caches.keys()).filter((k) => k.startsWith('luode-shell-') && k !== version);
+      await Promise.all(old.map((k) => caches.delete(k)));
+    })(),
+  ),
+);
+self.addEventListener('message', (event) => {
+  if (event.data !== 'check-shell') return;
+  event.waitUntil(
+    (async () => {
+      const shell = await caches.open(version);
+      try {
+        const files = await Promise.all([...urls].map((u) => shell.match(u)));
+        const missing = [...urls].filter((_, i) => !files[i]?.ok);
+        if (missing.length) await cacheAssets(shell, missing);
+        event.ports[0]?.postMessage(true);
+      } catch {
+        event.ports[0]?.postMessage(false);
+      }
+    })(),
+  );
+});
+self.addEventListener('fetch', (event) => {
+  const req = event.request,
+    u = new URL(req.url);
+  if (req.method !== 'GET' || u.origin !== self.location.origin) return;
+  const entry =
+    req.mode === 'navigate' &&
+    (u.pathname === new URL(absolute('./')).pathname || u.href.split('?')[0] === absolute('index.html'));
+  if (!entry && !urls.has(u.href)) return;
+  event.respondWith(
+    (async () => {
+      const key = entry ? absolute('./') : u.href;
+      const cached = async () => (await (await caches.open(version)).match(key)) || Response.error();
+      // Opening a pack takes the same cache-only path even on a connected device.
+      if (entry && u.searchParams.has('offline')) return cached();
+      if (!entry && event.clientId) {
+        const client = await self.clients.get(event.clientId);
+        if (client && new URL(client.url).searchParams.has('offline')) return cached();
+      }
+      try {
+        const response = await fetch(req, { signal: AbortSignal.timeout(6000) });
+        if (response.ok || response.status < 500) return response;
+      } catch {}
+      if (entry) return Response.redirect(absolute('./?offline=latest'), 302);
+      return cached();
+    })(),
+  );
+});

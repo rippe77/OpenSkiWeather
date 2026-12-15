@@ -1,0 +1,566 @@
+'use strict';
+// An older cached HTML document can request the current entry point
+// without its new dependencies. Recover once, retaining the requested view.
+(() => {
+  const url = new URL(location.href);
+  if (typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
+      typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
+      !document.getElementById('liveTab')) {
+    if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
+      url.searchParams.set('reloadShell', '10');
+      location.replace(url.href);
+    } else {
+      const label = document.getElementById('source');
+      if (label) label.textContent = 'Map files unavailable. Reconnect and reload the page.';
+    }
+    throw Error('Incomplete map files');
+  }
+  if (url.searchParams.has('reloadShell')) {
+    url.searchParams.delete('reloadShell');
+    history.replaceState(null, '', url);
+  }
+})();
+function results(list, note) {
+  const el = $('results');
+  el.replaceChildren();
+  el.hidden = false;
+  if (note) {
+    const e = document.createElement('p');
+    e.textContent = note;
+    el.append(e);
+  }
+  for (const p of list) {
+    let b = document.createElement('button'),
+      s = document.createElement('small');
+    b.type = 'button';
+    b.textContent = p[0];
+    s.textContent = p[1];
+    b.append(s);
+    b.onclick = () => {
+      clearTimeout(searchTimer);
+      searchSeq++;
+      $('query').value = '';
+      updatePlace(p);
+      $('query').blur();
+    };
+    el.append(b);
+  }
+}
+const query = $('query');
+function matches(s) {
+  s = s.toLowerCase();
+  return presets.filter((p) => (p[0] + ' ' + p[1]).toLowerCase().includes(s));
+}
+function latlng(s) {
+  let m = s.match(/^\s*([-+]?\d+(?:\.\d+)?)\s*[,;]\s*([-+]?\d+(?:\.\d+)?)\s*$/);
+  return m && Math.abs(+m[1]) <= 85 && Math.abs(+m[2]) <= 180
+    ? ['Map point', 'Coordinates', +m[1], +m[2]]
+    : null;
+}
+let searchTimer,
+  searchSeq = 0;
+async function search(s) {
+  const seq = ++searchSeq,
+    c = latlng(s);
+  if (c) {
+    results([c], 'Coordinates');
+    return;
+  }
+  if (s.length < 2) {
+    results(matches(s), 'Mountain destinations');
+    return;
+  }
+  const found = matches(s);
+  results(found, 'Searching places…');
+  try {
+    const data = await apiMonitor.fetchJSON(
+      'https://geocoding-api.open-meteo.com/v1/search?count=8&language=en&name=' + encodeURIComponent(s),
+      AbortSignal.timeout(9000),
+      { label: 'Place lookup', provider: 'Search' },
+      (data) => {
+        if (!data || (data.results && !Array.isArray(data.results))) throw Error('Invalid search response');
+        return data;
+      },
+    );
+    if (seq !== searchSeq) return;
+    const hits = (data.results || []).map((p) => [
+      p.name,
+      [p.admin1, p.country].filter(Boolean).join(' · '),
+      p.latitude,
+      p.longitude,
+    ]);
+    results(
+      [...found, ...hits],
+      hits.length || found.length
+        ? 'Select a location'
+        : 'No places found. Try a nearby town or latitude, longitude.',
+    );
+  } catch {
+    if (seq === searchSeq)
+      results(found, 'Global search unavailable. Choose a destination or enter coordinates.');
+  }
+}
+query.onfocus = () => {
+  if (!query.value) results(presets, 'Mountain destinations');
+};
+query.oninput = () => {
+  searchSeq++;
+  clearTimeout(searchTimer);
+  const v = query.value.trim();
+  searchTimer = setTimeout(() => search(v), 270);
+};
+$('searchform').onsubmit = (e) => {
+  e.preventDefault();
+  clearTimeout(searchTimer);
+  let s = query.value.trim(),
+    p = latlng(s);
+  if (p) {
+    searchSeq++;
+    query.value = '';
+    updatePlace(p);
+  } else search(s);
+};
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('.search')) {
+    searchSeq++;
+    clearTimeout(searchTimer);
+    $('results').hidden = true;
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (document.querySelector('dialog[open]')) return;
+    if (!$('apiPanel').hidden) return apiMonitor.toggle(false);
+    searchSeq++;
+    clearTimeout(searchTimer);
+    $('results').hidden = true;
+    query.blur();
+  }
+});
+$('results').addEventListener('focusout', (e) => {
+  if (e.relatedTarget && !e.relatedTarget.closest('.search')) $('results').hidden = true;
+});
+function icon(name) {
+  return '<svg class="ico" aria-hidden="true"><use href="vendor/icons.svg#' + name + '"></use></svg>';
+}
+document.querySelectorAll('[data-icon]').forEach((e) => (e.outerHTML = icon(e.dataset.icon)));
+const groups = {
+  sky: [
+    'wind',
+    'gust',
+    'temp',
+    'precip',
+    'visibility',
+    'freeze',
+    'clouds',
+    'low',
+    'midCloud',
+    'high',
+    'cloudBase',
+    'sun',
+  ],
+  snow: ['future', 'fresh', 'snow', 'depth', 'snowline', 'freeze', 'wet', 'rainSnow'],
+  terrain: ['slope', 'aspect'],
+  live: [...Object.keys(localMaps.products).filter(k=>localMaps.products[k].region), 'radar', 'satellite', 'snowCover', 'imerg'],
+  japan: Object.keys(jmaData.products),
+};
+const icons = {
+  wind: 'wind',
+  gust: 'gauge',
+  temp: 'thermometer',
+  precip: 'cloud-rain',
+  visibility: 'eye',
+  freeze: 'mountain-snow',
+  clouds: 'cloud',
+  low: 'cloud-fog',
+  midCloud: 'cloudy',
+  high: 'cloud',
+  cloudBase: 'cloud-fog',
+  sun: 'sun',
+  fresh: 'snowflake',
+  future: 'calendar-days',
+  snow: 'cloud-snow',
+  depth: 'ruler',
+  snowline: 'mountain-snow',
+  wet: 'droplets',
+  rainSnow: 'cloud-rain',
+  slope: 'mountain',
+  aspect: 'compass',
+};
+const notes = {
+  fresh: 'Accumulation ending at the selected hour.',
+  future: 'Accumulation after the selected hour.',
+  snowline: 'Height above sea level where the model provides a snow line.',
+  cloudBase: 'Estimated condensation level above ground.',
+  wet: 'Air temperature adjusted for evaporative cooling.',
+  rainSnow: 'Rain and showers where the previous hour had snow cover.',
+  slope: 'Terrain shaded from 30° in five-degree bands.',
+  aspect: 'Downhill direction on slopes of 5° or more.',
+  sun: 'Minutes of sunshine in the preceding hour.',
+};
+for (const [id, p] of Object.entries(imageryMap.products)) {
+  defs[id] = [p.name, p.unit, null];
+  icons[id] = p.icon;
+}
+const active = new Set(['wind']);
+let layer = 'wind',
+  group = 'sky';
+const opacity = Object.fromEntries(
+  Object.keys(defs).map((id) => [
+    id,
+    groups.terrain.includes(id) ? 0.9 : id === 'wind' ? 0.4 : id === 'radar' ? 0.88 : id === 'satellite' ? 0.67 : imageryMap.products[id] ? 0.61 : 0.5,
+  ]),
+);
+const weatherLayers = () => [...active].filter((id) => !groups.terrain.includes(id) && !imageryMap.products[id]);
+const animationLayer = () =>
+  !pastMap &&
+  weatherLayers()
+    .reverse()
+    .find((id) => ['gust', 'wind', 'snow', 'precip'].includes(id));
+const isTerrain = () => groups.terrain.includes(layer);
+const layerLabel = (id) => defs[id][0] + (periods[id] ? ' · ' + periods[id] + 'h' : '');
+const smallScreen = matchMedia('(max-width: 860px)');
+function setPane(id, open) {
+  const button = $(id + 'Toggle'),
+    pane = $(id + 'Pane');
+  if (smallScreen.matches && open) {
+    const other = id === 'point' ? 'layers' : 'point';
+    setPane(other, false);
+    toggleWeek(false);
+    toggleHistory(false);
+  }
+  pane.hidden = !open;
+  button.setAttribute('aria-expanded', String(open));
+  $('atlas').classList.toggle(id + '-open', open);
+  $('smallLegend').hidden = !$('layersPane').hidden || (!pastMap && !active.size);
+  if (open && (!inspection?.pinned || smallScreen.matches)) closeInspection();
+}
+function toggleWeek(open) {
+  if (open) {
+    if (pastMap) exitPastMap();
+    imageryMap.exit();
+    toggleHistory(false);
+    closeInspection();
+    if (smallScreen.matches) {
+      setPane('point', false);
+      setPane('layers', false);
+    }
+  }
+  $('weekToggle').setAttribute('aria-expanded', String(open));
+  $('week').hidden = !open;
+  if (open) {
+    renderWeek();
+    updateWeek();
+  }
+}
+for (const id of ['layers', 'point']) {
+  $(id + 'Toggle').onclick = () => setPane(id, $(id + 'Pane').hidden);
+  $(id === 'layers' ? 'hideLayers' : 'hidePoint').onclick = () => setPane(id, false);
+}
+$('weekToggle').onclick = () => toggleWeek($('week').hidden);
+$('closeWeek').onclick = () => toggleWeek(false);
+$('retryPoint').onclick = () => loadPoint(true);
+$('aboutToggle').onclick = () => $('about').showModal();
+$('closeAbout').onclick = () => $('about').close();
+$('expand').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    document.body.classList.toggle('focus-mode');
+  }
+};
+document.addEventListener('fullscreenchange', () => {
+  $('expand').innerHTML = icon(document.fullscreenElement ? 'shrink' : 'expand');
+  $('expand').setAttribute('aria-label', document.fullscreenElement ? 'Exit full screen' : 'Full screen');
+});
+if (!document.fullscreenEnabled) $('expand').hidden = true;
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (pastMap && !inspection?.pinned && !smallScreen.matches && !query.value && !$('about').open)
+      exitPastMap();
+    toggleHistory(false);
+    toggleWeek(false);
+    if (smallScreen.matches) {
+      setPane('layers', false);
+      setPane('point', false);
+    }
+  }
+});
+function defaultPanes() {
+  setPane('layers', !smallScreen.matches);
+  setPane('point', !smallScreen.matches);
+}
+smallScreen.addEventListener('change', defaultPanes);
+function renderLegend() {
+  if (pastMap) return renderPastLegend();
+  document.querySelector('.layer-settings').hidden = !active.size;
+  $('smallLegend').hidden = !$('layersPane').hidden || !active.size;
+  if (!active.size) return;
+  const image = !!imageryMap.products[layer];
+  const jma = !!jmaData.products[layer];
+  if (!image) {
+    const [name, unit, key, st, colors] = defs[layer],
+      discrete = isTerrain();
+    $('legendName').textContent = layerLabel(layer) + ' · ' + unit;
+    $('ramp').style.background =
+      'linear-gradient(90deg,' +
+      colors
+        .map((c, i) =>
+          discrete
+            ? c + ' ' + i * 25 + '% ' + (i + 1) * 25 + '%'
+            : c + ' ' + ((st[i] - st[0]) / (st.at(-1) - st[0])) * 100 + '%',
+        )
+        .join(',') +
+      ')';
+    const labels =
+      layer === 'wind' || layer === 'gust'
+        ? ['0', '10', '20', '30', '40+']
+        : layer === 'slope'
+          ? ['30°+', '35°+', '40°+', '45°+']
+          : layer === 'aspect'
+            ? ['N', 'E', 'S', 'W']
+            : [fmt(st[0]), fmt((st[0] + st.at(-1)) / 2, 1), fmt(st.at(-1))];
+    $('ticks').replaceChildren(
+      ...labels.map((v) => {
+        const e = document.createElement('span');
+        e.textContent = v;
+        return e;
+      }),
+    );
+  }
+  $('ticks').classList.toggle('jma-ticks', jma);
+  $('periods').hidden = !periods[layer];
+  $('periods').replaceChildren();
+  $('layerNote').textContent = notes[layer] || '';
+  if (image) imageryMap.legend(layer);
+  $('smallLegend').innerHTML =
+    '<strong>' +
+    $('legendName').textContent +
+    '</strong><div class="ramp"></div><div class="ticks' + (jma ? ' jma-ticks' : '') + '">' +
+    $('ticks').innerHTML +
+    '</div>';
+  $('smallLegend').querySelector('.ramp').style.background = $('ramp').style.background;
+  $('opacity').value = opacity[layer] * 100;
+  $('alpha').textContent = Math.round(opacity[layer] * 100) + '%';
+  if (periods[layer]) {
+    const choices = layerSupport.windows[layer];
+    choices.forEach((h) => {
+      const btn = document.createElement('button');
+      btn.textContent = h + 'h';
+      btn.disabled = !layerSupport.allowed(layer, h);
+      btn.title = btn.disabled ? 'Incomplete snowfall data for this period' : 'Total snowfall over ' + h + ' hours';
+      btn.setAttribute('aria-pressed', String(h === periods[layer]));
+      btn.onclick = () => {
+        periods[layer] = h;
+        renderLayers();
+        drawField();
+        renderInspection();
+      };
+      $('periods').append(btn);
+    });
+  }
+  $('motion').hidden = !animationLayer();
+  $('motion').innerHTML = icon(motionOn ? 'pause' : 'play');
+  $('motion').setAttribute('aria-label', motionOn ? 'Pause animation' : 'Resume animation');
+  $('motion').title = $('motion').getAttribute('aria-label');
+}
+function renderLayers() {
+  layerHelp.hide();
+  livePanel.render();
+  if (pastMap) return renderPastLayers();
+  $('count').textContent = active.size;
+  document
+    .querySelectorAll('[data-group]')
+    .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.group === group)));
+  const scroll = $('layerRows').scrollTop;
+  $('layerRows').replaceChildren(
+    ...groups[group].filter(id => group !== 'live' || localMaps.allowed(id)).map((id) => {
+      const line = document.createElement('div'),
+        select = document.createElement('button'),
+        toggle = document.createElement('button');
+      line.className = 'layer-row' + (id === layer && active.size ? ' current-layer' : '');
+      select.innerHTML = icon(icons[id]) + layerLabel(id);
+      const product = imageryMap.products[id];
+      if (product) {
+        line.classList.add('jma-row');
+        const badge = document.createElement('span');
+        badge.textContent = product.grid;
+        select.append(badge);
+        select.setAttribute('aria-label', product.name + ' · ' + product.grid);
+      }
+      select.setAttribute('aria-pressed', String(id === layer && active.has(id)));
+      select.setAttribute('aria-label', select.getAttribute('aria-label') || layerLabel(id));
+      select.onclick = () => {
+        enableLayer(id, !active.has(id));
+      };
+      toggle.className = 'add-layer';
+      toggle.setAttribute('aria-pressed', String(active.has(id)));
+      toggle.innerHTML = icon(active.has(id) ? 'check' : 'plus');
+      toggle.title = (active.has(id) ? 'Remove ' : 'Add ') +
+        (product ? product.name : defs[id][0].toLowerCase()) + ' layer';
+      toggle.setAttribute('aria-label', toggle.title);
+      toggle.onclick = () => {
+        if (active.has(id)) {
+          active.delete(id);
+          if (layer === id) layer = [...active].at(-1) || 'wind';
+          layersChanged();
+        } else enableLayer(id);
+      };
+      line.append(select, toggle);
+      layerHelp.attach(line, id);
+      return line;
+    }),
+  );
+  $('layerRows').scrollTop = scroll;
+  $('stack').replaceChildren(
+    ...[...active].map((id) => {
+      const chip = document.createElement('button');
+      chip.title = 'Adjust ' + defs[id][0];
+      chip.textContent = defs[id][0];
+      chip.setAttribute('aria-pressed', String(id === layer));
+      chip.onclick = () => {
+        layer = id;
+        livePanel.maps();
+        group = Object.keys(groups).find((g) => groups[g].includes(id));
+        renderLayers();
+        drawField();
+        renderInspection();
+      };
+      return chip;
+    }),
+  );
+  $('stack').hidden = active.size < 2;
+  renderLegend();
+}
+function enableLayer(id, replace = false) {
+  if (layerSupport.reason(id)) return;
+  imageryMap.before(id);
+  if (replace) active.delete(layer);
+  active.delete(id);
+  active.add(id);
+  layer = id;
+  layersChanged();
+}
+function layersChanged() {
+  imageryMap.sync();
+  renderLayers();
+  syncTerrain();
+  loadGrid();
+  renderInspection();
+}
+$('opacity').oninput = (e) => {
+  if (pastMap) {
+    pastMap.alpha = +e.target.value / 100;
+    $('alpha').textContent = e.target.value + '%';
+    drawField();
+    return;
+  }
+  opacity[layer] = +e.target.value / 100;
+  $('alpha').textContent = e.target.value + '%';
+  if (imageryMap.products[layer]) imageryMap.alpha();
+  else if (isTerrain()) syncTerrain();
+  else drawField();
+};
+$('motion').onclick = () => {
+  motionOn = !motionOn;
+  renderLegend();
+  drawField();
+};
+reduce.addEventListener('change', () => {
+  motionOn = !reduce.matches;
+  renderLegend();
+  drawField();
+});
+document.querySelectorAll('[data-group]').forEach(
+  (b) =>
+    (b.onclick = () => {
+      group = b.dataset.group;
+      livePanel.maps();
+      renderLayers();
+      $('layerRows').scrollTop = 0;
+    }),
+);
+function refresh() {
+  if (offlineMode) return refreshOffline();
+  const newHour = hourNow();
+  if (hour !== newHour) {
+    if (offset) offset -= (newHour - hour) / 3600;
+    hour = newHour;
+  }
+  loadPoint();
+  loadGrid();
+  if (!$('historyPanel').hidden) loadHistory();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopPastPlay();
+    stop();
+    cancelAnimationFrame(raf);
+  } else if (hour !== hourNow() || Date.now() - pointAt > ttl) refresh();
+  else drawField();
+});
+window.addEventListener('online', refresh);
+window.addEventListener('resize', () => {
+  if (!$('week').hidden) updateWeek();
+});
+setInterval(() => {
+  if (!document.hidden) refresh();
+}, 30 * 60000);
+function init() {
+  for (const [text, href] of [
+    ...bulletins,
+    ...['AU','CL','CH','AT','SE','JP'].map(cc=>regionalBulletins.links[cc]),
+    ['European avalanche services', 'https://www.avalanches.org/'],
+    ['United States', 'https://avalanche.org/'],
+  ]) {
+    const a = document.createElement('a');
+    a.textContent = text;
+    a.href = href;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    $('links').append(a);
+  }
+  defaultPanes();
+  setupInspection();
+  setupAreas();
+  apiMonitor.setup();
+  gridDetail.setup();
+  skiMap.setup();
+  layerHelp.setup();
+  livePanel.setup();
+  imageryMap.setup();
+  modelChooser.setup();
+  $('basemap').value = 'mono';
+  if (offlineMode) return startOffline();
+  try {
+    const saved = sessionStorage.getItem('luode-basemap');
+    if (Object.hasOwn(bases, saved)) $('basemap').value = saved;
+  } catch {}
+  baseLayer($('basemap').value);
+  skiMap.refresh();
+  imageryMap.sync();
+  renderLayers();
+  updatePlace(place, false);
+  loadGrid();
+  fetch('alps-snapshot.json')
+    .then((r) => r.json())
+    .then((data) => {
+      if (sampleAt(data.point, hour) < 0) return;
+      seed = data;
+      if (currentModel !== modelAtlas.best) return;
+      if (!point && locationKey(place) === locationKey(presets[0])) {
+        point = seed.point;
+        pointAt = seed.at;
+        pointNote = 'Saved forecast';
+        pointChanged();
+      }
+      if (!grid && covers(seed.grid, box())) {
+        grid = seed.grid;
+        gridAt = seed.at;
+        drawField();
+      }
+    })
+    .catch(() => {});
+}
+init();

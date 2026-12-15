@@ -1,0 +1,843 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#111c1b" />
+    <title>OpenSkiWeather · Mountain weather for freeriders</title>
+    <meta name="application-name" content="OpenSkiWeather" />
+    <meta name="apple-mobile-web-app-title" content="OpenSkiWeather" />
+    <meta property="og:title" content="OpenSkiWeather · Mountain weather for freeriders" />
+    <meta property="og:description" content="Explore snow, wind, radar and terrain on a global ski map. Save areas for offline use." />
+    <meta
+      name="description"
+      content="Explore global mountain weather in 3D. Compare snowfall, wind and cloud layers, daily weather history, seven-day forecasts and conditions at different elevations."
+    />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="openskiweather.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
+    <link rel="stylesheet" href="vendor/leaflet.css" />
+    <link rel="stylesheet" href="vendor/maplibre-gl.css" />
+    <link rel="stylesheet" href="style.css?v=11" />
+  </head>
+  <body>
+    <header>
+      <div class="brand" role="img" aria-label="OpenSkiWeather" title="OpenSkiWeather · Mountain weather for freeriders">
+        <img src="openskiweather.svg" alt="" width="36" height="36" /><b>Open<span>Ski</span>Weather</b>
+      </div>
+      <div class="search">
+        <form id="searchform" role="search">
+          <i data-icon="search"></i
+          ><input
+            id="query"
+            type="search"
+            placeholder="Search mountains, towns or coordinates"
+            aria-label="Search a place or coordinates"
+            autocomplete="off"
+          />
+          <button class="icon" type="submit" title="Search" aria-label="Search">
+            <i data-icon="chevron-down"></i>
+          </button>
+        </form>
+        <div id="results" aria-label="Location results" hidden></div>
+      </div>
+      <button id="savedBadge" hidden></button>
+      <div class="top-actions">
+        <button id="offlineButton" aria-label="Offline areas" title="Offline areas" aria-haspopup="dialog">
+          <i data-icon="arrow-down-to-line"></i><span>Offline</span>
+        </button>
+        <button
+          id="historyToggle"
+          aria-label="Weather history"
+          title="Weather history"
+          aria-expanded="false"
+          aria-controls="historyPanel"
+        >
+          <i data-icon="clock"></i><span>History</span>
+        </button>
+        <button id="weekToggle" aria-label="7-day forecast" aria-expanded="false" aria-controls="week">
+          <i data-icon="calendar-days"></i><span>7-day forecast</span>
+        </button>
+        <button
+          id="apiToggle"
+          aria-label="API diagnostics"
+          title="API diagnostics"
+          aria-expanded="false"
+          aria-controls="apiPanel"
+        >
+          <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4.5 18 3-9H22" /></svg>
+          API
+        </button>
+        <button
+          id="aboutToggle"
+          class="icon"
+          aria-label="Sources and mountain bulletins"
+          title="Sources and mountain bulletins"
+        >
+          <i data-icon="info"></i>
+        </button>
+        <button id="expand" class="icon" aria-label="Full screen" title="Full screen">
+          <i data-icon="expand"></i>
+        </button>
+      </div>
+    </header>
+    <main id="atlas">
+      <div class="frame">
+        <div id="map" aria-label="Interactive world weather map"></div>
+        <div id="glmap" aria-label="3D mountain map" hidden></div>
+        <canvas id="jmaCanvas" hidden aria-hidden="true"></canvas>
+        <canvas id="surface" aria-hidden="true"></canvas><canvas id="particles" aria-hidden="true"></canvas>
+        <canvas id="skiCanvas" aria-hidden="true" hidden></canvas>
+        <button
+          id="skiCredit"
+          hidden
+          title="Ski map credits and legend"
+          aria-label="Ski map credits and legend"
+        >
+          <span class="ski-credit-short">© OpenStreetMap · OpenSkiMap</span
+          ><span class="ski-credit-long"
+            >OpenSkiData / OpenSkiMap.org · © OpenStreetMap contributors (ODbL) · Skimap.org · Who’s On First
+            · © Mapterhorn</span
+          >
+        </button>
+        <div id="stationMarks"></div>
+        <div id="gridMarks" aria-hidden="true"></div>
+        <div id="inspection" role="group" aria-label="Map point readings" hidden>
+          <div class="read-head">
+            <span id="readCoords"></span
+            ><button type="button" id="readClose" aria-label="Close point readings" hidden>×</button>
+          </div>
+          <div id="readSki" hidden></div>
+          <div id="readJma" hidden></div>
+          <div id="readMetrics"></div>
+          <div id="readSource"></div>
+        </div>
+      </div>
+      <div class="map-tools">
+        <button class="floating" id="layersToggle" aria-expanded="true" aria-controls="layersPane">
+          <i data-icon="layers"></i>Layers <span id="count"></span>
+        </button>
+        <div class="camera">
+          <button id="zoomOut" aria-label="Zoom out" title="Zoom out"><i data-icon="minus"></i></button>
+          <button id="zoomIn" aria-label="Zoom in" title="Zoom in"><i data-icon="plus"></i></button>
+          <button id="center" aria-label="Recenter on forecast point" title="Recenter on forecast point">
+            <i data-icon="locate-fixed"></i>
+          </button>
+          <button id="dimension" aria-pressed="false" title="Toggle 3D terrain">
+            <i data-icon="box"></i>3D
+          </button>
+        </div>
+        <button class="floating" id="pastExit" hidden title="Return to the forecast">
+          <i data-icon="calendar-days"></i>Forecast
+        </button>
+        <button id="pointToggle" class="floating" aria-expanded="true" aria-controls="pointPane">
+          <i data-icon="map-pin"></i><span>Forecast</span>
+        </button>
+      </div>
+      <div id="camera3d" class="camera" hidden>
+        <button id="leftTurn" aria-label="Rotate left" title="Rotate left">
+          <i data-icon="rotate-ccw"></i>
+        </button>
+        <label>Tilt <input id="tilt" type="range" min="0" max="70" value="55" /></label>
+        <button id="rightTurn" aria-label="Rotate right" title="Rotate right">
+          <i data-icon="rotate-cw"></i>
+        </button>
+        <button id="north" title="Reset bearing" aria-label="Reset bearing">
+          <i data-icon="compass"></i>
+        </button>
+      </div>
+      <section class="pane" id="layersPane" aria-label="Map layers">
+        <div class="pane-head">
+          <h2 id="layersTitle">Map layers</h2>
+          <button class="icon" id="hideLayers" aria-label="Hide layers"><i data-icon="x"></i></button>
+        </div>
+        <div class="base-set">
+          <label
+            >Basemap<select id="basemap">
+              <option value="imagery">Satellite</option>
+              <option value="mono" selected>Monochrome</option>
+              <option value="topo">Topographic</option>
+              <option value="relief">Shaded relief</option>
+            </select></label
+          >
+        </div>
+        <div id="skiControls">
+          <div class="resort-bar" role="group" aria-label="Ski map layers">
+            <button type="button" aria-pressed="true" id="skiLifts" title="Show or hide lifts">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="m2 8 20-6M12 5v5M5 17v-4l2-3h10l2 3v4a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3ZM5 16h14M12 10v6"
+                /></svg
+              >Lifts
+            </button>
+            <button type="button" aria-pressed="true" id="skiRuns" title="Show or hide downhill pistes">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 3v10M5 4l8 2-8 3m14 1v10m0-9-6 2 6 2M2 14c2-2 12-1 10 2-2 2-8 3-7 5h11" /></svg
+              >Pistes
+            </button>
+            <button type="button" id="skiKey" aria-label="Ski map legend" title="Ski map legend">
+              <i data-icon="info"></i>
+            </button>
+          </div>
+          <div id="skiNotice" role="status" hidden></div>
+        </div>
+        <button id="modelButton" aria-label="Weather model" aria-haspopup="dialog">
+          <span><small id="modelHint">Weather model</small><strong id="modelName">Best Match</strong></span>
+          <span id="modelSize"></span><i data-icon="chevron-down"></i>
+        </button>
+        <div id="modelEdge" hidden>Regional coverage ends inside this view.</div>
+        <div id="groups" class="segments" role="group" aria-label="Layer groups">
+          <button data-group="sky">Weather</button><button data-group="snow">Snow</button
+          ><button data-group="terrain">Terrain</button>
+          <button data-group="live" id="liveTab" hidden>Live</button>
+          <button data-group="japan" id="jmaTab" hidden>JMA</button>
+        </div>
+        <div id="liveMenu" hidden>
+          <div class="between"><strong id="localRegion"></strong><button id="localLinks" title="Local radar, mountain observations and avalanche services">Sources ↗</button></div>
+          <div class="segments" role="group" aria-label="Local conditions">
+            <button data-local="maps">Maps</button><button data-local="stations">Stations</button>
+            <button data-local="nowcast">Next 3h</button><button data-local="alerts">Avalanche</button>
+          </div>
+          <div id="localExtras"></div>
+        </div>
+        <div id="localPanel" hidden></div>
+        <div id="layerRows"></div>
+        <div class="layer-settings">
+          <div class="between">
+            <strong id="legendName"></strong
+            ><button class="icon" id="motion" title="Pause animation" aria-label="Pause animation">
+              <i data-icon="pause"></i>
+            </button>
+          </div>
+          <div id="ramp"></div>
+          <div id="ticks"></div>
+          <label class="opacity"
+            >Opacity
+            <input id="opacity" aria-label="Layer opacity" type="range" min="0" max="100" step="1" /><output
+              id="alpha"
+            ></output
+          ></label>
+          <section id="gridControls" aria-label="Weather samples" hidden>
+            <div class="between">
+              <strong>Grid detail</strong>
+              <div id="gridModes" class="segments" role="group" aria-label="Grid detail">
+                <button
+                  data-mode="base"
+                  title="Use the base grid and cached samples only"
+                  aria-pressed="false"
+                >
+                  Base
+                </button>
+                <button data-mode="auto" title="Refine while the map is still" aria-pressed="true">
+                  Auto
+                </button>
+                <button
+                  data-mode="fine"
+                  title="Request a denser grid. Uses more API calls."
+                  aria-pressed="false"
+                >
+                  Fine
+                </button>
+              </div>
+            </div>
+            <div id="modelGrid"></div>
+            <div class="grid-range">
+              <button id="gridMin">Min <b>—</b></button><button id="gridMax">Max <b>—</b></button>
+            </div>
+            <div class="between">
+              <button
+                id="gridDots"
+                aria-pressed="false"
+                title="Show sample points"
+                aria-label="Show sample points"
+              >
+                <span id="gridCount">Samples</span></button
+              ><span id="gridState"></span>
+            </div>
+          </section>
+          <div id="periods" class="segments" aria-label="Accumulation period" hidden></div>
+          <p id="layerNote"></p>
+        </div>
+        <div id="stack" aria-label="Enabled layers"></div>
+      </section>
+      <div class="map-status">
+        <div id="activity" role="status"></div>
+        <div id="modelNotice" role="status" hidden></div>
+        <button id="pastRetry" class="apply" hidden>Retry history map</button>
+        <div id="smallLegend" hidden></div>
+        <button id="miniModel" aria-label="Map weather model" aria-haspopup="dialog" hidden></button>
+      </div>
+      <aside class="pane" id="pointPane" aria-label="Point forecast">
+        <div class="pane-head">
+          <p class="eyebrow"><i data-icon="map-pin"></i>Forecast point</p>
+          <button id="hidePoint" class="icon" aria-label="Hide point forecast"><i data-icon="x"></i></button>
+        </div>
+        <div class="location">
+          <h1 id="name">Plan de l’Aiguille</h1>
+          <div id="region">Chamonix · France</div>
+          <div id="coords"></div>
+          <div id="jmaPoint" hidden></div>
+          <div id="modelThrough" hidden></div>
+        </div>
+        <div class="segments" id="detailTabs">
+          <button id="overviewTab" aria-pressed="true">Overview</button
+          ><button id="heightTab" aria-pressed="false">Elevations</button>
+        </div>
+        <div id="overview">
+          <div class="current">
+            <div><strong id="temp">—</strong><span>°C</span></div>
+            <div>
+              <div id="weatherIcon"></div>
+              <span id="condition"></span>
+            </div>
+          </div>
+          <div class="snow-pair">
+            <div><span>Past 24h</span><strong id="fresh">—</strong></div>
+            <i data-icon="snowflake"></i>
+            <div><span>Next 24h</span><strong id="nextSnow">—</strong></div>
+          </div>
+          <dl id="metrics"></dl>
+        </div>
+        <div id="heights" hidden>
+          <p class="sub">Compare the same coordinates at three elevations above sea level.</p>
+          <form id="heightForm">
+            <div class="levels">
+              <label>Lower<input id="lower" type="number" step="1" min="-500" max="8998" required /></label
+              ><label>Mid<input id="mid" type="number" step="1" min="-499" max="8999" required /></label
+              ><label>Upper<input id="upper" type="number" step="1" min="-498" max="9000" required /></label>
+            </div>
+            <button class="apply" type="submit">Update elevations (m)</button>
+          </form>
+          <div id="levelStatus" role="status"></div>
+          <div id="levelTable"></div>
+        </div>
+        <div class="bulletin">
+          <i data-icon="triangle-alert"></i
+          ><a
+            id="bulletinLink"
+            href="https://en.chamonix.com/bulletin-avalanche"
+            rel="noopener"
+            target="_blank"
+            >Mont Blanc bulletin</a
+          ><i data-icon="arrow-up-right"></i>
+        </div>
+        <div id="source" role="status">Connecting to Open-Meteo…</div>
+        <button id="retryPoint" hidden>Retry point forecast</button>
+      </aside>
+      <section id="historyPanel" class="pane" aria-label="Weather history" hidden>
+        <div class="history-head">
+          <div>
+            <p class="eyebrow" id="historyLocation"></p>
+            <h2>Weather history</h2>
+            <button id="historyModel" aria-label="History model" aria-haspopup="dialog">Best Match</button>
+          </div>
+          <div class="segments" role="group" aria-label="History period" id="historyPeriod">
+            <button data-period="7" aria-pressed="true">7 days</button>
+            <button data-period="14" aria-pressed="false">14 days</button>
+            <button data-period="30" aria-pressed="false">30 days</button>
+          </div>
+          <button id="historyMap" disabled><i data-icon="map"></i><span>Show on map</span></button>
+          <button id="closeHistory" class="icon" aria-label="Close weather history">
+            <i data-icon="x"></i>
+          </button>
+        </div>
+        <div id="historyStatus" role="status"></div>
+        <button class="apply" id="historyRetry" hidden>Retry history</button>
+        <div id="historyData" hidden>
+          <div class="history-summary">
+            <div class="history-period">
+              <strong id="historyDates"></strong><span id="historyTimezone"></span>
+            </div>
+            <div><span>Mean temp.</span><strong id="historyMean"></strong></div>
+            <div><span>Total precip.</span><strong id="historyPrecip"></strong></div>
+            <div><span>New snow</span><strong id="historySnow"></strong></div>
+          </div>
+          <div class="history-plot-head">
+            <div><button id="historyDaily" hidden>All days</button><strong id="historyScale"></strong></div>
+            <div class="history-keys">
+              <span id="historyTempKey">Mean temp.</span>
+              <div class="segments" role="group" aria-label="Chart bars">
+                <button id="historyRainKey" aria-pressed="true">Precip.</button>
+                <button id="historySnowKey" aria-pressed="false">Snowfall</button>
+              </div>
+            </div>
+          </div>
+          <div id="historyChart">
+            <div id="historyPlot"></div>
+            <input
+              id="historyCursor"
+              type="range"
+              min="0"
+              max="6"
+              step="1"
+              aria-label="Explore chart values"
+            />
+          </div>
+          <div class="history-caption">
+            <output id="historyReadout" for="historyCursor"></output>
+            <span id="historyHint">Select a row for hourly values</span>
+          </div>
+          <div id="historyScroll" tabindex="0" aria-label="Daily weather values">
+            <table id="historyTable">
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Low / high <span>°C</span></th>
+                  <th scope="col" class="hist-mean">Mean <span>°C</span></th>
+                  <th scope="col">Precip. <span>mm</span></th>
+                  <th scope="col">Snow <span>cm</span></th>
+                  <th scope="col" class="hist-gust">Max gust <span>m/s</span></th>
+                </tr>
+              </thead>
+              <tbody id="historyRows"></tbody>
+            </table>
+          </div>
+          <p class="history-note">
+            Open-Meteo model estimates · Precipitation includes the water equivalent of snow.
+          </p>
+        </div>
+      </section>
+      <section id="week" class="pane" hidden aria-label="Seven-day mountain forecast">
+        <div class="pane-head">
+          <div>
+            <p class="eyebrow" id="weekLocation"></p>
+            <h2>7-day forecast</h2>
+          </div>
+          <button id="closeWeek" class="icon" aria-label="Close seven-day forecast">
+            <i data-icon="x"></i>
+          </button>
+        </div>
+        <div class="weekbody">
+          <div id="weekTable"></div>
+          <div class="between charthead">
+            <strong id="chartDay">Hourly conditions</strong>
+            <div><span class="snowkey">Snowfall</span><span class="tempkey">Temperature</span></div>
+          </div>
+          <div id="chart"></div>
+          <div id="hourly"></div>
+        </div>
+      </section>
+      <section class="timeline" id="pastTimeline" aria-label="Weather history timeline" hidden>
+        <div class="past-controls">
+          <button id="pastPlay" aria-label="Play history"><i data-icon="play"></i></button>
+          <div>
+            <strong id="pastStamp"></strong>
+            <p id="pastZone"></p>
+          </div>
+          <div class="segments" role="group" id="pastPeriod" aria-label="Map history period">
+            <button data-length="7" aria-label="7 days">7d</button>
+            <button data-length="14" aria-label="14 days">14d</button>
+            <button data-length="30" aria-label="30 days">30d</button>
+          </div>
+        </div>
+        <div class="past-rail">
+          <button id="pastAll" aria-pressed="true">Full period</button>
+          <div>
+            <div id="pastDates"></div>
+            <input id="pastScrub" type="range" min="0" max="6" step="1" value="6" aria-label="History day" />
+          </div>
+        </div>
+      </section>
+      <section class="timeline" id="forecastTimeline" aria-label="Forecast timeline">
+        <div class="jma-controls" id="jmaControls" hidden>
+          <button id="jmaPlay" aria-label="Play JMA animation" disabled><i data-icon="play"></i></button>
+          <div class="jma-info">
+            <a id="jmaSource" target="_blank" rel="noopener" title="Source · Japan Meteorological Agency"></a>
+            <strong id="jmaStamp"></strong>
+          </div>
+          <button id="jmaLive" title="Follow the latest analysis" disabled>Live</button>
+        </div>
+        <div class="jma-rail" id="jmaRail" hidden>
+          <div class="jma-line">
+            <span id="jmaPhase"></span>
+            <span id="jmaState" role="status"></span>
+            <button id="jmaRetry" hidden>Retry</button>
+            <button id="jmaExit" aria-label="Return to model forecast" title="Return to the model forecast">Forecast <i data-icon="x"></i></button>
+          </div>
+          <input type="range" min="0" max="1" value="0" step="1" id="jmaScrub" disabled aria-label="JMA map time" />
+          <div id="jmaTicks"></div>
+        </div>
+        <div class="time-controls">
+          <button id="play" aria-label="Play forecast" disabled><i data-icon="play"></i></button>
+          <div>
+            <strong id="stamp">Forecast time</strong>
+            <div id="timeZone"></div>
+          </div>
+          <button id="now">Now</button>
+        </div>
+        <div class="rail">
+          <div id="days"></div>
+          <input id="time" type="range" min="0" max="167" value="0" disabled aria-label="Forecast hour" />
+        </div>
+      </section>
+      <aside id="apiPanel" aria-label="API diagnostics" hidden>
+        <div class="api-top">
+          <div class="pane-head">
+            <div class="eyebrow">Open-Meteo</div>
+            <button type="button" class="icon" id="apiClose" aria-label="Close API diagnostics">
+              <i data-icon="x"></i>
+            </button>
+          </div>
+          <div class="api-heading">
+            <h2>API diagnostics</h2>
+            <span id="apiState">This browser</span>
+          </div>
+        </div>
+        <div class="api-content">
+          <div class="api-cache">
+            <div class="api-heading">
+              <span id="apiCacheTitle">Map cache</span><strong id="apiHitCount"></strong>
+            </div>
+            <div id="apiHitInfo"></div>
+            <div id="apiGrid" hidden></div>
+            <small id="apiCacheNote"></small>
+            <details id="modelCache">
+              <summary>Points by model</summary>
+              <div id="modelCounts"></div>
+            </details>
+          </div>
+          <p id="apiLatest" hidden></p>
+          <div class="api-heading">
+            <h3>Estimated calls left</h3>
+            <span>Rolling windows</span>
+          </div>
+          <div id="apiLimits"></div>
+          <div class="api-stats">
+            <div><strong id="apiCount">0</strong>HTTP requests</div>
+            <div><strong id="apiCalls">0</strong>Est. calls</div>
+            <div><strong id="apiErrors">0</strong>Errors</div>
+          </div>
+          <p class="api-hint">
+            Last 24 hours in this browser. Other users on your network can affect the actual quota.
+          </p>
+          <details>
+            <summary>How estimates work</summary>
+            <p>
+              Each weather request is weighted by models, locations, variables and days using the
+              <a href="https://open-meteo.com/en/pricing" target="_blank" rel="noopener"
+                >Open-Meteo free plan</a
+              >. Attempts may count even when cancelled or unsuccessful. Place searches and image timeline requests appear
+              in HTTP totals only. Map tiles are excluded.
+            </p>
+            <p>
+              The cache holds up to 24,000 points across all models. Forecast points are reused for an
+              hour. Daily map summaries are reused for 24 hours within the same model, date window and time
+              zone. Grid detail requests count toward the estimated limits. Base pauses extra sampling while
+              keeping all matching samples. Shared points use an existing request. Your saved offline areas
+              are separate.
+            </p>
+          </details>
+          <div class="api-heading api-recent">
+            <h3>Recent requests</h3>
+            <button id="apiFilter" aria-pressed="false">Errors only</button>
+          </div>
+          <ol id="apiRows"></ol>
+        </div>
+      </aside>
+    </main>
+    <dialog id="modelsDialog" aria-labelledby="modelTitle">
+      <div class="model-top">
+        <div class="pane-head">
+          <div>
+            <p class="eyebrow" id="modelLocation">Map centre</p>
+            <h2 id="modelTitle">Weather model</h2>
+          </div>
+          <button id="closeModels" class="icon" aria-label="Close weather models">
+            <i data-icon="x"></i>
+          </button>
+        </div>
+        <div id="modelContext"></div>
+        <p id="modelStatus" role="status"></p>
+        <button class="apply" id="modelRetry" hidden>Retry check</button>
+      </div>
+      <div id="modelList"></div>
+      <details id="modelHelp">
+        <summary>How are models ranked?</summary>
+        <p>
+          Best Match combines forecasts automatically. OpenSkiWeather favours models covering the selected layer
+          and time, with priority for regional detail. Local pick highlights a suitable regional model.
+          Forecast accuracy varies with conditions.
+        </p>
+        <p>
+          Availability is checked at the location above. The forecast point, map, elevations and history use
+          your selection. Outside the selected region, the app switches to Best Match and displays a notice. The
+          history check covers the selected period at the displayed coordinates. Other locations and variables
+          can have gaps.
+        </p>
+        <p>
+          Grid sizes are nominal. Regional maps sample the model reference grid. Global and blended forecasts
+          use approximate spacing. Map colours interpolate model values. The last day can be partial.
+        </p>
+        <a href="https://open-meteo.com/en/docs" target="_blank" rel="noopener"
+          >Open-Meteo model documentation</a
+        >
+      </details>
+    </dialog>
+    <dialog id="skiGuide" aria-labelledby="skiTitle">
+      <div class="pane-head">
+        <h2 id="skiTitle">Lifts &amp; pistes</h2>
+        <button class="icon" aria-label="Close ski map legend" id="closeSki"><i data-icon="x"></i></button>
+      </div>
+      <p>
+        Zoom in for names and lift stations. Hover or tap a line to see its details with the weather at that
+        point.
+      </p>
+      <div class="ski-key-line"><i></i>Lifts and stations</div>
+      <h3>Piste difficulty</h3>
+      <p>Colour follows the regional grading system in the map data. Local signs can differ.</p>
+      <table class="ski-grades">
+        <thead>
+          <tr>
+            <th>Rating</th>
+            <th>Europe</th>
+            <th>N. America</th>
+            <th>Japan</th>
+          </tr>
+        </thead>
+        <tbody id="skiGrades"></tbody>
+      </table>
+      <p>
+        Orange dashed lines indicate freeride or extreme routes. Grey indicates an unknown grade. Small or
+        overlapping features appear as you zoom in.
+      </p>
+      <p>
+        <strong>Map data only.</strong> Coverage varies. Check local signs and the resort’s current opening
+        and closure information.
+      </p>
+      <h3>Map data · 13 Dec 2026</h3>
+      <p>
+        Data from <a href="https://www.openskidata.org/" target="_blank" rel="noopener">OpenSkiData</a> /
+        <a href="https://openskimap.org/" target="_blank" rel="noopener">OpenSkiMap.org</a>,
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+          >© OpenStreetMap contributors</a
+        >
+        (ODbL), <a href="https://skimap.org/" target="_blank" rel="noopener">Skimap.org</a>,
+        <a href="https://whosonfirst.org/docs/licenses/" target="_blank" rel="noopener">Who's On First</a>,
+        <a href="https://mapterhorn.com/" target="_blank" rel="noopener">© Mapterhorn</a>.
+      </p>
+      <p>
+        <a href="ski/index.json" target="_blank" rel="noopener">Download the regional data index</a> and the
+        listed files under the
+        <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener"
+          >Open Database License 1.0</a
+        >. OpenSkiWeather filters, re-encodes and groups the source geometry by region.
+      </p>
+    </dialog>
+    <dialog id="areas" aria-labelledby="areaTitle">
+      <div class="pane-head">
+        <div class="eyebrow"><i data-icon="land-plot"></i>On this device</div>
+        <button id="closeAreas" class="icon" aria-label="Close offline areas"><i data-icon="x"></i></button>
+      </div>
+      <h2 id="areaTitle">Offline areas</h2>
+      <div id="saveForm">
+        <p>
+          Save terrain, mapped lifts and pistes, and up to seven days of weather around your selected point.
+          Tap the map to change the centre.
+        </p>
+        <div class="area-preview">
+          <strong id="saveName"></strong>
+          <div id="saveCoords"></div>
+          <div class="segments" role="group" id="areaSizes" aria-label="Area width">
+            <button data-km="10" aria-pressed="false">10 km</button>
+            <button data-km="20" aria-pressed="true">20 km</button>
+            <button data-km="40" aria-pressed="false">40 km</button>
+          </div>
+          <div id="sizeNote"></div>
+          <button id="saveArea" class="apply"><i data-icon="arrow-down-to-line"></i>Save area</button>
+          <progress id="areaProgress" aria-label="Download progress" hidden></progress>
+          <button id="stopArea" hidden>Cancel download</button>
+        </div>
+        <p>
+          Keep this page open while saving. If you use the home screen app, save your area there. Reopen OpenSkiWeather
+          in airplane mode before leaving. Browser storage can be cleared.
+        </p>
+      </div>
+      <button id="goLive" class="apply" hidden>Return to live map</button>
+      <p id="areaStatus" role="status"></p>
+      <div id="savedHeading" class="eyebrow">Saved areas</div>
+      <div id="savedAreas"></div>
+      <p class="area-info">
+        Offline maps include shaded terrain, 100 m contours and available ski routes. Update older areas to
+        add lifts and pistes. Weather is saved from Open-Meteo. Values away from the centre are estimates from
+        a grid adapted to the selected model. Limited-range forecasts expire earlier. Check current conditions
+        and avalanche bulletins before you leave.
+      </p>
+    </dialog>
+    <dialog id="about" aria-labelledby="aboutTitle">
+      <div class="pane-head">
+        <div>
+          <div class="brand" role="img" aria-label="OpenSkiWeather"><img src="openskiweather.svg" alt="" width="36" height="36" /><b>Open<span>Ski</span>Weather</b></div>
+          <h2 id="aboutTitle">Map sources &amp; bulletins</h2>
+        </div>
+        <button class="icon" id="closeAbout" aria-label="Close"><i data-icon="x"></i></button>
+      </div>
+      <section class="live-info">
+        <h3>Mountain bulletins</h3>
+        <p>Check the issuing service for the current avalanche bulletin and coverage of your route.</p>
+        <div id="links"></div>
+        <h3>Choosing layers</h3>
+        <p>Hover over a layer or tap its information button. Dimmed choices lack a required model value
+          at the selected time. Try a different model, an earlier hour or a shorter snowfall period.
+          Zero is a valid forecast. The plus button keeps the current layer while adding another.</p>
+        <h3>Live · Radar and satellite</h3>
+        <p>
+          <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">Weather data by RainViewer</a>.
+          Radar shows the strength of echoes in dBZ for the last two hours, in ten-minute steps.
+          Diagonal shading marks areas outside nominal coverage. Even within coverage, mountains can
+          block radar beams and individual radars may be offline. A blank map does not prove dry weather.
+          RainViewer’s free service is intended for personal, educational and small community projects.
+        </p>
+        <p>
+          Infrared imagery is from <a href="https://view.eumetsat.int/" target="_blank" rel="noopener">EUMETView</a>
+          and <a href="https://www.earthdata.nasa.gov/data/tools/worldview" target="_blank" rel="noopener">NASA GIBS</a>
+          (NOAA GOES and JMA Himawari via NASA EOSDIS). Contains modified EUMETSAT Meteosat imagery
+          <span id="satYear"></span> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank"
+          rel="noopener">CC BY 4.0</a>. OpenSkiWeather reprojects and blends the images over the map.
+          At world scale a three-hourly satellite mosaic replaces the regional view. Coverage decreases
+          towards the poles. Acquisition and delivery take time. Check the image timestamp in UTC.
+        </p>
+        <p>Live imagery requires a connection. Select one image sequence at a time. Combine it with
+          terrain or hourly model layers. Model values remain separate from image observations.</p>
+        <h3>Regional observations and snow</h3>
+        <p>Live → Sources lists services near the map centre. Observatory and airport measurements are
+          separate from model estimates. Data from FMI, SMHI, JMA, MET Norway, GeoSphere Austria,
+          MeteoSwiss, NIWA, Snowy Hydro, the Iowa Environmental Mesonet, Avalanche Canada and USDA NRCS SNOTEL.
+          Station directories from USDA and MeteoSwiss and simplified Natural Earth boundaries
+          are used to find nearby reports. Forecast checks use the Open-Meteo Previous Runs API.</p>
+        <p>Radar and snow maps use FMI open data and EUMETNET OPERA
+          (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>),
+          NOAA MRMS and NOHRSC, Environment and Climate Change Canada / GeoMet, NVE / seNorge
+          and NASA EOSDIS GIBS (VIIRS NOAA-20 and GPM IMERG). Radar images are cropped,
+          recoloured and reprojected in the browser. NASA daily snow index is not snow depth.
+          NVE daily products are model estimates. An acquisition date may precede the latest forecast.</p>
+        <p>Regional avalanche boundaries and bulletins via
+          <a href="https://regions.avalanches.org/" target="_blank" rel="noopener">EAWS</a>,
+          national services, Naturvårdsverket and Avalanche Canada. Switzerland · WSL Institute for
+          Snow and Avalanche Research SLF, CC BY 4.0. Norway · Varsler fra Snøskredvarslingen i Norge og
+          www.varsom.no. The map summarizes regional ratings across time and elevation bands.
+          Always check the full bulletin and validity period.</p>
+        <h3>Japan · JMA map layers</h3>
+        <p>
+          Maps from the Japan Meteorological Agency
+          <a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/nowc/">radar</a>,
+          <a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/kaikotan/">precipitation</a> and
+          <a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/snow/">snow maps</a>.
+          OpenSkiWeather combines and reprojects the original colours over the basemap with adjustable opacity.
+          The timeline uses Japan Standard Time. Radar covers up to 30 minutes ahead at 250 m over land.
+          Hourly precipitation and snow maps extend up to six hours. Unshaded areas can have no data.
+        </p>
+        <p>
+          Tap or hover over a coloured area to see its JMA range. The other point readings and weather
+          layers use the selected Open-Meteo model for the hour shown.
+          JMA maps require a connection and are excluded from offline areas.
+        </p>
+        <h3>Weather history</h3>
+        <p>
+          History uses hourly Open-Meteo model estimates for the selected point. These values can differ from
+          weather station observations. The period ends yesterday in the local time zone. Temperature is
+          sampled at the start of each hour. Precipitation, snowfall and peak gusts cover the following hour.
+          A dash indicates missing or incomplete data.
+        </p>
+        <p>
+          History maps use the time zone shown on the timeline across the whole map. The overlay interpolates
+          a grid of model estimates. Tap for a point value. Full period adds precipitation and snowfall,
+          averages daily mean temperatures and shows the lowest low, highest high and strongest gust. Daily
+          and period totals use separate colour scales.
+        </p>
+      </section>
+      <h3>Forecast data</h3>
+      <p>
+        Hourly forecasts by
+        <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (<a
+          href="https://creativecommons.org/licenses/by/4.0/"
+          target="_blank"
+          rel="noopener"
+          >CC BY 4.0</a
+        >). Times use the selected point’s time zone. The map blends neighbouring model samples. Hover for an
+        estimate, then hold still or tap for the point forecast. If a point request fails, a labelled map
+        estimate may be shown using the four surrounding model samples. Weather symbols then use the nearest
+        sample. Daily precipitation and snow totals cover local midnight to midnight. Hourly snowfall and
+        precipitation cover the preceding hour.
+      </p>
+      <p>
+        Elevation forecasts use a requested model elevation at the same coordinates. Actual conditions may
+        vary across terrain. Snowfall is in centimetres of new snow. Snow depth is the modelled snowpack.
+        Blank values indicate missing data.
+      </p>
+      <p>
+        Cloud base is an
+        <a
+          href="https://web.ics.purdue.edu/~dchavas/teaching/interactive/cloud-formation.html"
+          target="_blank"
+          rel="noopener"
+          >estimated lifting condensation level</a
+        >
+        above ground from the surface temperature and dew point spread. Snow line is the modelled snowfall
+        height above sea level where available.
+      </p>
+      <h3>Grid detail</h3>
+      <p>
+        Auto adds model samples in small batches while the map is still. Fine requests another pass where
+        spacing allows. Base uses the initial grid and any available cached samples. All forecast layers share
+        samples. History uses a separate grid. Extra loading pauses to reserve calls for navigation.
+      </p>
+      <p>
+        Select the sample count to see the locations. Min and Max are the lowest and highest available samples
+        inside the map bounds, including points under panels. Tap either to locate it. Each sample is a model
+        estimate. Multiple locations may use the same model cell, and local extremes can fall between samples.
+      </p>
+      <h3>Ski map</h3>
+      <button id="aboutSki">Lifts, piste colours and map credits</button>
+      <h3>Terrain</h3>
+      <p>
+        Shaded relief, elevation, slope and aspect use
+        <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener"
+          >Mapzen Terrain Tiles</a
+        >
+        and their
+        <a
+          href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md"
+          target="_blank"
+          rel="noopener"
+          >elevation sources</a
+        >. Slope shading starts at 30°. Aspect shows downhill direction from 5°. Resolution varies regionally
+        and with zoom. Terrain is exaggerated vertically by 15% in 3D. Slope angles use unscaled elevation.
+        Satellite imagery is a reference basemap.
+      </p>
+      <p>Maps © Esri and contributors · Leaflet · MapLibre · Lucide icons.</p>
+    </dialog>
+    <dialog id="localDialog" aria-labelledby="localTitle">
+      <div class="pane-head"><h2 id="localTitle"></h2><button class="icon" aria-label="Close details" id="localClose"><i data-icon="x"></i></button></div>
+      <div id="localBody"></div>
+    </dialog>
+    <script src="vendor/leaflet.js"></script>
+    <script src="terrain.js?v=10"></script>
+    <script src="inspection.js?v=10"></script>
+    <script src="weather-cache.js?v=10"></script>
+    <script src="weather.js?v=10"></script>
+    <script src="models.js?v=10"></script>
+    <script src="api-monitor.js?v=10"></script>
+    <script src="relief.js?v=10"></script>
+    <script src="map.js?v=10"></script>
+    <script src="forecast.js?v=10"></script>
+    <script src="history.js?v=10"></script>
+    <script src="history-map.js?v=10"></script>
+    <script src="offline.js?v=11"></script>
+    <script src="vendor/delaunator.min.js"></script>
+    <script src="grid-detail.js?v=10"></script>
+    <script src="ski-data.js?v=10"></script>
+    <script src="ski-map.js?v=10"></script>
+    <script src="model-chooser.js?v=10"></script>
+    <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
+    <script src="layer-support.js?v=10"></script>
+    <script src="layer-help.js?v=10"></script>
+    <script src="jma.js?v=10"></script>
+    <script src="live-data.js?v=10"></script>
+    <script src="local-maps.js?v=10"></script>
+    <script src="observations.js?v=10"></script>
+    <script src="bulletins.js?v=10"></script>
+    <script src="live-panel.js?v=10"></script>
+    <script src="imagery.js?v=10"></script>
+    <script src="app.js?v=10"></script>
+  </body>
+</html>

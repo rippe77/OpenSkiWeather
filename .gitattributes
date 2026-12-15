@@ -1,0 +1,13 @@
+# Portable source archives omit host identity.
+.openai export-ignore
+.openai/** export-ignore
+
+# Preserve hashes of generated map data and exact third-party files on Windows.
+dist/ski/*.json -text
+*.png binary
+*.md text eol=lf
+*.yml text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+dist/vendor/** -text !eol -whitespace

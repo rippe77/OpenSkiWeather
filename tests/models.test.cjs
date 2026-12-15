@@ -1,0 +1,273 @@
+// Run with node --test tests/*.test.cjs. All coordinates and hourly responses are local fixtures.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'),
+  vm = require('node:vm');
+const read = (name) => fs.readFileSync(__dirname + '/../dist/' + name + '.js', 'utf8');
+const slice = (name, from, to) => {
+  const s = read(name);
+  return s.slice(from ? s.indexOf(from) : 0, s.indexOf(to));
+};
+function fixture() {
+  const requests = [];
+  const context = vm.createContext({
+    setTimeout: () => 0,
+    clearTimeout() {},
+    AbortController,
+    URLSearchParams,
+    offlinePack: null,
+    offlineMode: false,
+    L: { latLng: (lat, lng) => ({ lat, lng }) },
+    document: { getElementById: () => ({ hidden: true }) },
+    layer: 'wind',
+    glReady: false,
+    map: { getCenter: () => ({ lat: 45.902, lng: 6.884 }) },
+    apiMonitor: {
+      mapResult() {},
+      async fetchJSON(url, signal, meta, accept) {
+        const q = new URL(url).searchParams;
+        requests.push(q);
+        const model = q.get('models'),
+          value = model === 'meteoswiss_icon_ch1' ? -12 : model === 'ecmwf_ifs' ? 4 : 0;
+        const time = [Math.floor(Date.now() / 3600000) * 3600];
+        const hourly = { time };
+        if (model.includes(',')) {
+          for (const m of model.split(','))
+            for (const field of q.get('hourly').split(','))
+              hourly[field + '_' + m] = [m === 'icon_d2' || field === 'snow_depth' ? null : value];
+          return accept({ hourly });
+        }
+        for (const field of q.get('hourly').split(',')) hourly[field] = [value];
+        return accept(
+          q
+            .get('latitude')
+            .split(',')
+            .map(() => ({ timezone: 'UTC', hourly })),
+        );
+      },
+    },
+  });
+  const api = vm.runInContext(
+    [
+      read('weather-cache').replace(/return\s*\{\s*read,/, 'return {pack,unpack,read,'),
+      read('weather'),
+      read('models'),
+      slice('history-map', null, 'function renderPastInspection'),
+      slice('history', null, 'function toggleHistory'),
+      slice('forecast', null, 'function selectedDay'),
+      slice('offline', 'function areaPlan', 'function showSize'),
+      slice('offline', 'function packEnd', 'function areaTime'),
+      read('grid-detail').replace(/return\s*\{\s*setup,/, 'return {candidates,setup,'),
+      read('model-chooser').replace(/return\s*\{\s*setup,/, 'return {context,probe,rank,setup,'),
+      '({modelAtlas,modelChooser,world,coords,gridPlan,gridDetail,forecastSamples,forecastGroup,pointKeyFor,historyGroup,pastKey,weatherCache,surfaceFor,surfaceCell,inModelDomain,areaPlan,packEnd,hour,daysFor(row,stamp){point=row;hour=stamp;buildDays();return days;}})',
+    ].join('\n'),
+    context,
+  );
+  return { ...api, requests, get: (id) => api.modelAtlas.byId.get(id) };
+}
+const alps = [45.902, 6.884],
+  lapland = [68.056, 24.039],
+  japan = [42.875, 140.659];
+function viewport(api, ll, km) {
+  const [x, y] = api.world({ lat: ll[0], lng: ll[1] });
+  const d = km / (2 * 40075 * Math.cos((ll[0] * Math.PI) / 180));
+  return [x - d, y - d * 0.7, x + d, y + d * 0.7];
+}
+
+test('Regional domains select different models in Finland, the Alps, Japan and North America', () => {
+  const a = fixture();
+  const ids = (ll) => new Set(a.modelAtlas.at(ll).map((m) => m.id));
+  assert.ok(ids(lapland).has('metno_nordic') && ids([63.1, 21.6]).has('metno_nordic'));
+  assert.ok(!ids(lapland).has('meteoswiss_icon_ch1') && !ids(lapland).has('dmi_harmonie_arome_europe'));
+  assert.ok(ids(alps).has('meteoswiss_icon_ch1') && !ids(alps).has('metno_nordic'));
+  assert.ok(ids(japan).has('jma_msm') && !ids(japan).has('icon_d2'));
+  assert.ok(ids([51, -118]).has('gem_hrdps_west'));
+  assert.ok(ids([40.58, -111.651]).has('gfs_hrrr'));
+  assert.ok(a.modelAtlas.at([-44.633, 168.896]).every((m) => !m.domain));
+  assert.equal(a.modelAtlas.byId.size, a.modelAtlas.catalog.length);
+  for (const { id, domain: g } of a.modelAtlas.catalog.filter((m) => m.domain)) {
+    for (const [x, y] of [
+      [0, 0],
+      [g.nx - 1, g.ny - 1],
+      [112.7, 140.5],
+    ]) {
+      const ll = g.node(x, y),
+        [u, v] = g.index(ll);
+      assert.ok(Math.hypot(u - x, v - y) < 1e-6 && g.covers(ll), id);
+    }
+  }
+});
+
+test('Nested samples use reference nodes through zooms and stop at one cell', () => {
+  const a = fixture();
+  for (const [ll, id] of [
+    [alps, 'meteoswiss_icon_ch1'],
+    [lapland, 'metno_nordic'],
+    [japan, 'jma_msm'],
+    [[51, -118], 'gem_hrdps_west'],
+    [[40.58, -111.651], 'gfs_hrrr'],
+  ]) {
+    const m = a.get(id),
+      g = m.domain,
+      wide = viewport(a, ll, 56 * m.km),
+      tight = viewport(a, ll, 4 * m.km);
+    const plan = a.gridPlan(wide, m),
+      fine = a.gridPlan(tight, m);
+    const extra = a.gridDetail.candidates(plan, wide, 'fine');
+    assert.ok(plan.step >= 4 && extra.length && plan.points.length <= 99, id);
+    assert.equal(fine.step, 1);
+    assert.equal(a.gridDetail.candidates(fine, tight, 'fine').length, 0);
+    for (const coord of [...plan.points, ...extra, ...fine.points]) {
+      assert.ok(g.covers(coord));
+      assert.ok(g.index(coord).every((x) => Math.abs(x - Math.round(x)) < 1e-6));
+    }
+    const screen = a.world({ lat: ll[0], lng: ll[1] });
+    const surface = a.surfaceFor(
+      fine,
+      fine.points.map((_, i) => i),
+      false,
+      0,
+    );
+    const cell = a.surfaceCell(surface, ...screen);
+    assert.equal(cell.neighbors.length, 4);
+    assert.ok(Math.abs(cell.weights.reduce((x, y) => x + y) - 1) < 1e-6);
+    assert.ok(a.inModelDomain(surface, ...screen));
+    surface.clip = [0, 0, 0.001, 0.001];
+    assert.equal(a.inModelDomain(surface, ...screen), false);
+    const zoom = a.gridPlan(viewport(a, ll, 28 * m.km), m);
+    assert.ok(
+      zoom.points.some((x) => plan.points.some((y) => String(x) === String(y))),
+      id,
+    );
+  }
+  assert.equal(a.gridPlan(viewport(a, japan, 20), a.get('meteoswiss_icon_ch1')), null);
+});
+
+test('Global grid respects model spacing and preserves Auto samples in Fine', () => {
+  const a = fixture();
+  for (const id of ['ecmwf_ifs', 'ecmwf_ifs025', 'best_match']) {
+    for (const km of [1, 10, 60, 120, 240, 600]) {
+      const b = viewport(a, alps, km),
+        m = a.get(id),
+        plan = a.gridPlan(b, m);
+      assert.ok(plan.km >= plan.floorKm && plan.floorKm > 0);
+      const fine = new Set(a.gridDetail.candidates(plan, b, 'fine').map(String));
+      assert.ok(a.gridDetail.candidates(plan, b, 'auto').every((p) => fine.has(String(p))));
+      if (km < 5) assert.equal(fine.size, 0);
+    }
+  }
+});
+
+test('API and cache isolate concurrent models for the same coordinates, including offline and history', async () => {
+  const a = fixture(),
+    ch = a.get('meteoswiss_icon_ch1'),
+    ifs = a.get('ecmwf_ifs');
+  const signal = new AbortController().signal;
+  const sample = async (m) =>
+    (await a.forecastSamples([alps], signal, 'Forecast map', false, m)).rows[0].hourly.temperature_2m[0];
+  assert.deepEqual(await Promise.all([sample(ch), sample(ifs)]), [-12, 4]);
+  assert.equal(await sample(ch), -12);
+  assert.equal(a.requests.length, 2);
+  assert.deepEqual(new Set(a.requests.map((q) => q.get('models'))), new Set([ch.id, ifs.id]));
+  const state = { zone: 'Europe/Paris', days: [{ key: '2026-12-01' }], model: ch };
+  assert.notEqual(a.historyGroup(state), a.historyGroup({ ...state, model: ifs }));
+  assert.notEqual(a.historyGroup(state), a.historyGroup({ ...state, zone: 'Europe/Helsinki' }));
+  assert.notEqual(a.pastKey(state, alps), a.pastKey({ ...state, model: ifs }, alps));
+  assert.equal(a.weatherCache.ageLimit(a.historyGroup(state)), 86400000);
+  assert.equal(a.forecastGroup(a.modelAtlas.best), 'forecast-v1');
+  const p = ['Place', 'Region', ...alps];
+  assert.notEqual(a.pointKeyFor(p, ch), a.pointKeyFor(p, ifs));
+  assert.equal(a.areaPlan(p, 10, ch).plan.model, ch.id);
+  assert.equal(a.areaPlan(['Point', 'Japan', ...japan], 10, ch), null);
+  await assert.rejects(a.forecastSamples([japan], signal, 'Point forecast', false, ch), /coverage/);
+  assert.equal(a.requests.length, 2);
+});
+
+test('Live checks filter null runs and rank the entire accumulation window, including zero precipitation', async () => {
+  const a = fixture(),
+    chooser = a.modelChooser;
+  const ctx = chooser.context(),
+    ch = a.get('meteoswiss_icon_ch1'),
+    ifs = a.get('ecmwf_ifs');
+  const info = await chooser.probe(
+    [a.modelAtlas.best, ch, ifs, a.get('icon_d2')],
+    ctx,
+    new AbortController().signal,
+  );
+  assert.equal(info.has('icon_d2'), false);
+  assert.equal(chooser.rank(ch, info.get(ch.id), ctx).supports, true);
+  const snow = { ...ctx, key: 'future', metric: 'snowfall', start: a.hour + 3600, end: a.hour + 48 * 3600 };
+  const row = { start: a.hour, end: snow.end, available: { snowfall: new Uint8Array(49).fill(1) } };
+  const global = chooser.rank(ifs, row, snow);
+  assert.ok(chooser.rank(ch, row, snow).score > global.score);
+  assert.ok(chooser.rank(ch, { ...row, end: snow.end - 3600 }, snow).score < global.score);
+  row.available.snowfall[20] = 0;
+  assert.ok(chooser.rank(ch, row, snow).score < global.score);
+});
+
+test('Short runs stop at the last real hour, preserving a partial day and the shortest offline horizon', () => {
+  const a = fixture(),
+    start = Date.UTC(2026, 11, 14) / 1000;
+  const row = (n) => ({
+    timezone: 'UTC',
+    hourly: {
+      time: Array.from({ length: 72 }, (_, i) => start + i * 3600),
+      temperature_2m: Array.from({ length: 72 }, (_, i) => (i < n ? 1 : null)),
+      snowfall: Array(72).fill(1),
+      precipitation: Array(72).fill(0),
+    },
+  });
+  const days = a.daysFor(row(25), start);
+  assert.equal(days.length, 2);
+  assert.equal(days[0].snow, 24);
+  assert.equal(days[1].indices.length, 1);
+  assert.equal(days[1].partial, true);
+  assert.equal(days[1].snow, null);
+  assert.equal(a.packEnd(row(31), start * 1000, [row(27)]), start + 27 * 3600);
+});
+
+test('Stored series preserve timestamps, temperatures, large numbers, gaps and old cache entries', () => {
+  const { pack, unpack } = fixture().weatherCache;
+  for (const time of [
+    [1800000000, 1800003600, 1800007200],
+    [1800000000, 1800007200],
+  ]) {
+    const entry = {
+      key: 'test',
+      at: 10,
+      row: {
+        model: 'metno_nordic',
+        hourly: {
+          time,
+          temperature_2m: [0, -42.16, null],
+          visibility: [25000, null, 0],
+          precipitation: [0, 0.003, 2.5],
+        },
+      },
+    };
+    assert.equal(JSON.stringify(unpack(structuredClone(pack(entry)))), JSON.stringify(entry));
+    assert.equal(unpack(entry), entry);
+  }
+});
+
+test('Boundary gaps keep the valid points of a batch and retry only the missing point', async () => {
+  const { weatherCache } = fixture();
+  const requested = [];
+  const points = [alps, [45.8, 6.9]];
+  const read = () =>
+    weatherCache.read(points, {
+      group: 'forecast-v1@meteoswiss_icon_ch1',
+      mapLabel: 'Forecast map',
+      signal: new AbortController().signal,
+      load: async (batch) => {
+        requested.push(batch.length);
+        return batch.length === 2 ? [{ model: 'a' }, null] : [{ model: 'b' }];
+      },
+    });
+  const first = await read();
+  assert.equal(first.rows[0].model, 'a');
+  assert.equal(first.rows[1], null);
+  const second = await read();
+  assert.equal(second.rows[1].model, 'b');
+  assert.deepEqual(requested, [2, 1]);
+});

@@ -1,0 +1,456 @@
+'use strict';
+// A single location serves all forecast layers and hours. History uses a
+// separate set of daily summaries, keyed by time zone and date window.
+const gridDetail = (() => {
+  const keyOf = (ll) => ll.map((v) => v.toFixed(4)).join(',');
+  const inside = (p, b) => p.x >= b[0] && p.x <= b[2] && p.y >= b[1] && p.y <= b[3];
+  function project(ll, b) {
+    let [x, y] = world({ lat: ll[0], lng: ll[1] });
+    x += Math.round((b[0] + b[2]) / 2 - x);
+    return { x, y, ll: [ll[0], x * 360 - 180] };
+  }
+  let mode = 'auto',
+    dots = false,
+    field,
+    note = '',
+    generation = 0,
+    selected = [];
+  let retained = new Map(),
+    retainedGroup;
+  const groupFor = (state) => (state ? historyGroup(state) : forecastGroup());
+  function remember(key, entry) {
+    if ((retained.get(key)?.at ?? 0) < entry.at) retained.set(key, entry);
+  }
+  // Preserve exact dyadic grid positions across reloads. The API key
+  // rounds to 4 decimals, which can move edge samples a few metres.
+  function location(key, b) {
+    const p = project(key.split(',').map(Number), b);
+    const snap = (v) => Math.round(v * 65536) / 65536;
+    const x = snap(p.x),
+      y = snap(p.y);
+    if (keyOf(coords(x, y)) === key) {
+      p.x = x;
+      p.y = y;
+      p.ll = [coords(x, y)[0], x * 360 - 180];
+    }
+    return p;
+  }
+  function inView(key, b) {
+    return inside(location(key, b), b);
+  }
+  function mergeMemory(group, b) {
+    if (retainedGroup !== group) {
+      retainedGroup = group;
+      retained.clear();
+    }
+    const now = Date.now(),
+      ttl = weatherCache.ageLimit(group);
+    for (const [key, entry] of retained)
+      if (entry.at > now || now - entry.at >= ttl || !inView(key, b)) retained.delete(key);
+    weatherCache.nearby(
+      group,
+      (key) => inView(key, b),
+      remember,
+      () => true,
+      true,
+    );
+  }
+  // The parent and child grids share nodes. Cell centres in Auto and the
+  // extra edge midpoints in Fine are actual model queries, never averages.
+  function candidates(plan, b, detail) {
+    if (detail === 'base') return [];
+    if (plan.layout) return nativeCandidates(plan, b, detail);
+    const { bounds, step, n, points } = plan;
+    const lat = coords(0, (b[1] + b[3]) / 2)[0];
+    const km = 40075.01669 * step * Math.cos((lat * Math.PI) / 180);
+    const out = [];
+    const lastRow = points.length / n - 1;
+    for (let j = 0; j <= 2 * lastRow; j++)
+      for (let i = 0; i < 2 * n - 1; i++) {
+        const centre = i % 2 && j % 2;
+        if (!(i % 2 || j % 2) || (!centre && detail !== 'fine')) continue;
+        const x = bounds[0] + (step * i) / 2,
+          y = bounds[1] + (step * j) / 2;
+        if (!inside({ x, y }, b)) continue;
+        if (km * (centre ? Math.SQRT1_2 : 0.5) < plan.floorKm) continue;
+        const distance = ((x - (b[0] + b[2]) / 2) / step) ** 2 + ((y - (b[1] + b[3]) / 2) / step) ** 2;
+        out.push({ ll: coords(x, y), rank: distance + (centre ? 0 : 1000) });
+      }
+    return out
+      .sort((a, b) => a.rank - b.rank)
+      .slice(0, detail === 'fine' ? 144 : 44)
+      .map((p) => p.ll);
+  }
+  function cancel() {
+    generation++;
+    note = '';
+  }
+
+  function delay(ms, signal) {
+    return new Promise((resolve) => {
+      function done() {
+        clearTimeout(id);
+        signal.removeEventListener('abort', done);
+        resolve();
+      }
+      const id = setTimeout(done, ms);
+      signal.addEventListener('abort', done, { once: true });
+    });
+  }
+  function repaint() {
+    drawField();
+    renderInspection();
+  }
+  async function refine(plan, b, signal) {
+    const state = pastMap,
+      surface = state ? state.grid : grid,
+      ticket = ++generation,
+      group = groupFor(state);
+    const valid = () => ticket === generation && !signal.aborted && state === pastMap && !offlineMode;
+    if (!valid() || !surface) return;
+    const visible = (key) => inView(key, surface.bounds);
+    try {
+      // Paint current RAM hits immediately, even when the viewport has
+      // changed zoom. Fold in on-device samples before any new requests.
+      repaint();
+      await weatherCache.nearby(group, visible, remember, valid, false, (key) => retained.has(key));
+      if (!valid()) return;
+      const missing = candidates(plan, b, mode).filter((ll) => !retained.has(keyOf(ll)));
+      if (!missing.length || surface.partial) {
+        repaint();
+        return;
+      }
+      note = 'Refining…';
+      repaint();
+      // One batch at a time. Recompute the headroom after every batch,
+      // including foreground work in other tabs and server cooldowns.
+      let first = true;
+      while (missing.length && valid()) {
+        await delay(first ? 1350 : 950, signal);
+        first = false;
+        if (!valid()) return;
+        if (document.hidden) {
+          note = 'Paused';
+          break;
+        }
+        const budget = apiMonitor.detailBudget(!!state);
+        if (!budget) {
+          note = 'Quota pause';
+          repaint();
+          await delay(15000, signal);
+          continue;
+        }
+        note = 'Refining…';
+        const batch = missing.splice(0, Math.min(8, budget)).filter((ll) => !retained.has(keyOf(ll)));
+        if (!batch.length) continue;
+        const result = state
+          ? await historySamples(batch, signal, state, true, false, true)
+          : await forecastSamples(batch, signal, 'Forecast detail');
+        if (!valid()) return;
+        if (result.error) {
+          if (apiMonitor.detailBudget(!!state) === 0) {
+            missing.unshift(...batch);
+            note = 'Quota pause';
+            repaint();
+            await delay(15000, signal);
+            continue;
+          }
+          note = 'Partial';
+          break;
+        }
+        if (result.rows?.includes(null)) note = 'Partial';
+        if (missing.length) repaint();
+      }
+      if (!valid()) return;
+      if (!missing.length && note !== 'Partial') note = '';
+    } catch {
+      if (!valid()) return;
+      note = 'Partial';
+    }
+    repaint();
+  }
+  function collect(surface, b, readNode, offline, group) {
+    const all = new Map();
+    const [west, north, east, south] = surface.bounds,
+      n = surface.n;
+    const dx = (east - west) / (n - 1),
+      dy = (south - north) / (surface.nodes.length / n - 1);
+    for (const [i, row] of surface.nodes.entries()) {
+      if (!row) continue;
+      const ll = surface.points?.[i] || coords(west + (i % n) * dx, north + Math.floor(i / n) * dy);
+      const { x, y } = project(ll, surface.bounds);
+      all.set(keyOf(ll), { x, y, ll: [ll[0], x * 360 - 180], row });
+    }
+    if (!offline) {
+      mergeMemory(group, surface.bounds);
+      for (const [key, entry] of retained) {
+        const p = location(key, surface.bounds);
+        const existing = all.get(key);
+        if (existing) {
+          p.x = existing.x;
+          p.y = existing.y;
+        }
+        all.set(key, { ...p, row: entry.row });
+      }
+    }
+    const items = [...all.values()];
+    for (const p of items) p.data = readNode(p.row);
+    return {
+      items,
+      visible: items.filter((p) => inside(p, b) && (!surface.clip || inside(p, surface.clip))),
+      dx: surface.layout ? surface.layout.dx * 1.65 : dx,
+      dy: surface.layout ? surface.layout.dy * 1.65 : dy,
+    };
+  }
+  // Piecewise linear interpolation over retained and current samples. Each
+  // triangle is indexed into small buckets so the render loop never scans
+  // the entire archive. Positive barycentric weights preserve sample bounds.
+  function triangulate(samples, bounds, dx, dy) {
+    if (samples.length < 3 || typeof Delaunator === 'undefined') return null;
+    const [x0, y0] = bounds,
+      bins = new Map();
+    const binsPerCell = Math.max(2, Math.min(16, Math.ceil(Math.sqrt(samples.length / 30))));
+    const binX = (x) => Math.floor((binsPerCell * (x - x0)) / dx);
+    const binY = (y) => Math.floor((binsPerCell * (y - y0)) / dy);
+    const triangles = Delaunator.from(
+      samples,
+      (p) => p.x,
+      (p) => p.y,
+    ).triangles;
+    for (let i = 0; i < triangles.length; i += 3) {
+      const a = samples[triangles[i]],
+        b = samples[triangles[i + 1]],
+        c = samples[triangles[i + 2]];
+      const x1 = Math.min(a.x, b.x, c.x),
+        x2 = Math.max(a.x, b.x, c.x),
+        y1 = Math.min(a.y, b.y, c.y),
+        y2 = Math.max(a.y, b.y, c.y);
+      // Do not fill failed map batches with distant observations.
+      if (x2 - x1 > 1.001 * dx || y2 - y1 > 1.001 * dy) continue;
+      const bx = b.x - a.x,
+        by = b.y - a.y,
+        cx = c.x - a.x,
+        cy = c.y - a.y,
+        det = bx * cy - cx * by;
+      if (Math.abs(det) < 1e-22) continue;
+      const tri = { a, b, c, bx: bx / det, by: by / det, cx: cx / det, cy: cy / det };
+      for (let y = binY(y1); y <= binY(y2); y++)
+        for (let x = binX(x1); x <= binX(x2); x++) {
+          const key = y * 1024 + x;
+          if (!bins.has(key)) bins.set(key, []);
+          bins.get(key).push(tri);
+        }
+    }
+    return (x, y, raw) => {
+      const list = bins.get(binY(y) * 1024 + binX(x));
+      if (!list) return null;
+      for (const { a, b, c, bx, by, cx, cy } of list) {
+        const rx = x - a.x,
+          ry = y - a.y;
+        const q = rx * cy - ry * cx,
+          r = ry * bx - rx * by,
+          t = 1 - q - r;
+        if (Math.min(q, r, t) < -1e-8) continue;
+
+        const k = raw ? 'row' : 'data';
+        // At a vertex, an unrelated neighbour with missing data must
+        // not erase the valid model value at that location.
+        if (Math.max(t, q, r) > 1 - 1e-10)
+          return { neighbors: [(t > 0.5 ? a : q > 0.5 ? b : c)[k]], weights: [1] };
+        return { neighbors: [a[k], b[k], c[k]], weights: [t, q, r] };
+      }
+      return null;
+    };
+  }
+  function lookup(x, y, raw = false) {
+    return field?.(x, y, raw);
+  }
+  function clear() {
+    field = null;
+    selected = [];
+    $('gridMarks').replaceChildren();
+    $('gridControls').hidden = true;
+    $('apiGrid').hidden = true;
+    $('smallLegend').querySelector('.compact-grid')?.remove();
+  }
+  function position(p) {
+    const screen = screenPoint(L.latLng(...p.ll));
+    if (
+      !screen ||
+      !Number.isFinite(screen.x + screen.y) ||
+      screen.x < 0 ||
+      screen.y < 0 ||
+      screen.x >= W ||
+      screen.y >= H
+    )
+      return null;
+    return screen;
+  }
+
+  function paintMarks(ordered, style, wind) {
+    const container = $('gridMarks'),
+      fragment = document.createDocumentFragment(),
+      occupied = [];
+    const high = ordered[0],
+      low = ordered.at(-1);
+    function add(p, label) {
+      const screen = position(p);
+      if (!screen || occupied.some((q) => Math.abs(q.x - screen.x) < 86 && Math.abs(q.y - screen.y) < 38))
+        return;
+      const mark = document.createElement('span');
+      mark.style.left = screen.x + 'px';
+      mark.style.top = screen.y + 'px';
+      mark.className =
+        'sample-label' + (wind && p.value >= 20 ? ' intense' : '') + (screen.y < 46 ? ' below' : '');
+      const badge = document.createElement('b');
+      badge.textContent = (label ? label + ' ' : '') + fmt(p.value, 1);
+      badge.style.left = Math.min(W - 45, Math.max(45, screen.x)) - screen.x + 'px';
+      mark.append(badge);
+      fragment.append(mark);
+      occupied.push(screen);
+    }
+    if (high && (high.value !== low.value || dots || (wind && high.value >= 20))) add(high, 'MAX');
+    if (wind)
+      for (const p of ordered) {
+        if (p.value < 20 || occupied.length >= 6) break;
+        const screen = position(p);
+        if (
+          p !== high &&
+          screen &&
+          occupied.every((q) => Math.hypot(screen.x - q.x, screen.y - q.y) > Math.max(95, W / 8))
+        )
+          add(p, '');
+      }
+    if (dots) {
+      if (low && low.value !== high.value) add(low, 'MIN');
+      for (const p of ordered) {
+        const screen = position(p);
+        if (!screen) continue;
+        const mark = document.createElement('i');
+        mark.style.left = screen.x + 'px';
+        mark.style.top = screen.y + 'px';
+        mark.style.backgroundColor = 'rgb(' + color(p.value, style.stops, style.palette).join(',') + ')';
+        fragment.append(mark);
+      }
+    }
+    container.replaceChildren(fragment);
+  }
+  function prepare(surface, b, enabled, readNode, historic) {
+    const group = groupFor(pastMap);
+    if (retainedGroup !== group) {
+      retainedGroup = group;
+      retained.clear();
+    }
+    if (!offlineMode && !pastMap && point && !point.estimated && pointAt > Date.now() - ttl) {
+      remember(keyOf(place.slice(2, 4)), { at: pointAt, row: point });
+    }
+    const { items, visible, dx, dy } = collect(surface, b, readNode, offlineMode, group);
+    field = triangulate(items, surface.bounds, dx, dy);
+    const metric = pastMap ? pastMap.metric : layer;
+    if (!enabled.includes(metric)) return;
+    const style = historic || {
+      unit: defs[metric][1],
+      label: defs[metric][0],
+      stops: defs[metric][3],
+      palette: palettes[metric],
+    };
+    const idx = 4 + enabled.indexOf(metric);
+    for (const p of visible) p.value = historic ? p.data : p.data[idx];
+    const ordered = visible
+      .filter((p) => Number.isFinite(p.value) && (!(glReady || relief) || position(p)))
+      .sort((a, b) => b.value - a.value);
+    const total = ordered.length;
+    const count = total + ' sample' + (total === 1 ? '' : 's') + ' in view';
+    const spacing = surface.km ? ' · ' + fmt(surface.km, 1) + ' km base' : '';
+    $('modelGrid').textContent = surface.layout
+      ? (surface.step === 1 ? 'Model grid' : 'Every ' + surface.step + ' cells') + spacing
+      : offlineMode
+        ? 'Saved samples' + spacing
+        : 'Adaptive sampling' + spacing;
+    $('modelGrid').title = surface.layout
+      ? 'Reference grid for ' + currentModel.name
+      : 'Approximate map sample spacing at the centre';
+    $('apiGrid').textContent =
+      currentModel.name +
+      ' · ' +
+      style.label +
+      ' · ' +
+      count +
+      spacing +
+      ' · ' +
+      surface.nodes.filter(Boolean).length +
+      ' base points incl. edges';
+    $('apiGrid').hidden = false;
+    $('gridControls').hidden = false;
+    $('gridModes').hidden = offlineMode;
+    $('gridCount').textContent = count;
+    $('gridState').textContent = offlineMode ? 'Saved grid' : note;
+    const range = [ordered.at(-1), ordered[0]];
+    selected = range;
+    for (const [i, id] of ['gridMin', 'gridMax'].entries()) {
+      const p = range[i],
+        btn = $(id);
+      btn.disabled = !p;
+      btn.querySelector('b').textContent = p ? fmt(p.value, 1) : '—';
+      btn.title = p
+        ? 'Centre on ' + (i ? 'maximum' : 'minimum') + ' sample · ' + val(p.value, style.unit, 1)
+        : 'No samples inside the map';
+    }
+    if (ordered.length) {
+      const row = document.createElement('div');
+      row.className = 'compact-grid';
+      row.textContent = total + ' pts · Max ' + val(ordered[0].value, style.unit, 1);
+      $('smallLegend').append(row);
+    }
+    if ((historic ? pastMap.alpha : opacity[metric]) > 0)
+      paintMarks(ordered, style, metric === 'wind' || metric === 'gust');
+  }
+  function setup() {
+    for (const btn of $('gridModes').children)
+      btn.onclick = () => {
+        if (mode === btn.dataset.mode) return;
+        mode = btn.dataset.mode;
+        for (const item of $('gridModes').children) item.setAttribute('aria-pressed', String(item === btn));
+        loadGrid();
+      };
+    $('gridDots').onclick = () => {
+      dots = !dots;
+      $('gridDots').setAttribute('aria-pressed', String(dots));
+      drawField();
+    };
+    for (const [i, id] of ['gridMin', 'gridMax'].entries())
+      $(id).onclick = () => {
+        const p = selected[i];
+        if (!p) return;
+        if (smallScreen.matches) setPane('layers', false);
+        if (!relief) viewLocation(p.ll, glReady ? gl.getZoom() + 1 : map.getZoom());
+        pinInspection(L.latLng(...p.ll));
+      };
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && note === 'Paused' && !movingMap) loadGrid();
+    });
+  }
+  // When new base requests failed, allow a cached area to remain
+  // visible in its true footprint. No extrapolation beyond its samples.
+  async function cachedSurface(plan, signal, state) {
+    const group = groupFor(state),
+      points = new Map();
+    const valid = () => !signal.aborted && state === pastMap && !offlineMode;
+    await weatherCache.nearby(
+      group,
+      (key) => inView(key, plan.bounds),
+      (key, entry) => points.set(key, entry),
+      valid,
+    );
+    if (!valid() || !points.size) return null;
+    retainedGroup = group;
+    retained = points;
+    return surfaceFor(
+      plan,
+      plan.points.map((ll) => points.get(keyOf(ll))?.row || null),
+      true,
+      Math.min(...Array.from(points.values(), (p) => p.at)),
+    );
+  }
+  return { setup, prepare, lookup, clear, cancel, refine, cachedSurface };
+})();

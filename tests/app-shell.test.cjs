@@ -1,0 +1,57 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const read = (file, encoding = 'utf8') => fs.readFileSync(__dirname + '/../dist/' + file, encoding);
+const page = read('index.html');
+const manifest = JSON.parse(read('manifest.webmanifest'));
+
+test('The page and the installed app share one identity and scoped start URL', () => {
+  assert.equal(manifest.name, 'OpenSkiWeather');
+  assert.equal(manifest.short_name, manifest.name);
+  assert.equal(manifest.start_url, './');
+  assert.equal(manifest.scope, './');
+  assert.ok(page.includes('<title>' + manifest.name + ' ·'));
+  for (const meta of ['application-name', 'apple-mobile-web-app-title']) {
+    assert.ok(page.includes('name="' + meta + '" content="' + manifest.name + '"'));
+  }
+  assert.ok(manifest.icons.some(icon => icon.purpose === 'maskable'));
+  for (const icon of manifest.icons.filter(icon => icon.type === 'image/png')) {
+    const bytes = read(icon.src, null);
+    assert.equal(bytes.readUInt32BE(16) + 'x' + bytes.readUInt32BE(20), icon.sizes);
+  }
+});
+
+test('Offline installation covers every local page dependency and app icon', async () => {
+  const scope = 'https://example.test/mountains/';
+  const cached = new Set();
+  const handlers = {};
+  const self = {
+    registration: { scope },
+    skipWaiting() {},
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+  };
+  const caches = {
+    open: async () => ({
+      addAll(requests) {
+        for (const request of requests) {
+          assert.ok(request.url.startsWith(scope));
+          const ref = request.url.slice(scope.length);
+          const file = ref.split('?')[0] || 'index.html';
+          assert.ok(read(file, null).length, file);
+          cached.add(ref);
+        }
+      },
+    }),
+  };
+  vm.runInNewContext(read('sw.js'), { self, caches, URL, Request });
+  let installing;
+  handlers.install({ waitUntil: promise => { installing = promise; } });
+  await installing;
+  assert.ok(cached.has(''));
+  for (const [, ref] of page.matchAll(/<(?:img|script|link)\b[^>]*?\b(?:src|href)="([^"]+)"/g)) {
+    if (!ref.startsWith('https://')) assert.ok(cached.has(ref), ref);
+  }
+  for (const icon of manifest.icons) assert.ok(cached.has(icon.src), icon.src);
+});
