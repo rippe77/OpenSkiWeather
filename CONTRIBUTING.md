@@ -11,7 +11,7 @@ For a new data source, link its documentation and terms. Describe the coverage, 
 ## Work locally
 
 1. Start from the latest `main` and use a focused branch, for example `git switch -c fix/history-midnight`. For an external contribution, use a fork.
-2. Follow the [local setup](README.md#try-it-locally). The checked-in files under `dist/` are editable source. The directory is also the site root.
+2. Follow the [local setup](README.md#run-locally). The checked-in files under `dist/` are editable source. The directory is also the site root. Check the [project decisions](docs/DECISIONS.md) for the problem behind the feature and the relevant regression tests.
 3. Add a regression test with deterministic data. Run the relevant file during development and the whole suite before proposing a change. Use Node.js 24. The unit tests need no installation. Worker and browser checks use the locked npm development tools.
 4. Open a pull request describing what users will notice, what was tested and what remains uncertain. Include screenshots for visible changes. Keep unrelated formatting out of the diff.
 
@@ -80,6 +80,8 @@ node scripts/check-browser.mjs
 ```
 
 On Linux the browser check uses a bundled Chromium executable. On other platforms it uses installed Chrome. Set `CHROME_BIN` to choose another executable. The local Worker uses disposable random test keys. The checks block live map and weather provider requests.
+
+For a reusable Linux development environment such as Codex Cloud, install the locked tools with the first command above. After a lockfile change, repeat the install. Run `CI=true WRANGLER_SEND_METRICS=false npm run deploy -- --dry-run` to include the 390 px touch and 1300 px desktop checks in one pass. Keep `--dry-run` in the command. No production credentials are needed. These checks cover access and offline startup. Use the [manual checks](#manual-checks) for live coverage, saved data and device performance.
 
 [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/) deploys pushes to `main`. Wrangler runs [the release checks](scripts/prepare-worker.mjs) before uploading. In CI they include both viewport tests. Failing checks abort the deploy. The parallel GitHub Actions check runs the same command with `--dry-run` and has no deployment token. The production release does not wait for the separate GitHub status. If a release needs rollback, revert the change on GitHub and verify the resulting build. Keep the invitation secrets in place.
 

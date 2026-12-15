@@ -1,10 +1,10 @@
 # Working on OpenSkiWeather
 
-These instructions apply throughout the repository. Read the user request first. Use [README.md](README.md) for the UI, [ARCHITECTURE.md](ARCHITECTURE.md) for the data flow and [DATA_SOURCES.md](DATA_SOURCES.md) before changing a provider or a distributed dataset.
+These instructions apply throughout the repository. Start with the requested task. Read the relevant section of [Project decisions](docs/DECISIONS.md) for the original problem, trade-offs and regression tests. [Roadmap](ROADMAP.md) items are proposals. Use [README.md](README.md) for the UI, [ARCHITECTURE.md](ARCHITECTURE.md) for data flow and [DATA_SOURCES.md](DATA_SOURCES.md) for providers and datasets.
 
 ## Start here
 
-- Run `git status --short`. Preserve existing work. Make focused changes on the requested branch.
+- Run `git status --short`. Preserve existing work. Make focused changes on the requested branch. GitHub `main` is the release source. A push can publish the beta. Keep hosting and access settings unchanged unless requested.
 - Edit the files in `dist/` directly. They are the source for this buildless app. Never clear this directory as a build step. Run from the repository root.
 - Keep interface text, tooltips, documentation and tests in English. Use SI units and explicit local dates, units and time zones.
 - Preserve the worldwide, static, browser-only design. Avoid a dependency or service for a feature already covered by browser APIs. Keep private keys, provider credentials and personal trip data out of code, logs, screenshots and fixtures.
@@ -25,7 +25,7 @@ These instructions apply throughout the repository. Read the user request first.
 
 1. Add a focused regression test under `tests/` for the behaviour being changed. Use local fixtures and mocked requests. Run `node --test tests/weather-cache.test.cjs` or the appropriate focused file while iterating.
 2. For offline shell changes, bump the cache version in `dist/sw.js`. Match changed asset query versions in the HTML, dynamic loaders and worker asset list. Keep large optional assets out of the initial shell.
-3. Run `node --test` and `git diff --check`. The suite covers shipped ski data as well as application logic. CI also syntax-checks first-party JavaScript.
+3. Use Node.js 24. Run `node --test` and `git diff --check`. Unit tests need no install. For browser and Worker checks use the [local dry run](CONTRIBUTING.md#release-checks) with disposable test credentials.
 4. Follow the relevant [manual checks](CONTRIBUTING.md#manual-checks). For rendering changes, inspect both a narrow touch layout and a desktop map. For data changes, check pending, missing, expired and rate-limited states.
 5. Report what changed, test results, expected effects on network and storage, and anything unverified. Keep release and access changes within the user’s request.
 
@@ -33,4 +33,4 @@ These instructions apply throughout the repository. Read the user request first.
 
 - Treat `dist/vendor/` as third-party code. Preserve its notices and document source/version changes.
 - Regenerate `dist/ski/` as a unit with [the builder](scripts/build-ski.mjs). Preserve the index, hashed filenames, download access and ODbL attribution.
-- Keep the portable map in `dist/`. The Cloudflare Worker checks access before serving any staged file. Keep credentials, generated links and `.worker-assets/` out of Git. Run `npm ci` and `npm run deploy -- --dry-run` for Worker changes. GitHub Actions has read-only permissions. Workers Builds releases from `main`.
+- The Cloudflare Worker checks access before serving any staged file. Keep credentials, generated links and `.worker-assets/` out of Git. Run the release checks for Worker changes. GitHub Actions verifies the code with read-only permissions.

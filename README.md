@@ -206,7 +206,7 @@ node --test
 
 For the Worker and browser checks, follow the [release instructions](CONTRIBUTING.md#release-checks). [GitHub Actions](.github/workflows/verify.yml) runs a deployment dry run. With the Git connection enabled, Cloudflare Workers Builds publishes from `main` after its own [checks](scripts/prepare-worker.mjs). Only Cloudflare needs the runtime signing secrets. Keep public static hosting disabled for the private beta.
 
-[Architecture](ARCHITECTURE.md) · [Contributing and hosting](CONTRIBUTING.md) · [Agent instructions](AGENTS.md) · [Roadmap](ROADMAP.md) · [Screenshot gallery](docs/screenshots)
+[Project decisions](docs/DECISIONS.md) · [Architecture](ARCHITECTURE.md) · [Contributing and hosting](CONTRIBUTING.md) · [Agent instructions](AGENTS.md) · [Roadmap](ROADMAP.md) · [Screenshot gallery](docs/screenshots)
 
 ## Data, privacy and licensing
 

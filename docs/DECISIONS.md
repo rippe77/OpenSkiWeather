@@ -1,0 +1,42 @@
+# Why OpenSkiWeather works this way
+
+OpenSkiWeather started as a weather map of Finland. It now helps freeriders worldwide compare a ridge with the valley, check recent snowfall and take a forecast into an area without reception. Keep the interface and documentation in English. Use the [mountain and snowflake logo](../dist/openskiweather.svg). The older `luode-` storage names let existing installations keep their data.
+
+These are the reasons behind current choices. Follow the [architecture](../ARCHITECTURE.md) for implementation details and the [roadmap](../ROADMAP.md) for open work. When a decision changes, update its rationale and the corresponding check.
+
+## Keep the map readable on a phone
+
+The weather layer needs the strongest colours. Start with **Monochrome** so roads, borders and place names remain useful under the overlay. Respect an existing basemap choice. A skier should be able to inspect a point with a mouse or a tap, understand the units and open help without relying on hover.
+
+Desktop 3D was useful while phone panning was slow. Keep 3D optional and lazy. The [renderer](../dist/map.js) already reduces pixel density, mesh size and particle count on small screens. Before lowering quality further, compare the same view in 2D and 3D on a real phone. Check that the selected point, lifts, pistes and weather remain aligned after switching back. A narrow Chromium viewport tests layout but cannot establish phone GPU performance.
+
+## Preserve detail across zoom levels
+
+The original report was a patch of roughly **30 m/s wind** disappearing on zoom-out. A coarser grid can skip a known high value, leaving interpolation to smooth over the ridge. The same failure can hide a cold valley or a pocket of fresh snow.
+
+- Reuse fresh, compatible samples across pans, zooms and reloads for **every forecast and history field**. Base mode can reuse finer points. It only turns off new refinement requests.
+- Match sampling to the model grid where known. Min and Max describe available samples inside the view. A finer display cannot recover an unsampled peak. Keep a map estimate distinct from a point forecast and from a station reading.
+- Show available data first. Refine in small batches after movement stops, leaving capacity for a new view or tap. An old request may warm the cache but must never redraw a newer view.
+
+**Regression check.** Pick a model and hour. Zoom into a ridge, show samples, pan away, return, zoom out and reload. Reselect the same hour and model if needed. Check the original location while its sample is still fresh and in view. The value there should survive even if the wider view has a different maximum. Repeat with snow, temperature and a completed day of history. Compare reuse and weighted calls in **API**. Switch models and confirm the old model's values disappear.
+
+Start with [grid tests](../tests/grid-detail.test.cjs), [cache tests](../tests/weather-cache.test.cjs) and [model tests](../tests/models.test.cjs). The [cache limits](../dist/weather-cache.js) are shared across models. Measure misses, evictions and storage before increasing them. Browser diagnostics estimate local demand. Other devices can share an IP and a batch can consume multiple calls.
+
+## Explain which data the skier is seeing
+
+| Question | Decision and check |
+| --- | --- |
+| Which model should I pick? | Rank by local coverage, requested field, forecast horizon and grid spacing. Describe why a model fits. Claims about accuracy need matched observations. Test the same point near a domain edge and beyond the last valid hour. |
+| Why is Freezing level unavailable? | Explain a confirmed missing field or incomplete window. A timeout leaves support unknown. Keep zero valid and independent terrain and imagery usable. See [layer tests](../tests/layer-support.test.cjs). |
+| What fell over the last two weeks? | Keep point history and daily overlays on the same local calendar. Check a 14-day period across a clock change, including the final midnight. Distinguish model history from observations and rolling totals from complete days. |
+| Does Japan have 1 km wind? | The 1 km layer is precipitation. The 250 m radar and 5 km snow products are separate images. JMA MSM supplies 5 km numerical forecasts by default in Japan when no manual choice applies. See [JMA tests](../tests/jma.test.cjs). A finer wind feed remains an [open question](../ROADMAP.md#4-data-maintenance). |
+
+Use the [regional coverage guide](../README.md#regional-coverage) and [provider register](../DATA_SOURCES.md) when extending the map. Where direct browser access or permitted use is unclear, link to the issuing service. A research-only feed needs explicit permission for this public project. Preserve the source and validity of regional warnings. A mapped piste or slope angle cannot tell a skier whether a route is open or safe.
+
+## Keep field use independent of hosting
+
+Aim for zero recurring hosting and data costs within provider limits. Keep the portable app in `dist/`. Browsers fetch data directly, so the app needs no weather backend. The Cloudflare Worker controls entry to the hosted beta. Weather requests do not pass through it.
+
+- **Offline use.** Browsing cache entries can expire or be evicted. A deliberately saved area must survive routine pruning and an interrupted update. Test a real pack in airplane mode, then check that expired weather leaves the terrain readable. A change of origin requires a new download.
+- **Publishing.** GitHub `main` is the single release source. Keep the source public and the hosted beta invitation-only. There is no separate deployment branch. The [subdirectory tests](../tests/pages.test.cjs) protect portability. They do not require enabling GitHub Pages. Keep the original ChatGPT Sites permissions independent.
+- **Verification.** Use the [local release checks](../CONTRIBUTING.md#release-checks) and [access tests](../tests/access.test.mjs). A green GitHub check verifies the candidate locally in CI. Confirm an actual release in Workers Builds separately. Keep real invitations, credentials and private locations out of this public repository.
