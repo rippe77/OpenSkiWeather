@@ -17,16 +17,22 @@ const view = (lng, lat, spread = 0.045) => [
 ];
 test('Each ski feature has valid geometry and is reachable from all intersected map cells', () => {
   const counts = [0, 0, 0];
+  const layerCounts = { piste: 0, freeride: 0, touring: 0 };
   for (const [id, file] of manifest.files.entries()) {
     const bytes = read('ski/' + file);
     assert.equal(file, createHash('sha256').update(bytes).digest('hex').slice(0, 14) + '.json');
     for (const record of JSON.parse(bytes)) {
       const {
-        parts,
+        parts, layers,
         type,
         bounds: [w, s, e, n],
       } = ski.decode(record);
       counts[type]++;
+      if (type !== 2) {
+        assert.ok(layers.length && new Set(layers).size === layers.length);
+        assert.ok(!(layers.includes('piste') && layers.includes('freeride')));
+        for (const layer of layers) layerCounts[layer]++;
+      }
       for (const line of parts) {
         assert.ok(line.length >= (type === 1 ? 4 : 2));
         if (type === 1) assert.ok(line[0][0] === line.at(-1)[0] && line[0][1] === line.at(-1)[1]);
@@ -46,6 +52,26 @@ test('Each ski feature has valid geometry and is reachable from all intersected 
     }
   }
   assert.deepEqual(counts, [manifest.counts.run, manifest.counts.area, manifest.counts.lift]);
+  assert.deepEqual(layerCounts, manifest.layers);
+  assert.ok(layerCounts.freeride && layerCounts.touring);
+});
+test('Freeride and ski touring stay distinct from pistes and old saved maps still decode', () => {
+  const feature = (grade, layers) => ski.decode([0, grade, 0, 'Test', '', '??AA', layers]);
+  const old = feature('freeride');
+  assert.equal(old.colour, ski.palette.orange);
+  assert.deepEqual([...old.layers], ['freeride']);
+  assert.deepEqual([...feature('extreme').layers], ['piste']);
+  const shared = feature('advanced', ['freeride', 'touring']);
+  const shown = (...layers) => ski.forLayers(shared, new Set(layers));
+  assert.equal(shown('piste'), null);
+  assert.equal(shown('freeride').colour, ski.palette.orange);
+  assert.equal(shown('touring').colour, ski.palette.purple);
+  assert.equal(shown('touring', 'freeride').colour, ski.palette.purple);
+  assert.equal(shown('freeride').colour, ski.palette.orange);
+  assert.match(shown('touring').kind, /Ski touring/);
+  assert.match(shown('freeride').kind, /Freeride/);
+  assert.match(shown('freeride').kind, /advanced/);
+  assert.ok(!ski.forLayers(feature('unknown', ['touring']), new Set(['piste', 'freeride'])));
 });
 test('Regional grading, names and route markings use the same schema as the legend', () => {
   for (const [region, easy, intermediate] of [
@@ -120,15 +146,49 @@ test('Failed downloads can be retried and cancelled views cannot overwrite curre
   assert.ok((await api.load(b)).length);
 });
 
-test('MapLibre reuses its terrain source when toggling lifts and pistes', async () => {
+test('MapLibre 5 subscriptions keep ski labels aligned after moving the 3D camera', () => {
+  const script = read('map.js');
+  const events = {};
+  let draws = 0, moves = 0;
+  const world = {
+    gl: {
+      on(name, callback) {
+        events[name] = callback;
+        return { unsubscribe() { delete events[name]; } };
+      },
+    },
+    glReady: true,
+    movingMap: false,
+    weatherMesh: null,
+    startMove() { world.movingMap = true; },
+    cameraMoved() { world.movingMap = false; moves++; },
+    skiMap: { labels() { draws++; } },
+    mapTools: { draw() {} },
+  };
+  vm.runInNewContext(
+    script.slice(script.indexOf('function bindTerrainEvents('), script.indexOf('async function toggle3D(')) +
+      'bindTerrainEvents();', world,
+  );
+  events.movestart();
+  events.idle();
+  assert.equal(draws, 0);
+  events.moveend();
+  events.resize();
+  events.idle();
+  assert.equal(moves, 2);
+  assert.equal(draws, 1);
+});
+
+test('MapLibre reuses its terrain source across all ski layers and saved routes', async () => {
   const api = loadModule(async (url) => ({ ok: true, json: () => JSON.parse(read(url)) }));
-  const b = view(24.84, 67.79);
+  const b = view(6.87, 45.93);
   const features = await api.load(b);
   const layers = [],
     sources = {},
     controls = {};
-  const el = () => ({
-    pressed: 'true',
+  const el = (id) => ({
+    id,
+    pressed: ['skiFreeride', 'skiTouring'].includes(id) ? 'false' : 'true',
     getContext: () => ({}),
     getAttribute() {
       return this.pressed;
@@ -143,7 +203,7 @@ test('MapLibre reuses its terrain source when toggling lifts and pistes', async 
     style: {},
   });
   const world = {
-    $: (id) => (controls[id] ??= el()),
+    $: (id) => (controls[id] ??= el(id)),
     glReady: true,
     movingMap: false,
     offlineMode: false,
@@ -210,5 +270,29 @@ test('MapLibre reuses its terrain source when toggling lifts and pistes', async 
   await tick();
   assert.equal(visible(0).length + visible(1).length, 0);
   assert.ok(visible(2).length);
+  controls.skiLifts.onclick();
+  controls.skiFreeride.onclick();
+  await tick();
+  const routes = (colour) => visible(0).filter((f) => f.properties.route && f.properties.c === colour);
+  const orange = routes(api.palette.orange).length;
+  assert.ok(orange);
+  assert.equal(visible(0).length, orange);
+  controls.skiTouring.onclick();
+  await tick();
+  const purple = routes(api.palette.purple).length;
+  assert.ok(purple && routes(api.palette.orange).length);
+  const saved = JSON.parse(JSON.stringify(features.map((f) => f.record)));
+  world.offlineMode = true;
+  world.offlinePack = { ski: saved, skiVersion: api.packVersion };
+  world.skiData.load = () => assert.fail('Saved maps must use local ski data');
+  controls.skiFreeride.onclick();
+  await tick();
+  assert.equal(visible(0).length, purple);
+  assert.equal(routes(api.palette.purple).length, purple);
+  assert.equal(controls.skiNotice.hidden, true);
+  delete world.offlinePack.skiVersion;
+  overlay.refresh();
+  await tick();
+  assert.match(controls.skiNotice.textContent, /Update this saved area/);
   assert.equal(layers.length, 8);
 });

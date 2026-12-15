@@ -4,8 +4,12 @@
 const skiMap = (() => {
   const canvas = $('skiCanvas'),
     ctx = canvas.getContext('2d');
-  const lifts = $('skiLifts'),
-    runs = $('skiRuns');
+  const controls = {
+    lift: $('skiLifts'),
+    piste: $('skiRuns'),
+    freeride: $('skiFreeride'),
+    touring: $('skiTouring'),
+  };
   const enabled = (b) => b.getAttribute('aria-pressed') === 'true';
   const scale = () => (glReady ? gl.getZoom() + 1 : map.getZoom());
   const source = 'luode-ski';
@@ -27,10 +31,11 @@ const skiMap = (() => {
   }
   function setup() {
     ready = true;
-    for (const btn of [lifts, runs]) {
+    for (const btn of Object.values(controls)) {
       const key = 'luode-' + btn.id;
       try {
-        if (localStorage.getItem(key) === 'off') btn.setAttribute('aria-pressed', 'false');
+        const saved = localStorage.getItem(key);
+        if (saved === 'on' || saved === 'off') btn.setAttribute('aria-pressed', String(saved === 'on'));
       } catch {}
       btn.onclick = () => {
         btn.setAttribute('aria-pressed', String(!enabled(btn)));
@@ -98,7 +103,6 @@ const skiMap = (() => {
     );
   }
   function visible(f, z) {
-    if (f.type === 2 ? !enabled(lifts) : !enabled(runs)) return false;
     if (z >= 13) return true;
     const pixels = size(f, z);
     return f.type === 1 ? pixels >= 10 && z >= 11.5 : pixels >= (f.type === 2 ? 3 : 4);
@@ -109,13 +113,14 @@ const skiMap = (() => {
     const token = generation;
     const valid = () => generation === token && !movingMap;
     const z = scale();
-    if ((!enabled(lifts) && !enabled(runs)) || z < 10 || (offlineMode && !offlinePack?.ski)) {
+    const selected = new Set(Object.keys(controls).filter((key) => enabled(controls[key])));
+    if (!selected.size || z < 10 || (offlineMode && !offlinePack?.ski)) {
       if (glReady) renderGL([]);
       notice(
-        !enabled(lifts) && !enabled(runs)
+        !selected.size
           ? ''
           : z < 10
-            ? 'Zoom in for lifts and pistes'
+            ? 'Zoom in for ski layers'
             : offlinePack
               ? 'Update this area online to add ski data.'
               : '',
@@ -137,7 +142,8 @@ const skiMap = (() => {
         if (!valid()) return;
         clearTimeout(layerTimer);
         const inView = offlineMode ? features.filter((f) => skiData.intersects(f, area)) : features;
-        display = inView
+        const mapped = inView.map((f) => skiData.forLayers(f, selected)).filter(Boolean);
+        display = mapped
           .filter((f) => visible(f, z))
           .sort((a, b) => a.type - b.type || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
         if (glReady) renderGL(display);
@@ -145,18 +151,18 @@ const skiMap = (() => {
           labels();
           $('skiCredit').hidden = false;
         }
-        const mapped = inView.some((f) => enabled(f.type === 2 ? lifts : runs));
-        notice(
-          display.length
-            ? ''
-            : mapped
-              ? 'Zoom in for more detail'
-              : enabled(lifts) && enabled(runs)
-                ? 'No mapped lifts or pistes here'
-                : enabled(lifts)
-                  ? 'No mapped lifts here'
-                  : 'No mapped pistes here',
-        );
+        const routes = selected.has('freeride') || selected.has('touring');
+        if (offlineMode && offlinePack.skiVersion !== skiData.packVersion && routes)
+          notice('Update this saved area online to include all mapped routes.');
+        else if (!mapped.length) notice('No data mapped here for the selected ski layers.');
+        else if (!display.length) notice('Zoom in for more detail');
+        else {
+          const missing = [];
+          for (const key of ['freeride', 'touring'])
+            if (selected.has(key) && !mapped.some((f) => f.layers.includes(key)))
+              missing.push(key === 'freeride' ? 'freeride' : 'ski touring');
+          notice(missing.length ? 'No mapped ' + missing.join(' or ') + ' here.' : '');
+        }
       } catch (e) {
         if (!valid()) return;
         clearTimeout(layerTimer);
@@ -302,7 +308,7 @@ const skiMap = (() => {
         colour,
         r,
         z < 11 ? 0.76 : 0.96,
-        colour === skiData.palette.orange ? [r * 2, r * 1.9] : [],
+        colour === skiData.palette.orange || colour === skiData.palette.purple ? [r * 2, r * 1.9] : [],
       );
     const lw = (0.85 + 1.15 * detail) * factor;
     stroke(liftsPath, '#ffffff', lw * 2, 0.94);

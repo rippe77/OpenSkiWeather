@@ -13,6 +13,15 @@ const out = 'dist/ski',
   cells = new Map(),
   coverage = new Map();
 const counts = { lift: 0, run: 0, area: 0 };
+const layers = { piste: 0, freeride: 0, touring: 0 };
+// Touring often describes an ascent. Only a separate downhill tag marks a descent.
+function runLayers(p) {
+  const keys = [];
+  if (p.uses.includes('downhill'))
+    keys.push(p.difficulty === 'freeride' || p.grooming === 'backcountry' ? 'freeride' : 'piste');
+  if (p.uses.includes('skitour')) keys.push('touring');
+  return keys;
+}
 function tile(lng, lat) {
   return [
     Math.floor((n * (lng + 180)) / 360),
@@ -67,8 +76,9 @@ for (const type of ['lifts', 'runs']) {
     }
     if (!line.startsWith('{"geometry"')) continue;
     const { geometry: g, properties: p } = JSON.parse(line);
-    if (p.status !== 'operating' || p.access === 'private' || (!lift && !p.uses.includes('downhill')))
-      continue;
+    if (p.status !== 'operating' || p.access === 'private') continue;
+    const keys = lift ? [] : runLayers(p);
+    if (!lift && !keys.length) continue;
     const area = g.type === 'Polygon';
     if (!area && g.type !== 'LineString') throw Error('Check geometry type ' + g.type);
     const coords = area ? g.coordinates[0] : g.coordinates;
@@ -98,16 +108,19 @@ for (const type of ['lifts', 'runs']) {
         if (!coverage.has(k)) coverage.set(k, new Set());
         coverage.get(k).add(cell);
       }
-    const record = JSON.stringify([
+    const record = [
       lift ? 2 : area ? 1 : 0,
       lift ? p.liftType || 'lift' : p.difficulty || 'unknown',
       lift ? 0 : p.difficultyConvention === 'north_america' ? 1 : p.difficultyConvention === 'japan' ? 2 : 0,
       String(p.name || ''),
       String(p.ref || ''),
       area ? lines.map((l) => l.s) : lines[0].s,
-    ]);
+    ];
+    // Keep the six-field form for ordinary pistes and lifts. Store shared geometry once.
+    if (!lift && (keys.length > 1 || keys[0] !== 'piste')) record.push(keys);
+    for (const key of keys) layers[key]++;
     if (!cells.has(cell)) cells.set(cell, []);
-    cells.get(cell).push(record);
+    cells.get(cell).push(JSON.stringify(record));
     counts[lift ? 'lift' : area ? 'area' : 'run']++;
     features++;
   }
@@ -144,16 +157,17 @@ for (const [k, entries] of [...coverage].sort((a, b) => a[0] - b[0])) {
 const manifest = {
   date,
   counts,
+  layers,
   license: 'https://opendatacommons.org/licenses/odbl/1-0/',
   source: 'https://www.openskidata.org/',
   credits:
     "OpenSkiData / OpenSkiMap.org, © OpenStreetMap contributors (ODbL), Skimap.org, Who's On First, © Mapterhorn",
   format:
-    '[0 line, 1 polygon or 2 lift; grade or lift type; 0 Europe, 1 North America or 2 Japan; name; ref; encoded polyline5 or polygon rings]. Index key = x + 2048*y at zoom 11. Files are relative to this manifest.',
+    '[0 line, 1 polygon or 2 lift; grade or lift type; 0 Europe, 1 North America or 2 Japan; name; ref; encoded polyline5 or polygon rings; optional layer names (default piste for non-lifts)]. Layer counts overlap on shared routes. Index key = x + 2048*y at zoom 11. Files are relative to this manifest.',
   files,
   index,
 };
 fs.writeFileSync(join(out, 'index.json'), JSON.stringify(manifest) + '\n');
 for (const f of fs.readdirSync(out))
   if (/^[0-9a-f]{14}\.json$/.test(f) && !files.includes(f)) fs.unlinkSync(join(out, f));
-console.log({ counts, files: files.length, cells: coverage.size });
+console.log({ counts, layers, files: files.length, cells: coverage.size });

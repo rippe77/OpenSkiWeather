@@ -79,14 +79,16 @@ function viewport(api, ll, km) {
   return [x - d, y - d * 0.7, x + d, y + d * 0.7];
 }
 
-test('The phone model shortcut keeps the current model accessible across layout changes', () => {
+test('Phones keep the model in Layers and desktops retain the collapsed pane shortcut', () => {
   const { modelChooser, elements, smallScreen, modelAtlas } = fixture();
   modelChooser.setup();
-  assert.equal(elements.miniModel.textContent, 'Model');
-  assert.ok(elements.miniModel['aria-label'].includes(modelAtlas.best.name));
+  assert.equal(elements.miniModel.hidden, true);
+  assert.equal(elements.modelButton.disabled, false);
+  assert.equal(typeof elements.modelButton.onclick, 'function');
   assert.equal(elements.modelName.textContent, modelAtlas.best.name);
   smallScreen.matches = false;
   smallScreen.resize();
+  assert.equal(elements.miniModel.hidden, false);
   assert.equal(elements.miniModel.textContent, modelAtlas.best.name);
 });
 

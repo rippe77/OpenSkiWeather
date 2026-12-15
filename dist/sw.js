@@ -1,7 +1,7 @@
 'use strict';
 // This worker is installed on demand. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-15';
+const version = 'luode-shell-16';
 const assets = [
   './',
   'openskiweather.svg',
@@ -10,7 +10,7 @@ const assets = [
   'openskiweather-512.png',
   'openskiweather-maskable-512.png',
   'manifest.webmanifest',
-  'style.css?v=15',
+  'style.css?v=16',
   'vendor/leaflet.css',
   'vendor/leaflet.js',
   'vendor/maplibre-gl.css',
@@ -21,17 +21,17 @@ const assets = [
   'api-monitor.js?v=12',
   'weather.js?v=14',
   'relief.js?v=12',
-  'map.js?v=12',
+  'map.js?v=16',
   'forecast.js?v=14',
   'history.js?v=10',
   'history-map.js?v=14',
-  'offline.js?v=11',
+  'offline.js?v=16',
   'vendor/delaunator.min.js',
   'grid-detail.js?v=12',
-  'ski-data.js?v=10',
-  'ski-map.js?v=10',
+  'ski-data.js?v=16',
+  'ski-map.js?v=16',
   'models.js?v=12',
-  'model-chooser.js?v=15',
+  'model-chooser.js?v=16',
   'layer-support.js?v=12',
   'layer-help.js?v=10',
   'jma.js?v=10',
@@ -46,7 +46,7 @@ const assets = [
   'vendor/proj4.js?v=10',
   'imagery.js?v=12',
   'map-tools.js?v=15',
-  'app.js?v=14',
+  'app.js?v=16',
 ];
 const absolute = (path) => new URL(path, self.registration.scope).href;
 const urls = new Set(assets.map(absolute));
@@ -91,6 +91,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request,
     u = new URL(req.url);
   if (req.method !== 'GET' || u.origin !== self.location.origin) return;
+  // The fragment selects a symbol in the cached SVG sprite, e.g. icons.svg#info.
+  u.hash = '';
   const entry =
     req.mode === 'navigate' &&
     (u.pathname === new URL(absolute('./')).pathname || u.href.split('?')[0] === absolute('index.html'));

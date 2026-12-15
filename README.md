@@ -31,7 +31,7 @@ Open [the local map](http://127.0.0.1:8000/). On Windows, replace `python3` with
 - **Measure distance** (ruler) lets you tap two or more points without moving the forecast pin. Pan or zoom to continue, choose **Undo** to remove a point and close the tool to clear the path. The total is horizontal distance. It excludes elevation gain and trail bends between taps.
 - **Scale** shows metres or kilometres at the map centre. In a tilted view it is approximate and varies across the screen.
 - **Phone timeline** shows the selected forecast hour at bottom left in the forecast location’s time zone. A date appears for other days. Tap the time to open the days, slider and playback controls above it. Tap again to close. The browser remembers your choice.
-- **Phone map key** shows the horizontal colour scale and units at bottom right, on the same row as the time. Tap **Model** below **Forecast** to see the current weather model or switch models.
+- **Phone map key** shows the horizontal colour scale and units at bottom right, on the same row as the time. Open **Layers → Weather model** to check or change the model.
 
 ## Snow and wind
 
@@ -80,8 +80,9 @@ Choose **Monochrome** (default) for roads, borders and place names under weather
 *Brévent–Flégère, France. Hover over a piste or tap it to pin the reading. Here the card identifies Nants, its mapped grade and the terrain and weather at that point.*
 
 - **Slope angle** shades terrain from 30° in five-degree bands, with a final band at 45° and above. **Slope aspect** shows the downhill direction for slopes of at least 5°. The 3D view exaggerates height by 15%. Angle calculations use the original elevations. Short steep sections can disappear between samples.
-- Toggle **Lifts** and **Pistes** separately. Zoom in for station markers, route names and smaller features. The legend compares European, North American and Japanese grades. Dashed orange lines indicate freeride or extreme routes. Grey indicates an unknown grade.
-- The [ski map snapshot](dist/ski/index.json) contains 30,774 lift records, 98,399 run lines and 12,679 piste polygons. The app loads regional files as needed. Coverage varies and the data contains no live lift status.
+- Open **Layers** to toggle **Lifts**, **Pistes**, **Freeride** and **Ski touring** independently. Zoom in for station markers, route names and smaller features. The ski legend compares European, North American and Japanese piste grades. Grey indicates an unknown grade.
+- **Freeride** shows orange dashed routes and shaded areas. **Ski touring** uses purple, including on shared sections. Both start off and remember your selection. Touring routes may mark ascents only. Check local access, closures and avalanche bulletins before heading out.
+- The [ski map snapshot](dist/ski/index.json) contains 30,778 lifts, 104,604 lines and 12,781 polygons. The app loads regional files as needed. Coverage varies and the data contains no live lift status.
 
 <details>
 <summary>See which way the slopes above Les Praz face</summary>
@@ -92,7 +93,7 @@ Choose **Monochrome** (default) for roads, borders and place names under weather
 
 ## Choosing a model
 
-Open **Weather model** at the map centre, or from **History** at the forecast point. The picker checks availability, shows the provider, nominal grid and remaining hours, and flags gaps for the selected layer or period. Open the information icon for a model’s coverage and intended use.
+Open **Layers → Weather model** for the map centre, or choose a model from **History** for the forecast point. The picker checks availability, shows the provider, nominal grid and remaining hours, and flags gaps for the selected layer or period. Open the information icon for a model’s coverage and intended use.
 
 **Best Match** blends forecasts automatically. **Local pick** favours a regional model that covers the requested field and time. To compare two models, keep the same pin, hour and layer and switch between them. The choice applies to the map, point, elevation comparison and history. Leaving a model’s region switches back to Best Match with a notice.
 
@@ -186,7 +187,7 @@ Choose **Compare forecasts · 24 h lead** for temperature, wind or gusts. The ap
 | ![Saved area in Chamonix with forecast expiry and update controls](docs/screenshots/save-area.webp) | ![Offline ski map with Aiguille du Midi cable car details, slope aspect, elevation, temperature and wind](docs/screenshots/offline-inspection.webp) | ![Saved gust forecast with ski routes, maximum sample and hourly slider on a phone](docs/screenshots/offline-gusts.webp) |
 
 1. Open the map in the browser or installed home-screen app you plan to use. Select a point and model while online. Choose **Offline → 10, 20 or 40 km → Save area** and keep the page open. The actual extent follows terrain tile boundaries.
-2. Check the saved size, timestamp and forecast expiry. Use **Open offline**, then reopen the app in airplane mode before leaving. The saved 2D map includes shaded terrain, 100 m contours, available ski data and up to seven days of weather. Shorter models expire earlier. Values away from the original point use the saved grid.
+2. Check the saved size, timestamp and forecast expiry. Use **Open offline**, then reopen the app in airplane mode before leaving. The saved 2D map includes shaded terrain, 100 m contours, all available ski layers and up to seven days of weather. Update older areas online to include the new routes. Shorter models expire earlier. Values away from the original point use the saved grid.
 3. Reconnect and use **Update area** to refresh the forecast or **Remove** to free space. Expired forecasts leave the terrain available. Live feeds, fresh avalanche reports, 3D and satellite imagery require a connection.
 
 For a home-screen shortcut, use your browser’s install or **Add to Home Screen** option where supported. Downloads belong to the browser profile and site address. A different hostname or app profile has separate storage. Browsers can evict data, so test downloads on the device you will carry.

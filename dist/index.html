@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=15" />
+    <link rel="stylesheet" href="style.css?v=16" />
   </head>
   <body>
     <header>
@@ -189,6 +189,12 @@
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M5 3v10M5 4l8 2-8 3m14 1v10m0-9-6 2 6 2M2 14c2-2 12-1 10 2-2 2-8 3-7 5h11" /></svg
               >Pistes
+            </button>
+            <button type="button" aria-pressed="false" id="skiFreeride" title="Show or hide mapped freeride routes and areas">
+              <i class="ski-swatch freeride" aria-hidden="true"></i>Freeride
+            </button>
+            <button type="button" aria-pressed="false" id="skiTouring" title="Show or hide ski touring routes. Some are ascents only.">
+              <i class="ski-swatch touring" aria-hidden="true"></i>Ski touring
             </button>
             <button type="button" id="skiKey" aria-label="Ski map legend" title="Ski map legend">
               <i data-icon="info"></i>
@@ -618,7 +624,7 @@
     </dialog>
     <dialog id="skiGuide" aria-labelledby="skiTitle">
       <div class="pane-head">
-        <h2 id="skiTitle">Lifts &amp; pistes</h2>
+        <h2 id="skiTitle">Ski map</h2>
         <button class="icon" aria-label="Close ski map legend" id="closeSki"><i data-icon="x"></i></button>
       </div>
       <p>
@@ -626,6 +632,16 @@
         point.
       </p>
       <div class="ski-key-line"><i></i>Lifts and stations</div>
+      <div class="ski-key-line"><i class="ski-swatch freeride"></i>Freeride routes and areas</div>
+      <div class="ski-key-line"><i class="ski-swatch touring"></i>Ski touring routes and areas</div>
+      <p>
+        Ski touring routes may be ascents only. Sections shared with pistes or freeride routes appear
+        purple when Ski touring is on. Shading marks mapped areas.
+      </p>
+      <p>
+        <strong>Coverage varies.</strong> Mapped routes do not establish access or safety. Check local
+        signs, closures and the current avalanche bulletin.
+      </p>
       <h3>Piste difficulty</h3>
       <p>Colour follows the regional grading system in the map data. Local signs can differ.</p>
       <table class="ski-grades">
@@ -640,14 +656,10 @@
         <tbody id="skiGrades"></tbody>
       </table>
       <p>
-        Orange dashed lines indicate freeride or extreme routes. Grey indicates an unknown grade. Small or
+        Black also includes extreme pistes. Grey indicates an unknown grade. Small or
         overlapping features appear as you zoom in.
       </p>
-      <p>
-        <strong>Map data only.</strong> Coverage varies. Check local signs and the resort’s current opening
-        and closure information.
-      </p>
-      <h3>Map data · 13 Dec 2026</h3>
+      <h3>Map data · 14 Dec 2026</h3>
       <p>
         Data from <a href="https://www.openskidata.org/" target="_blank" rel="noopener">OpenSkiData</a> /
         <a href="https://openskimap.org/" target="_blank" rel="noopener">OpenSkiMap.org</a>,
@@ -701,7 +713,7 @@
       <div id="savedAreas"></div>
       <p class="area-info">
         Offline maps include shaded terrain, 100 m contours and available ski routes. Update older areas to
-        add lifts and pistes. Weather is saved from Open-Meteo. Values away from the centre are estimates from
+        add freeride and ski touring data. Weather is saved from Open-Meteo. Values away from the centre are estimates from
         a grid adapted to the selected model. Limited-range forecasts expire earlier. Check current conditions
         and avalanche bulletins before you leave.
       </p>
@@ -848,7 +860,7 @@
         estimate. Multiple locations may use the same model cell, and local extremes can fall between samples.
       </p>
       <h3>Ski map</h3>
-      <button id="aboutSki">Lifts, piste colours and map credits</button>
+      <button id="aboutSki">Lifts, pistes, routes and map credits</button>
       <h3>Terrain</h3>
       <p>
         Shaded relief, elevation, slope and aspect use
@@ -879,16 +891,16 @@
     <script src="models.js?v=12"></script>
     <script src="api-monitor.js?v=12"></script>
     <script src="relief.js?v=12"></script>
-    <script src="map.js?v=12"></script>
+    <script src="map.js?v=16"></script>
     <script src="forecast.js?v=14"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=14"></script>
-    <script src="offline.js?v=11"></script>
+    <script src="offline.js?v=16"></script>
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=12"></script>
-    <script src="ski-data.js?v=10"></script>
-    <script src="ski-map.js?v=10"></script>
-    <script src="model-chooser.js?v=15"></script>
+    <script src="ski-data.js?v=16"></script>
+    <script src="ski-map.js?v=16"></script>
+    <script src="model-chooser.js?v=16"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=12"></script>
     <script src="layer-help.js?v=10"></script>
@@ -901,6 +913,6 @@
     <script src="live-panel.js?v=10"></script>
     <script src="imagery.js?v=12"></script>
     <script src="map-tools.js?v=15"></script>
-    <script src="app.js?v=14"></script>
+    <script src="app.js?v=16"></script>
   </body>
 </html>

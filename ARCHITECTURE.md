@@ -36,7 +36,7 @@ flowchart TD
 | Forecast point | `weather.js`, `forecast.js`, `inspection.js` | Coordinate forecast, timelines, elevation comparison and hover or tap readouts |
 | History | `history.js`, `history-map.js` | Completed local days and map statistics for 7, 14 or 30 days |
 | Terrain | `map.js`, `terrain.js`, `relief.js` | Leaflet and canvas in 2D, lazy MapLibre GL JS for 3D, decoded elevation for slope and aspect |
-| Lifts and pistes | `ski-data.js`, `ski-map.js` | A zoom-11 spatial index selects regional files. Shared decoded geometry feeds 2D, 3D and saved areas |
+| Ski layers | `ski-data.js`, `ski-map.js` | A zoom-11 spatial index selects regional files for lifts, pistes, freeride and touring. The renderers filter shared geometry by use. Offline areas save every available use regardless of layer visibility |
 | Map tools | `map-tools.js` | One-shot device location, metric scale, multi-point distance and the phone timeline |
 | Imagery | `jma.js`, `live-data.js`, `local-maps.js`, `imagery.js` | Region selection, provider clocks, reprojection, legends and cached frames |
 | Raster processing | `radar-worker.js` | Decodes selected regional products off the UI thread, with GeoTIFF.js and proj4js loaded when needed |

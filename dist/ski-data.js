@@ -22,30 +22,46 @@ const skiData = (() => {
     red: '#e73244',
     black: '#22202d',
     orange: '#f27d13',
+    purple: '#8a31d2',
     grey: '#828996',
     lift: '#242c34',
   };
-  function colour(type, grade, region) {
-    if (type === 2) return 'lift';
-    if (grade === 'freeride' || grade === 'extreme') return 'orange';
+  function pisteColour(grade, region) {
     if (grade === 'novice' || (grade === 'easy' && region !== 0)) return 'green';
     if (grade === 'easy' || (grade === 'intermediate' && region === 1)) return 'blue';
     if (grade === 'intermediate') return 'red';
-    if (grade === 'advanced' || grade === 'expert') return 'black';
+    if (grade === 'advanced' || grade === 'expert' || grade === 'extreme') return 'black';
     return 'grey';
   }
-  function describe([type, grade, region, name, ref]) {
-    const lift = type === 2;
-    const kind = lift
-      ? liftNames[grade] || 'Lift'
-      : grade === 'unknown'
-        ? 'Unrated piste'
-        : grade === 'freeride'
-          ? 'Freeride route'
-          : grade[0].toUpperCase() + grade.slice(1) + ' piste';
+  function describe([type, grade, region, name, ref, , usage]) {
+    // Older saved areas only recorded a difficulty and no separate route uses.
+    const layers = type === 2 ? ['lift'] : usage ?? [grade === 'freeride' ? 'freeride' : 'piste'];
     const label = [ref, name === ref ? '' : name].filter(Boolean).join(' · ');
-    const key = colour(type, grade, region);
-    return { type, grade, kind, label, colour: palette[key], route: key === 'orange' };
+    const primary = layers[0];
+    const route = primary === 'touring' || primary === 'freeride';
+    let kind, key;
+    if (primary === 'lift') {
+      kind = liftNames[grade] || 'Lift';
+      key = 'lift';
+    } else if (primary === 'touring') {
+      kind = 'Ski touring';
+      key = 'purple';
+    } else if (primary === 'freeride') {
+      kind = type === 1 ? 'Freeride area' : 'Freeride route';
+      key = 'orange';
+    } else {
+      kind = grade === 'unknown' ? 'Unrated piste' : grade[0].toUpperCase() + grade.slice(1) + ' piste';
+      key = pisteColour(grade, region);
+    }
+    if (route && grade !== 'unknown' && grade !== 'freeride') kind += ' · ' + grade;
+    if (layers.length > 1) kind += ' · Ski touring';
+    return { type, grade, kind, label, layers, colour: palette[key], route };
+  }
+  function forLayers(f, selected) {
+    // Draw a shared section once without changing the cached descent style.
+    if (f.layers.length > 1 && selected.has('touring'))
+      return { ...f, colour: palette.purple, route: true };
+    return selected.has(f.layers[0]) ? f : null;
   }
   function line(encoded) {
     let i = 0,
@@ -156,5 +172,5 @@ const skiData = (() => {
     if (!valid()) throw new DOMException('View changed', 'AbortError');
     return result;
   }
-  return { palette, describe, decode, files, extent, intersects, load };
+  return { packVersion: 2, palette, describe, decode, forLayers, files, extent, intersects, load };
 })();

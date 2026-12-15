@@ -18,7 +18,7 @@ The repository paths below start at `dist/`. On the hosted beta, open an invitat
 
 | File | Origin and changes | Reuse and attribution |
 | --- | --- | --- |
-| `ski/index.json` and the files listed in it | [OpenSkiData](https://www.openskidata.org/), build 2026-12-13. Filtered to operating, non-private lifts and downhill features. Geometry encoded and grouped by map region | The modified database is available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Keep the index, listed data files and source credits available together |
+| `ski/index.json` and the files listed in it | [OpenSkiData](https://www.openskidata.org/), build 2026-12-14. Filtered to operating, non-private lifts, downhill and ski touring features. Geometry encoded and grouped by map region | The modified database is available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Keep the index, listed data files and source credits available together |
 | `alps-snapshot.json` | [Open-Meteo](https://open-meteo.com/), saved 2026-12-11 UTC. Forecast response and map samples assembled for the default Alpine view. Startup checks the time range | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit Open-Meteo and identify changes. This static snapshot ages out of use |
 | `regions.json` | [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/). Simplified country outlines and bounding boxes used for regional discovery | Public domain. These approximate outlines have no authority over legal borders or warning zones |
 | `snotel.json` | [USDA NRCS SNOTEL](https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-water-interactive-map), 919 station records. Selected identifiers, names, locations, elevation and time offsets | Credit USDA Natural Resources Conservation Service. These are station metadata. Check source and partner notices for additional products. No blanket licence for other networks is asserted |
@@ -31,7 +31,11 @@ The three station files only locate stations. Measurements are requested separat
 
 Data from [OpenSkiData](https://www.openskidata.org/) / [OpenSkiMap.org](https://openskimap.org/), [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL), [Skimap.org](https://skimap.org/), [Who's On First](https://whosonfirst.org/docs/licenses/), [© Mapterhorn](https://mapterhorn.com/).
 
-The 157 data files contain 30,774 lift records, 98,399 run lines and 12,679 piste polygons. The index includes the record layout, build date, credit text and file list. The public ski legend links to the index. Resolve each listed filename relative to that index to download the whole database. Derived databases distributed publicly must retain the applicable share-alike terms. Preserve attribution when displaying the data.
+The 175 data files contain 30,778 lift records, 104,604 run lines and 12,781 polygons. There are 99,852 piste features, 11,366 freeride features and 6,540 touring features. Counts include sections and areas. The 373 features tagged for both downhill and touring count in both layers and share one geometry.
+
+The importer classifies `downhill` features as Freeride when `difficulty` is `freeride` or `grooming` is `backcountry`. Other downhill features appear under Pistes. A `skitour` use independently adds Ski touring and may indicate only an ascent. Source tags and coverage vary by region.
+
+The index includes the record layout, build date, credit text and file list. The public ski legend links to the index. Resolve each listed filename relative to that index to download the whole database. Derived databases distributed publicly must retain the applicable share-alike terms. Preserve attribution when displaying the data.
 
 Use the published GeoJSON downloads for the [rebuild process](https://www.openskidata.org/). Automated downloads are limited to once a day. Direct access to OpenSkiMap vector tiles is prohibited. The app serves its own extracts.
 

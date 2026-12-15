@@ -34,7 +34,7 @@ Pick checks relevant to the change. Use one or two locations per run and avoid g
 | Grid and cache | Zoom into a ridge, enable sample markers, zoom out and return. Inspect Min/Max and API reuse. Repeat with another field. The cache should reuse matching points without mixing models |
 | History | Select 14 days and show daily precipitation on the map. Compare the full period with the daily values. Verify local midnight and a missing day with a fixture |
 | Imagery | Inspect Niseko and another region. Check the displayed source, acquisition time, range, units and missing coverage. Simulate a failed request locally instead of exhausting a live quota |
-| 3D and ski data | Enable terrain, rotate and return to 2D. Toggle lifts and pistes independently. Check that the selected point, map credits and legend survive |
+| 3D and ski data | Enable terrain, rotate and return to 2D. Toggle lifts, pistes, freeride and ski touring independently. Check that the selected point, map credits and legend survive |
 | Offline | Save a 10 km area, reopen it in airplane mode, then reconnect and cancel a refresh. The earlier saved copy must still open. Test upgrades from an old pack when changing storage or the worker |
 
 ## Refresh the ski database
@@ -44,7 +44,7 @@ Pick checks relevant to the change. Use one or two locations per run and avoid g
 3. Run the builder from the repository root in a clean branch. Replace the example path and date with those of the source build.
 
 ```sh
-node scripts/build-ski.mjs ../ski-input 2026-12-13
+node scripts/build-ski.mjs ../ski-input 2026-12-14
 node --test tests/ski-map.test.cjs
 ```
 

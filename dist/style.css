@@ -3044,11 +3044,14 @@ body.disconnected .search,
 }
 .resort-bar {
   display: grid;
-  grid-template-columns: 1fr 1.1fr 28px;
+  grid-template-columns: 1fr 1.15fr 28px;
   align-items: center;
   gap: 6px;
 }
 .resort-bar button {
+  gap: 5px;
+  padding: 3px;
+  white-space: nowrap;
   border: 1px solid #465b56;
   border-radius: 8px;
   min-height: 33px;
@@ -3069,6 +3072,9 @@ body.disconnected .search,
   height: 17px;
 }
 #skiKey {
+  grid-column: 3;
+  grid-row: 1 / 3;
+  align-self: stretch;
   border-color: transparent;
   color: var(--muted);
 }
@@ -3152,7 +3158,7 @@ body.disconnected .search,
   margin: 14px 0;
   color: var(--fg);
 }
-.ski-key-line i {
+.ski-key-line i:not(.ski-swatch) {
   display: block;
   width: 52px;
   height: 7px;
@@ -3163,6 +3169,14 @@ body.disconnected .search,
   border-left: 5px solid white;
   border-right: 5px solid white;
 }
+.ski-swatch {
+  display: block;
+  width: 15px;
+  border-top: 3px dashed;
+}
+.ski-key-line .ski-swatch { width: 52px; }
+.ski-swatch.freeride { color: #f27d13; }
+.ski-swatch.touring { color: #bf89ff; }
 .ski-grades {
   width: 100%;
   margin: 12px 0;
@@ -3536,9 +3550,6 @@ body.disconnected .search,
   }
   .model-res strong {
     font-size: 0.82rem;
-  }
-  #miniModel {
-    padding: 5px 9px;
   }
 }
 
@@ -4059,19 +4070,14 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
     transform: none;
     max-width: none;
     width: auto;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 1fr auto auto auto;
-    container: map-status / size;
     gap: 4px;
   }
   #activity { grid-area: 2 / 1 / 3 / -1; padding: 4px 8px; font-size: 0.73rem; }
   #modelNotice { grid-area: 3 / 1 / 4 / -1; }
   #pastRetry { grid-area: 4 / 1 / 5 / -1; width: auto; }
-  .map-key {
-    grid-area: 1 / 2 / -1 / -1;
-    align-self: start;
-    margin-top: 48px;
-  }
+  .map-key { display: contents; }
   #atlas #smallLegend {
     position: absolute;
     bottom: 0;
@@ -4087,7 +4093,6 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
   #smallLegend .ticks { font-size: 0.67rem; line-height: 1.1; color: #e3ebe9; }
   #smallLegend .jma-ticks { height: 12px; }
   #smallLegend .compact-grid { display: none; }
-  #miniModel { font-size: 0.8rem; min-height: 38px; padding: 5px 11px; gap: 0; }
   #skiCredit {
     bottom: 1px;
     left: 46%;
@@ -4119,14 +4124,6 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
   .leaflet-control-attribution { line-height: 1.15 !important; }
   #mapScale { bottom: 5px; }
   #pastStamp { white-space: normal; }
-}
-/* Keep alerts beside the model shortcut in a short landscape view. */
-@container map-status (max-height: 220px) {
-  #activity, #modelNotice, #pastRetry { grid-column-end: 2; }
-}
-@media (max-width: 600px) {
-  #atlas:has(#toolBar:not([hidden])) .map-key, .terrain-view .map-key { margin-top: 96px; }
-  #atlas.terrain-view:has(#toolBar:not([hidden])) .map-key { margin-top: 144px; }
 }
 @media (max-width: 370px) {
   #atlas { --key-width: 144px; }

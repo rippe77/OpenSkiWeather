@@ -61,11 +61,11 @@ const modelChooser = (() => {
         : '';
     $('modelThrough').hidden = !(last && m !== best && !pastMap);
     const compact = $('miniModel');
-    compact.textContent = smallScreen.matches ? 'Model' : m.name;
+    compact.textContent = m.name;
     compact.setAttribute('aria-label', 'Model · ' + m.name);
     compact.title = m.name;
     $('modelTitle').textContent = smallScreen.matches ? 'Weather model · ' + m.name : 'Weather model';
-    compact.hidden = offlineMode;
+    compact.hidden = offlineMode || smallScreen.matches;
     if (m !== best && m.domain && !offlineMode) {
       const [w, t, e, s] = box();
       const edge = [

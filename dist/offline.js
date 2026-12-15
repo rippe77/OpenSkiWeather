@@ -205,11 +205,13 @@ async function saveArea(previous = null) {
       nodes = [],
       tasks = [];
     let ski = previous?.ski ?? null,
+      skiVersion = previous?.skiVersion,
       skiFailed = false;
     tasks.push(async () => {
       try {
         const features = await skiData.load(area.bounds, () => !signal.aborted);
         ski = features.map((f) => f.record);
+        skiVersion = skiData.packVersion;
       } catch {
         signal.throwIfAborted();
         skiFailed = true;
@@ -267,6 +269,7 @@ async function saveArea(previous = null) {
       place: p,
       area,
       ski,
+      skiVersion,
       tiles,
       row,
       grid: surfaceFor(area.plan, nodes, false, at),
@@ -293,6 +296,7 @@ async function saveArea(previous = null) {
     if (
       !check ||
       check.at !== at ||
+      check.skiVersion !== skiVersion ||
       check.ski?.length !== ski?.length ||
       Object.keys(check.tiles).length !== area.tiles.length ||
       check.grid.nodes.length !== area.points.length

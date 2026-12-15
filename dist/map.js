@@ -709,6 +709,34 @@ function software3D() {
   syncTerrain();
   relief.load();
 }
+function bindTerrainEvents() {
+  // MapLibre 5 returns a subscription from each on() call.
+  gl.on('movestart', startMove);
+  gl.on('moveend', cameraMoved);
+  gl.on('resize', cameraMoved);
+  gl.on('idle', () => {
+    if (glReady && !movingMap) {
+      skiMap.labels();
+      mapTools.draw();
+    }
+    if (!glReady || movingMap || !weatherMesh || (!pastMap && !weatherLayers().length)) return;
+    // The last DEM tiles can change the projection after movement.
+    if (weatherMesh.settled) return;
+    weatherMesh = null;
+    drawField();
+    if (weatherMesh) weatherMesh.settled = true;
+  });
+  gl.on('pitchend', () => {
+    $('tilt').value = gl.getPitch();
+  });
+  gl.on('click', (e) => pinInspection(L.latLng(e.lngLat.lat, e.lngLat.lng)));
+  gl.on('error', (e) => {
+    if (e.sourceId === 'heights') {
+      demNote = 'Some terrain tiles unavailable';
+      activity();
+    }
+  });
+}
 async function toggle3D() {
   if (offlineMode) return;
   if (glReady || relief || glLoading) {
@@ -799,31 +827,7 @@ async function toggle3D() {
     $('camera3d').hidden = false;
     $('dimension').disabled = false;
     $('dimension').setAttribute('aria-pressed', 'true');
-    gl.on('movestart', startMove)
-      .on('moveend', cameraMoved)
-      .on('resize', cameraMoved)
-      .on('idle', () => {
-        if (glReady && !movingMap) {
-          skiMap.labels();
-          mapTools.draw();
-        }
-        if (!glReady || movingMap || !weatherMesh || (!pastMap && !weatherLayers().length)) return;
-        // The last DEM tiles can change the projection after movement.
-        if (weatherMesh.settled) return;
-        weatherMesh = null;
-        drawField();
-        if (weatherMesh) weatherMesh.settled = true;
-      })
-      .on('pitchend', () => {
-        $('tilt').value = gl.getPitch();
-      });
-    gl.on('click', (e) => pinInspection(L.latLng(e.lngLat.lat, e.lngLat.lng)));
-    gl.on('error', (e) => {
-      if (e.sourceId === 'heights') {
-        demNote = 'Some terrain tiles unavailable';
-        activity();
-      }
-    });
+    bindTerrainEvents();
     pin();
     syncTerrain();
     cameraMoved();

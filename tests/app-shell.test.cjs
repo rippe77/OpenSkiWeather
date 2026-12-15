@@ -56,6 +56,26 @@ test('Offline installation covers every local page dependency and app icon', asy
   for (const icon of manifest.icons) assert.ok(cached.has(icon.src), icon.src);
 });
 
+test('Saved map controls resolve SVG symbols from the cached sprite', async () => {
+  const scope = 'https://example.test/mountains/';
+  const handlers = {};
+  const self = {
+    registration: { scope },
+    location: new URL(scope),
+    clients: { get: async () => ({ url: scope + '?offline=latest' }) },
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+  };
+  const caches = { open: async () => ({ match: async (key) => key }) };
+  vm.runInNewContext(read('sw.js'), { self, caches, URL });
+  let response;
+  handlers.fetch({
+    request: new Request(scope + 'vendor/icons.svg#info'),
+    clientId: 'offline',
+    respondWith: (p) => { response = p; },
+  });
+  assert.equal(await response, scope + 'vendor/icons.svg');
+});
+
 test('The folded phone clock distinguishes dates in the forecast zone, including after midnight', () => {
   const format = vm.runInNewContext(read('weather.js') + '\nphoneTimeLabel', {
     weatherCache: { lifetime: 3600000 }, URLSearchParams,

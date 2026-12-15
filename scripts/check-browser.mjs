@@ -42,6 +42,8 @@ async function checkBuild(page) {
   assert.equal(await version.getAttribute('title'), revision);
   await Promise.all([page.waitForEvent('load'), reload.click()]);
   assert(await page.locator('#about').isHidden());
+  await page.waitForSelector('#skiTouring[aria-pressed="true"]', {state:'attached'});
+  assert.equal(await page.locator('#skiFreeride').getAttribute('aria-pressed'), 'true');
 }
 
 async function checkMap(page, context, width) {
@@ -61,12 +63,10 @@ async function checkMap(page, context, width) {
     assert(await page.locator('#now').isHidden());
     assert.match(await button.innerText(), /^\d\d:\d\d$/);
     assert(folded.width < width / 2 && folded.height <= 44);
-    const model = await page.locator('#miniModel').boundingBox();
+    assert(await page.locator('#miniModel').isHidden());
     const key = await page.locator('#smallLegend').boundingBox();
     const ramp = await page.locator('#smallLegend .ramp').boundingBox();
     const ticks = page.locator('#smallLegend .ticks span');
-    assert.equal(await page.locator('#miniModel').innerText(), 'Model');
-    assert(model.y + model.height < folded.y / 2);
     assert(folded.x < 16 && folded.x + folded.width < key.x);
     assert(width - key.x - key.width < 16 && ramp.width > ramp.height);
     assert.equal(key.y + key.height, folded.y + folded.height);
@@ -80,9 +80,11 @@ async function checkMap(page, context, width) {
     assert.deepEqual(await page.locator('#smallLegend').boundingBox(), key);
     await button.tap();
     assert(await page.locator('#time').isHidden());
-    await page.tap('#miniModel');
+    await page.tap('#layersToggle');
+    await page.tap('#modelButton');
     await page.waitForSelector('#modelsDialog[open]');
     await page.keyboard.press('Escape');
+    if (await page.locator('#hideLayers').isVisible()) await page.tap('#hideLayers');
   } else assert(await page.locator('#time').isVisible());
 
   const before = await page.evaluate(() => place.slice(2, 4));
@@ -113,6 +115,22 @@ async function checkMap(page, context, width) {
   await page.waitForFunction(() => place[2] === 46.8 && place[3] === 9.8);
   assert.match(await page.locator('#toolStatus').innerText(), /18 m/);
   await page.click('#endTool');
+
+  // Both route types are mapped around Chamonix in the local snapshot.
+  await page.evaluate(() => map.setView([45.93, 6.87], 12, {animate: false}));
+  if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
+  for (const id of ['skiLifts', 'skiRuns', 'skiFreeride', 'skiTouring']) {
+    const control = page.locator('#' + id);
+    const wasOn = ['skiLifts', 'skiRuns'].includes(id);
+    assert.equal(await control.getAttribute('aria-pressed'), String(wasOn));
+    await control.click();
+    assert.equal(await control.getAttribute('aria-pressed'), String(!wasOn));
+  }
+  await page.waitForSelector('#skiCredit');
+  await page.click('#skiKey');
+  assert.match(await page.locator('#skiGuide').innerText(), /ascents only/);
+  await page.click('#closeSki');
+  if (mobile) await page.click('#hideLayers');
 }
 
 async function checkLiveCache(page) {
