@@ -132,7 +132,7 @@ The map samples the current view at a spacing suited to the model. It aligns reg
 
 Fine can use thousands of weighted API calls for a wide view. Choose **Base** to stop extra requests. A smaller field list lowers data transfer and can reduce weighted calls. Switching to a new field may still need another request.
 
-**Quota pause** reserves room for navigation and point forecasts. Sampling resumes automatically when capacity returns. Select **Retry** to continue the current view despite the browser's hourly or daily estimate. If the minute reserve is reached, a click tries just one location. An Open-Meteo rate limit (HTTP 429) pauses sampling again and disables Retry during the countdown. The usage estimate stays intact.
+**Quota pause** reserves room for navigation and point forecasts. Sampling resumes automatically when capacity returns. Select **Quota pause** or its circular arrow to retry the current view despite the browser's hourly or daily estimate. If the minute reserve is reached, a click tries just one location. An Open-Meteo rate limit (HTTP 429) pauses sampling again. A countdown replaces the arrow until you can retry. The usage estimate stays intact.
 
 Select the sample count to reveal the locations. **Min** and **Max** centre the map on the lowest and highest available samples in the view, including points under the panels. A local peak between samples can still be missed. Zooming cannot increase the forecast model’s native resolution.
 

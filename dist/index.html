@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=24" />
+    <link rel="stylesheet" href="style.css?v=25" />
   </head>
   <body>
     <header>
@@ -278,7 +278,7 @@
             <div class="grid-range">
               <button id="gridMin">Min <b>—</b></button><button id="gridMax">Max <b>—</b></button>
             </div>
-            <div class="between grid-status">
+            <div class="between">
               <button
                 id="gridDots"
                 aria-pressed="false"
@@ -288,7 +288,7 @@
                 <span id="gridCount">Samples</span></button
               ><span id="gridState"></span>
               <button type="button" id="gridRetry" aria-describedby="gridState" hidden>
-                <span>Quota pause</span><strong id="gridRetryAction">Retry</strong>
+                Quota pause <i data-icon="rotate-cw"></i><strong id="gridRetryTime"></strong>
               </button>
             </div>
           </section>
@@ -594,7 +594,7 @@
                 <a href="https://open-meteo.com/en/pricing" target="_blank" rel="noopener">Open-Meteo free plan</a>.
                 Cancelled or failed attempts may count. Place searches and other providers have separate limits.</p>
               <p>Grid detail pauses before the limits to leave room for a new view or a tapped point.
-                Use Retry in Layers to try the current view again. A rate limit from Open-Meteo starts a countdown.
+                Select Quota pause in Layers to retry the current view. A rate limit from Open-Meteo starts a countdown.
                 Choose Base under Layers to stop extra sampling and keep matching cached points.</p>
             </details>
           </section>
@@ -902,7 +902,7 @@
         Auto adds samples across the map in small batches. Fine works towards 8 × 8 samples per base cell
         where the model allows. A wide view can take several minutes and cost thousands of API calls.
         Base uses the initial grid and compatible cached samples. Changing layers fetches missing fields.
-        During a quota pause, select Retry to continue sampling this view. If Open-Meteo limits requests,
+        Select Quota pause to retry sampling this view. If Open-Meteo limits requests,
         wait for the countdown to finish. Choose Readout in Map layers to customise
         the values shown when you hover or tap.
       </p>
@@ -949,7 +949,7 @@
     <script src="history-map.js?v=23"></script>
     <script src="offline.js?v=16"></script>
     <script src="vendor/delaunator.min.js"></script>
-    <script src="grid-detail.js?v=24"></script>
+    <script src="grid-detail.js?v=25"></script>
     <script src="ski-data.js?v=19"></script>
     <script src="ski-map.js?v=19"></script>
     <script src="model-chooser.js?v=16"></script>

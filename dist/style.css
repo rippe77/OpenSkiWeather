@@ -3061,36 +3061,20 @@ body.disconnected .search,
   color: var(--lime);
   font-size: 0.75rem;
 }
-.grid-status {
-  min-height: 44px;
-}
-.grid-status:has(#gridRetry:not([hidden])) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 4px;
-}
-.grid-status:has(#gridRetry:not([hidden])) #gridDots {
-  justify-self: start;
-  padding: 2px 0;
-}
 #gridRetry {
-  grid-area: 1 / 2 / 3 / 3;
   scroll-margin-block: 8px;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 100px;
-  min-height: 44px;
-  padding: 4px 7px;
-  background: #293e37;
-  color: #e2ede7;
-  border: 1px solid #49624f;
-  border-radius: 7px;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 6px;
+  color: var(--lime);
   font-size: 0.75rem;
+  white-space: nowrap;
 }
-#gridRetry strong { color: var(--lime); font-size: 0.81rem; }
-#gridRetry:hover:enabled { background: #344c42; border-color: var(--lime); }
-#gridRetry:disabled { opacity: 1; background: transparent; color: var(--muted); }
-#gridRetry:disabled strong { color: var(--fg); }
+#gridRetry .ico { width: 16px; height: 16px; }
+#gridRetry:hover:enabled { background: #344c42; }
+#gridRetry:disabled { opacity: 1; color: var(--muted); }
+#gridRetry:disabled .ico, #gridRetryTime:empty { display: none; }
+#gridRetryTime { color: var(--fg); }
 .compact-grid {
   border-top: 1px solid var(--line);
   padding-top: 4px;
@@ -3108,7 +3092,7 @@ body.disconnected .search,
   .compact-grid {
     font-size: 0.72rem;
   }
-  #gridDots {
+  #gridDots, #gridRetry {
     min-height: 32px;
   }
 }

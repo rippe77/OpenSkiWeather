@@ -116,16 +116,19 @@ const gridDetail = (() => {
   function renderStatus() {
     const paused = !offlineMode && note === 'Quota pause';
     const seconds = paused && apiMonitor.paused('Weather');
-    $('gridState').textContent = offlineMode ? 'Saved grid' : paused ?
+    const state = $('gridState');
+    state.hidden = paused;
+    state.textContent = offlineMode ? 'Saved grid' : paused ?
       (seconds ? 'Open-Meteo · 429' : quotaReason) : note;
     const button = $('gridRetry');
     button.hidden = !paused;
     button.disabled = !paused || !!seconds;
     if (!paused) return;
     const remaining = seconds >= 120 ? Math.ceil(seconds / 60) + ' min' : seconds + ' s';
-    $('gridRetryAction').textContent = seconds ? 'Retry in ' + remaining : 'Retry';
-    button.title = seconds ? 'Open-Meteo has requested a wait before the next request.' :
-      'Retry missing samples for this view without clearing the usage estimate.';
+    $('gridRetryTime').textContent = seconds ? remaining : '';
+    button.ariaLabel = seconds ? 'Quota pause. Retry in ' + remaining : 'Quota pause. Retry';
+    button.title = state.textContent + (seconds ? ' · Retry in ' + remaining :
+      ' · Retry missing samples for this view without clearing the usage estimate.');
   }
   function delay(ms, signal, interruptible = false) {
     return new Promise((resolve) => {
@@ -434,7 +437,7 @@ const gridDetail = (() => {
       .filter((p) => Number.isFinite(p.value) && (!(glReady || relief) || position(p)))
       .sort((a, b) => b.value - a.value);
     const total = ordered.length;
-    const count = total + ' sample' + (total === 1 ? '' : 's') + ' in view';
+    const count = total + ' sample' + (total === 1 ? '' : 's');
     const spacing = surface.km ? ' · ' + fmt(surface.km, 1) + ' km base' : '';
     $('modelGrid').textContent = surface.layout
       ? (surface.step === 1 ? 'Model grid' : 'Every ' + surface.step + ' cells') + spacing
@@ -449,7 +452,7 @@ const gridDetail = (() => {
       ' · ' +
       style.label +
       ' · ' +
-      count +
+      count + ' in view' +
       spacing +
       ' · ' +
       surface.nodes.filter(Boolean).length +
@@ -457,7 +460,7 @@ const gridDetail = (() => {
     $('apiGrid').hidden = false;
     $('gridControls').hidden = false;
     $('gridModes').hidden = offlineMode;
-    $('gridCount').textContent = count;
+    $('gridCount').textContent = note === 'Quota pause' ? count : count + ' in view';
     renderStatus();
     $('gridProgress').hidden = offlineMode || !progress;
     if (progress) {
