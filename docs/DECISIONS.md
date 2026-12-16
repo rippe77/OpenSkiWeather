@@ -38,6 +38,8 @@ Waiting for every batch left the map blank on slow connections. Show one partial
 
 Repeated pans and page reloads can download the same large radar scan. Cache timestamped weather images and selected station responses separately from offline packs. Use the full request identity and retain acquisition metadata for validation. A disk hit keeps its original deadline. Exclude warning feeds and personal nowcast queries from the live disk cache. Honour shorter provider cache rules, discard failed reads and keep the map working when device storage is unavailable. See [live cache tests](../tests/live-cache.test.cjs) and the [browser checks](../scripts/check-browser.mjs).
 
+Prepare one frame ahead during image playback, including any coverage mask or worker projection. Commit pixels, observation time, model hour and inspection values together. A delayed frame extends the previous display interval. Pause, camera movement and a new selection must invalidate superseded work. Keep transparent pixels transparent when replacing the previous frame. For forecasts and history the grid already contains multiple times, so draw each complete colour field in one pass. See [playback tests](../tests/imagery.test.cjs).
+
 ## Explain which data the skier is seeing
 
 | Question | Decision and check |

@@ -1,7 +1,7 @@
 'use strict';
 // This worker is installed on demand. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-19';
+const version = 'luode-shell-20';
 const assets = [
   './',
   'openskiweather.svg',
@@ -21,7 +21,7 @@ const assets = [
   'api-monitor.js?v=12',
   'weather.js?v=14',
   'relief.js?v=12',
-  'map.js?v=16',
+  'map.js?v=20',
   'forecast.js?v=14',
   'history.js?v=10',
   'history-map.js?v=17',
@@ -44,7 +44,7 @@ const assets = [
   'radar-worker.js?v=12',
   'vendor/geotiff.js?v=10',
   'vendor/proj4.js?v=10',
-  'imagery.js?v=12',
+  'imagery.js?v=20',
   'map-tools.js?v=19',
   'app.js?v=19',
 ];

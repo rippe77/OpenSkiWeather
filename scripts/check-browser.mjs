@@ -235,6 +235,56 @@ async function checkLiveCache(page) {
   await page.click('#apiClose');
 }
 
+async function checkPlayback(page, origin) {
+  const end = Math.floor(Date.now() / 600000) * 600;
+  const past = ['first', 'second', 'last'].map((id, i) => ({
+    path: '/v2/radar/' + id, time: end - (2 - i) * 600,
+  }));
+  const images = await page.evaluate(() => ['#ff0000', '#00ff00', '#0000ff', null].map(colour => {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 512;
+    if (colour) {
+      const ctx = tile.getContext('2d');
+      ctx.fillStyle = colour;
+      ctx.fillRect(0, 0, 512, 512);
+    }
+    return tile.toDataURL().split(',')[1];
+  }));
+  const headers = {'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store'};
+  const gate = Promise.withResolvers();
+  await page.route('https://api.rainviewer.com/**', route =>
+    route.fulfill({headers, json: {radar: {past}}}));
+  await page.route('https://tilecache.rainviewer.com/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    const i = past.findIndex(frame => path.startsWith(frame.path + '/'));
+    if (i === 0) await gate.promise;
+    return route.fulfill({headers, contentType: 'image/png', body: Buffer.from(images[i] ?? images[3], 'base64')});
+  });
+  await page.goto(origin + '/?live=radar&area=finland');
+  await page.waitForSelector('#jmaCanvas:visible');
+  if (await page.locator('#jmaPlay').isHidden()) await page.click('[aria-controls="jmaRail"]');
+  const state = () => page.evaluate(() => {
+    const canvas = document.getElementById('jmaCanvas');
+    return {
+      hidden: canvas.hidden, stamp: document.getElementById('jmaStamp').textContent,
+      pixel: [...canvas.getContext('2d').getImageData(10, 10, 1, 1).data],
+    };
+  });
+  const latest = await state();
+  assert.deepEqual(latest.pixel, [0, 0, 255, 255]);
+  try {
+    await Promise.all([page.waitForRequest('**/v2/radar/first/**'), page.click('#jmaPlay')]);
+    assert.deepEqual(await state(), latest);
+  } finally {
+    gate.resolve();
+  }
+  await page.waitForFunction(() => document.getElementById('jmaScrub').value === '0');
+  const first = await state();
+  assert.deepEqual(first.pixel, [255, 0, 0, 255]);
+  assert.notEqual(first.stamp, latest.stamp);
+  await page.click('#jmaPlay');
+}
+
 async function check(browser, origin, width) {
   const context = await browser.newContext({
     viewport: {width, height: 820}, hasTouch: width < 500, isMobile: width < 500,
@@ -272,7 +322,8 @@ async function check(browser, origin, width) {
   await checkBuild(page);
   console.log(width + 'px · Map controls and build checks passed. Checking persistent storage and provider filters.');
   await checkLiveCache(page);
-  console.log(width + 'px · Cache and diagnostics passed. Checking offline startup.');
+  await checkPlayback(page, origin);
+  console.log(width + 'px · Cache, diagnostics and image playback passed. Checking offline startup.');
   await page.evaluate(async () => {
     await navigator.serviceWorker.register('./sw.js', {scope:'./'});
     await Promise.race([

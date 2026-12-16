@@ -1,0 +1,147 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+// Hold the projection worker at a known frame and advance only the playback clock.
+async function viewer(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const rows = [300, 600, 3900].map(t => ({ t, run: t, prefix: String(t) }));
+  const elements = {}, requests = [];
+  const $ = id => elements[id] ??= {
+    style: {}, classList: { toggle() {} }, setAttribute(k,v) { this[k] = v; },
+    removeAttribute(k) { delete this[k]; }, replaceChildren() {},
+    getContext() { return { drawImage(m) { elements.jmaCanvas.value = m.value; } }; },
+  };
+  const env = {
+    URLSearchParams, Date, performance: { now: Date.now }, location: {}, $,
+    setTimeout, clearTimeout, setInterval, clearInterval,
+    window: { addEventListener() {} }, document: { addEventListener() {}, createElement: () => ({style: {}}) },
+    jmaData: { products: {}, covers: () => false }, livePanel: { moving() {} },
+    liveData: { products: { scan: { name: 'Scan' } } },
+    localMaps: {
+      products: { scan: { id: 'scan', name: 'Scan', local: true, phase: 'Radar', raw: true, maxAge: 1800 } },
+      frames: async () => rows, reset() {},
+      raster(s, frame) {
+        const { promise, resolve, reject } = Promise.withResolvers();
+        requests.push({ time: frame.t, reject, finish: () => resolve({
+          m: { value: frame.t, width: 1, height: 1, read: () => frame.t,
+            getContext: () => ({ getImageData: () => ({data: [0,0,0,255]}) }) },
+          plan: { units: 1, left: 0, top: 0 },
+        }) });
+        return promise;
+      },
+    },
+    map: {
+      getCenter: () => ({lat: 60, lng: 24}), getZoom: () => 1,
+      getSize: () => ({x: 1,y: 1}), getPixelOrigin() {},
+      containerPointToLayerPoint: () => ({ add: () => ({x: 0, y: 0}) }),
+    },
+    active: new Set(['scan']), layer: 'scan', opacity: {scan: 1}, clock: String, world: () => [0,0],
+    stampTime: () => env.imageHour, imageHour: null, stop() {}, show() {}, icon: String, box: () => [],
+    glReady: false, relief: null, offlineMode: false, pastMap: null, movingMap: false, inspection: null,
+  };
+  const api = vm.runInNewContext(fs.readFileSync(__dirname + '/../dist/imagery.js','utf8') +
+    '\nimageryMap', env);
+  const tick = async (ms = 0) => {
+    t.mock.timers.tick(ms);
+    await new Promise(setImmediate);
+  };
+  api.setup();
+  api.sync();
+  await tick();
+  await tick();
+  requests[0].finish();
+  await tick();
+  function visible(time) {
+    assert.equal($('jmaCanvas').hidden, false);
+    assert.equal($('jmaCanvas').value, time);
+    assert.equal($('jmaStamp').textContent, time + ' UTC');
+    assert.equal(env.imageHour, Math.floor(time / 3600) * 3600);
+    assert.equal(api.reading({}), 'Scan · ' + time);
+  }
+  visible(3900);
+  return { $, requests, visible, api, tick };
+}
+
+test('Playback prepares one complete frame ahead and never separates the picture from its clock', async t => {
+  const { $, requests, visible, tick } = await viewer(t);
+  $('jmaPlay').onclick();
+  await tick();
+  visible(3900);
+  requests[1].finish();
+  await tick();
+  await tick();
+  visible(300);
+  assert.deepEqual(requests.map(r => r.time), [3900, 300, 600]);
+  await tick(1150);
+  visible(300);
+  requests[2].finish();
+  await tick();
+  visible(600);
+  await tick();
+  requests[3].finish();
+  await tick(900);
+  visible(600);
+  await tick(50);
+  visible(3900);
+  assert.equal(requests.length, 4);
+});
+
+test('Pause, superseded scrubs and movement prevent stale frames from appearing', async t => {
+  const { $, requests, visible, api, tick } = await viewer(t);
+  $('jmaPlay').onclick();
+  await tick();
+  api.pause();
+  requests[1].finish();
+  await tick(1200);
+  visible(3900);
+  const scrub = i => $('jmaScrub').oninput({target: {value: i}});
+  scrub(0);
+  await tick(110);
+  scrub(1);
+  await tick(110);
+  requests[3].finish();
+  await tick();
+  requests[2].finish();
+  await tick();
+  visible(600);
+  scrub(0);
+  await tick(110);
+  api.moving();
+  requests[4].finish();
+  await tick();
+  assert.equal($('jmaCanvas').hidden, true);
+});
+
+test('Pausing also cancels a fully prepared frame waiting for its display time', async t => {
+  const { $, requests, visible, tick } = await viewer(t);
+  $('jmaPlay').onclick();
+  await tick();
+  requests[1].finish();
+  await tick();
+  await tick();
+  requests[2].finish();
+  await tick();
+  $('jmaPlay').onclick();
+  await tick(1200);
+  visible(300);
+  assert.equal(requests.length, 3);
+});
+
+test('A failed animation frame stops playback with the preceding time and a retry action', async t => {
+  const { $, requests, visible, tick } = await viewer(t);
+  $('jmaPlay').onclick();
+  await tick();
+  requests[1].reject(Error('missing scan'));
+  await tick(2000);
+  visible(3900);
+  assert.equal($('jmaRetry').hidden, false);
+  assert.equal($('jmaPlay').innerHTML, 'play');
+  $('jmaRetry').onclick();
+  await tick();
+  assert.equal(requests[2].time, 300);
+  requests[2].finish();
+  await tick();
+  visible(300);
+});

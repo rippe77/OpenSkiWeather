@@ -328,28 +328,23 @@ const patchy = new Set([
 ]);
 function drawField() {
   layerSupport.sync();
-  clearSurface();
   missingNote = '';
   const surfaceGrid = pastMap ? pastMap.grid : grid;
   const enabled = pastMap ? [pastMap.metric] : weatherLayers();
-  if (!surfaceGrid || movingMap || relief?.adjusting || !enabled.length) {
+  const size = map.getSize();
+  if (!surfaceGrid || movingMap || relief?.adjusting || !enabled.length || !size.x || !size.y) {
+    clearSurface();
     activity();
     return;
   }
-  const size = map.getSize();
+  gridDetail.clear();
+  cancelAnimationFrame(raf);
   W = size.x;
   H = size.y;
-  if (!W || !H) return;
   const terrainView = Boolean(glReady || relief);
   const step = terrainView ? Math.max(12, Math.ceil(Math.max(W, H) / 145)) : 8;
   cols = Math.ceil(W / step) + 1;
   rows = Math.ceil(H / step) + 1;
-  field.width = cols;
-  field.height = rows;
-  const dpr = terrainView ? Math.min(1, 1800 / Math.max(W, H)) : Math.min(window.devicePixelRatio || 1, 2);
-  particles.width = W * dpr;
-  particles.height = H * dpr;
-  pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const historic = pastMap && pastStyle();
   const stamp = stampTime(),
     readNode = historic ? (row) => pastValue(row, pastMap.metric) : (row) => weatherNode(row, stamp, enabled);
@@ -421,16 +416,28 @@ function drawField() {
       ? 'History unavailable for this date'
       : unavailable.map((id) => defs[id][0]).join(', ') + ' unavailable at this time';
   activity();
+  // Forecast hours and history days are already in the grid. Replace all
+  // pixels (including new gaps) together without clearing the previous field.
+  if (field.width !== cols) field.width = cols;
+  if (field.height !== rows) field.height = rows;
   fctx.putImageData(img, 0, 0);
-  if (!animationLayer()) return;
-  const animated = enabled.filter((_, i) => available[i]);
+  const animated = animationLayer() ? enabled.filter((_, i) => available[i]) : [];
   const modes = [
     animated.findLast((k) => k === 'wind' || k === 'gust'),
     animated.findLast((k) => k === 'precip' || k === 'snow'),
   ].filter(Boolean);
   // A new detail batch changes the field without changing the camera.
   // Keep the existing particle trails while the samples arrive.
-  if (!modes.length) return;
+  if (!modes.length) {
+    pctx.resetTransform();
+    pctx.clearRect(0, 0, particles.width, particles.height);
+    return;
+  }
+  const dpr = terrainView ? Math.min(1, 1800 / Math.max(W, H)) : Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.floor(W * dpr), height = Math.floor(H * dpr);
+  if (particles.width !== width) particles.width = width;
+  if (particles.height !== height) particles.height = height;
+  pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const key = [W, H, currentModel.id, ...modes].join('/');
   if (trackKey !== key) {
     trackKey = key;

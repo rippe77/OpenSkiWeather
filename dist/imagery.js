@@ -6,7 +6,7 @@ const imageryMap = (() => {
   const params = new URLSearchParams(location.search);
   const local = Object.keys(jmaData.products).find((id) => id.slice(3).toLowerCase() === params.get('jma'));
   const shortcut = local || Object.keys(liveData.products).find((id) => id === params.get('live'));
-  let source = null, lastMask, rateLimited;
+  let source = null, lastMask, lastFrame;
   const zoom = () => glReady ? gl.getZoom() + 1 : map.getZoom();
   function feed(id) {
     const p = glReady ? gl.getCenter() : map.getCenter();
@@ -15,8 +15,8 @@ const imageryMap = (() => {
   const catalogs = new Map();
   const canvas = $('jmaCanvas'), glName = 'jma-weather';
   let key, product, frames = [], index = -1, live = true, snowHours = 3;
-  let previous = 'wind', available = false, session = 0, paintId = 0, lastCheck = 0;
-  let timer, delay, loading = false, timelineWarning = '', lastOverlay, lastPlan;
+  let previous = 'wind', available = false, session = 0, lastCheck = 0;
+  let playing = false, pending, retryFrame, timelineWarning = '', lastOverlay, lastPlan;
   const zone = () => source ? ' UTC' : ' JST';
   const displayTime = (s, day = false) => clock(s, source ? 'UTC' : 'Asia/Tokyo', {
     ...(day ? { day: 'numeric', month: 'short' } : {}),
@@ -53,39 +53,36 @@ const imageryMap = (() => {
     $('jmaLive').onclick = () => {
       pause();
       live = true;
-      if (frames.length) select(latest(), false);
+      if (frames.length) select(latest());
       if (Date.now() - lastCheck > 60000) refresh();
     };
     $('jmaRetry').onclick = () => {
+      pause();
+      if (retryFrame && frames.includes(retryFrame)) return select(frames.indexOf(retryFrame));
       catalogs.clear();
       refresh();
     };
     $('jmaScrub').oninput = (e) => {
       pause();
-      select(+e.target.value, false, 105);
+      select(+e.target.value, 105);
     };
     $('jmaPlay').onclick = () => {
-      if (timer) return pause();
-      if (!frames.length) return;
+      if (playing) return pause();
+      if (!frames.length || movingMap || document.hidden) return;
+      playing = true;
       $('jmaPlay').innerHTML = icon('pause');
       $('jmaPlay').setAttribute('aria-label', source ? 'Pause observation animation' : 'Pause JMA animation');
-      if (index >= frames.length - 1) select(0, true);
-      timer = setInterval(() => {
-        if (loading || movingMap || (frames[index + 1] && warming)) return;
-        if (index >= frames.length - 1) return pause();
-        select(index + 1, true);
-      }, 950);
-      if (!loading) warmNext();
+      if (!pending) advance(true);
     };
     setInterval(() => {
-      if (key && !document.hidden && !timer && !pastMap && !movingMap &&
+      if (key && !document.hidden && !playing && !pastMap && !movingMap &&
           Date.now() - lastCheck >= (source || product.path === 'snow' ? 300000 : 60000)) refresh();
     }, 30000);
     window.addEventListener('online', () => { if (key) refresh(); });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) pause();
       else if (key && Date.now() - lastCheck > 60000) refresh();
-      else if (key && !lastOverlay && !loading) draw();
+      else if (key && !lastOverlay && !pending) draw();
     });
   }
   function region() {
@@ -127,8 +124,8 @@ const imageryMap = (() => {
     }
   }
   function pause() {
-    clearInterval(timer);
-    timer = null;
+    playing = false;
+    if (pending?.play) cancelDraw();
     $('jmaPlay').innerHTML = icon('play');
     $('jmaPlay').setAttribute('aria-label', source ? 'Play observation animation' : 'Play JMA animation');
   }
@@ -250,7 +247,7 @@ const imageryMap = (() => {
     const token = ++session;
     lastCheck = Date.now();
     const results = await Promise.allSettled(source?.local ? [localMaps.frames(source)] : (source ? [source.url] : indices(product)).map(list));
-    if (token !== session || !key || timer) return;
+    if (token !== session || !key || playing) return;
     const data = results.flatMap((r) => r.value || []);
     const next = source ? data : times(product, data);
     if (!next.some(f=>f.run===f.t) || Date.now() / 1000 - next.findLast((f) => f.run === f.t).t >
@@ -262,7 +259,6 @@ const imageryMap = (() => {
       return;
     }
     const selectedTime = frames[index]?.t || targetTime;
-    const oldPrefix = frames[index]?.prefix;
     frames = next;
     const current = latest();
     timelineWarning = results.some((r) => r.status === 'rejected') ? 'Limited JMA coverage' : '';
@@ -284,24 +280,29 @@ const imageryMap = (() => {
         (minutes > 0 ? '+' : '−') + (minutes % 60 ? Math.abs(minutes) + ' min' : Math.abs(minutes / 60) + ' h');
       tick.title = displayTime(frames[i].t, true) + zone();
       if (i === current) tick.className = 'jma-latest';
-      tick.onclick = () => { pause(); select(i, false); };
+      tick.onclick = () => { pause(); select(i); };
       return tick;
     }));
-    if (frames[pick].prefix === oldPrefix && lastOverlay && $('jmaRetry').hidden && !timelineWarning) {
+    if (!pending && frames[pick].prefix === lastFrame?.prefix && frames[pick].t === lastFrame?.t &&
+        lastOverlay && $('jmaRetry').hidden && !timelineWarning) {
       index = pick;
+      lastFrame = frames[pick];
       $('jmaScrub').value = pick;
       return;
     }
-    select(pick, false);
+    select(pick);
   }
-  function select(i, playing, wait = 0) {
-    const f = frames[i];
-    if (!f) return;
+  function select(i, wait = 0) {
+    if (!frames[i]) return;
     index = i;
-    live = i === latest() && !playing;
+    live = i === latest();
+    $('jmaScrub').value = i;
+    draw(wait);
+  }
+  function updateClock(f) {
     const mode = source?.local ? (f.run < f.t ? 'Projected' : key==='imerg' ? Math.floor((Date.now()/1000-f.t)/3600)+' h delay' : source.phase) : source ? (key === 'radar' ? 'Radar' : 'Satellite · IR') : f.t > f.run ? 'Forecast' : product.path === 'nowc' ? 'Radar' : 'Analysis';
     const title = source?.daily ? localNet.day(f.t) : displayTime(f.t, true) + zone();
-    $('jmaScrub').value = i;
+    $('jmaScrub').value = index;
     $('jmaScrub').setAttribute('aria-valuetext', mode + ' · ' + title);
     $('jmaStamp').textContent = title;
     $('jmaStamp').title = mode + (source?.daily ? ' · '+localNet.day(f.run) :
@@ -309,10 +310,11 @@ const imageryMap = (() => {
     $('jmaLive').setAttribute('aria-pressed', String(live));
     $('jmaPhase').textContent = mode;
     // Open-Meteo points and stacked model fields retain their true hourly timestamps.
+    const previousHour = imageHour;
     imageHour = source?.daily ? null : Math.floor(f.t / 3600) * 3600;
     $('jmaPoint').textContent = 'Model values · ' + displayTime(stampTime(), true) + zone();
-    draw(wait);
-    show();
+    if (imageHour !== previousHour) show();
+    else if (inspection) renderInspection();
   }
   // Cache a bounded number of decoded, timestamped tiles. Share inflight
   // downloads across pans and animation steps. Errors are always retryable.
@@ -322,7 +324,7 @@ const imageryMap = (() => {
       : f.prefix + [p.z, p.x + x, p.y + y].join('/') + '.png';
   }
   async function tile(url, size, f) {
-    const channel = source, token = paintId;
+    const channel = source, job = pending;
     const provider = channel?.provider || 'JMA';
     const opts = {
       provider, label: (channel?.name || product.name) + ' · tile',
@@ -347,43 +349,35 @@ const imageryMap = (() => {
       } catch (error) {
         if (apiMonitor.paused(provider) || error.message === 'Radar request limit') {
           if (channel?.id === 'radar' && apiMonitor.paused(provider)) liveData.backoff(Date.now());
-          if (channel?.id === 'radar' && channel === source) rateLimited = true;
+          if (channel?.id === 'radar') job.rateLimited = true;
           break;
         }
-        if (attempt || key !== 'satellite' || timer || token !== paintId || !navigator.onLine) break;
+        if (attempt || key !== 'satellite' || playing || job !== pending || !navigator.onLine) break;
         await new Promise(resolve => setTimeout(resolve, 650));
-        if (token !== paintId || movingMap || timer || document.hidden) break;
+        if (job !== pending || movingMap || playing || document.hidden) break;
       }
     }
     return null;
   }
-  // Only prefetch the next animation frame. Keep the current image and
-  // timestamp together while the next small viewport is on the wire.
-  let warming = false;
-  function warmNext() {
-    const p = lastPlan, f = frames[index + 1], token = paintId;
-    if (source?.raw || !timer || !p || !f || warming || p.w * p.h > 16) return;
-    warming = true;
-    let cursor = 0;
-    const run = async () => {
-      while (timer && token === paintId && cursor < p.w * p.h) {
-        const n = cursor++;
-        await tile(tileURL(f, p, n % p.w, Math.floor(n / p.w)), p.size, f);
-      }
-    };
-    Promise.all(Array.from({ length: 4 }, run)).finally(() => {
-      if (token === paintId) warming = false;
-    });
+  function advance(restart) {
+    if (!playing) return;
+    if (frames[index + 1]) draw(0, index + 1, 950);
+    else if (restart) draw(0, 0);
+    else pause();
+  }
+  function cancelDraw() {
+    if (!pending) return;
+    clearTimeout(pending.delay);
+    if (pending.projecting) localMaps.reset();
+    pending = null;
   }
   function clearImage() {
-    ++paintId;
-    warming = false;
-    clearTimeout(delay);
-    loading = false;
+    cancelDraw();
+    retryFrame = null;
     canvas.hidden = true;
     if (glReady && gl.getLayer(glName)) gl.removeLayer(glName);
     if (glReady && gl.getSource(glName)) gl.removeSource(glName);
-    lastOverlay = lastPlan = lastMask = null;
+    lastOverlay = lastPlan = lastMask = lastFrame = null;
     $('readJma').hidden = true;
   }
   function moving() {
@@ -408,7 +402,7 @@ const imageryMap = (() => {
       const mask = lastMask.getContext('2d').getImageData(x, y, 1, 1).data;
       if (mask[3] > 0) return 'Outside radar coverage';
       const echo = m.getContext('2d').getImageData(x, y, 1, 1).data;
-      return echo[3] > 0 ? 'Radar echo · ' + displayTime(frames[index].t) + zone() : '';
+      return echo[3] > 0 ? 'Radar echo · ' + displayTime(lastFrame.t) + zone() : '';
     }
     const pixel = m.getContext('2d').getImageData(x, y, 1, 1).data;
     if (source?.local) {
@@ -416,7 +410,7 @@ const imageryMap = (() => {
       if (reading) return source.name + ' · ' + reading;
       if (!pixel[3]) return 'No visible signal · coverage may be limited';
       const hex='#'+[...pixel.slice(0,3)].map(v=>v.toString(16).padStart(2,'0')).join('');
-      return localMaps.pixelLabel(source,hex) || source.name+' · '+(source.daily?localNet.day(frames[index].t):displayTime(frames[index].t,true)+zone());
+      return localMaps.pixelLabel(source,hex) || source.name+' · '+(source.daily?localNet.day(lastFrame.t):displayTime(lastFrame.t,true)+zone());
     }
     const range = jmaData.band(product, pixel);
     return range ? product.name + ' · ' + range : '';
@@ -425,6 +419,22 @@ const imageryMap = (() => {
     const m = lastOverlay, p = lastPlan;
     if (!m || !p || !key || movingMap || relief?.adjusting) return;
     if (glReady) {
+      // Same camera, same projection. Keep the draped layer in place.
+      const current = gl.getSource(glName);
+      if (current) {
+        const target = current.getCanvas();
+        const ctx = target.getContext('2d');
+        ctx.globalCompositeOperation = 'copy';
+        ctx.drawImage(m, 0, 0);
+        target.read = m.read;
+        lastOverlay = target;
+        // MapLibre 5 uploads the canvas on pause. Its separate cache of
+        // terrain textures also needs a style data event to redraw the drape.
+        current.play();
+        current.pause();
+        gl.style.fire('data', { dataType: 'style' });
+        return;
+      }
       const corner = (x, y) => [
         (p.left + x) / p.units * 360 - 180,
         coords(0, (p.top + y) / p.units)[0],
@@ -442,8 +452,8 @@ const imageryMap = (() => {
     if (relief) {
       const s = relief.scene;
       if (!s?.picks) return;
-      canvas.width = s.width;
-      canvas.height = s.height;
+      if (canvas.width !== s.width) canvas.width = s.width;
+      if (canvas.height !== s.height) canvas.height = s.height;
       const scale = p.units / s.units;
       const src = new Uint32Array(m.getContext('2d').getImageData(0, 0, m.width, m.height).data.buffer);
       const frame = ctx.createImageData(s.width, s.height), dest = new Uint32Array(frame.data.buffer);
@@ -458,8 +468,10 @@ const imageryMap = (() => {
     } else {
       const origin = map.containerPointToLayerPoint([0, 0]).add(map.getPixelOrigin());
       const size = map.getSize(), scale = (256 * 2 ** map.getZoom()) / p.units;
-      canvas.width = size.x;
-      canvas.height = size.y;
+      if (canvas.width !== size.x) canvas.width = size.x;
+      if (canvas.height !== size.y) canvas.height = size.y;
+      // Transparent pixels in the replacement must also erase previous echoes.
+      ctx.globalCompositeOperation = 'copy';
       ctx.imageSmoothingEnabled = key === 'satellite';
       ctx.drawImage(m, p.left * scale - origin.x, p.top * scale - origin.y, m.width * scale, m.height * scale);
     }
@@ -469,124 +481,127 @@ const imageryMap = (() => {
   function reliefBounds(s) {
     return [s.left / s.units, s.top / s.units, (s.left + s.size) / s.units, (s.top + s.size) / s.units];
   }
-  function draw(wait = 0) {
-    clearImage();
-    const f = frames[index];
-    if (!key || !f || movingMap || pastMap || document.hidden || (relief && !relief.scene)) return;
-    const token = paintId;
-    const bounds = relief?.scene ? reliefBounds(relief.scene) : box();
+  async function prepare(job, f, bounds) {
     if (source?.raw) {
-      loading = true;
-      notice('Reading radar…');
-      delay = setTimeout(async () => {
-        try {
-          const {m,plan} = await localMaps.raster(source,f,bounds,zoom());
-          if (token!==paintId) return;
-          lastOverlay=m;
-          lastPlan=plan;
-          present();
-          if (inspection) renderInspection();
-          notice();
-        } catch {
-          if (token!==paintId) return;
-          if (live && frames[index]===f && index>=frames.length-2 && index>0) {
-            select(index-1,false);
-            timelineWarning='Earlier scan · check time';
-            live=true;
-            return;
-          }
-          pause();
-          notice('Radar unavailable',true);
-        } finally { if (token===paintId) loading=false; }
-      },wait);
-      return;
+      // The worker decodes and projects regional scans before the clock advances.
+      job.projecting = true;
+      try {
+        return await localMaps.raster(source, f, bounds, zoom());
+      } finally {
+        job.projecting = false;
+      }
     }
     const p = source ? liveData.plan(source, bounds, zoom()) : tilePlan(bounds, zoom());
-    if (!p) return notice('Outside image coverage');
+    if (!p) return { error: 'Outside image coverage' };
     p.size ??= 256;
-    rateLimited = false;
-    loading = true;
-    notice('Loading tiles…');
-    delay = setTimeout(async () => {
-      const mosaic = document.createElement('canvas');
-      mosaic.width = p.w * p.size;
-      mosaic.height = p.h * p.size;
-      const mask = key === 'radar' ? document.createElement('canvas') : null;
-      if (mask) {
-        mask.width = mosaic.width;
-        mask.height = mosaic.height;
+    const mosaic = document.createElement('canvas');
+    mosaic.width = p.w * p.size;
+    mosaic.height = p.h * p.size;
+    const mask = key === 'radar' ? document.createElement('canvas') : null;
+    if (mask) {
+      mask.width = mosaic.width;
+      mask.height = mosaic.height;
+    }
+    const coverage = mask?.getContext('2d', { willReadFrequently: true });
+    const ctx = mosaic.getContext('2d', { willReadFrequently: true });
+    let failed = 0, cursor = 0;
+    const next = async () => {
+      while (cursor < p.w * p.h && pending === job && !job.rateLimited) {
+        const n = cursor++, x = n % p.w, y = Math.floor(n / p.w);
+        const [img, gaps] = await Promise.all([
+          tile(tileURL(f, p, x, y), p.size, f),
+          mask && tile(tileURL(f, p, x, y, true), p.size, f),
+        ]);
+        if (pending !== job) return;
+        if (img) ctx.drawImage(img, p.size * x, p.size * y);
+        else failed++;
+        if (gaps) coverage.drawImage(gaps, p.size * x, p.size * y);
+        else if (mask) mask.incomplete = true;
       }
-      const coverage = mask?.getContext('2d', { willReadFrequently: true });
-      const ctx = mosaic.getContext('2d', { willReadFrequently: true });
-      let failed = 0, cursor = 0;
-      const next = async () => {
-        while (cursor < p.w * p.h && paintId === token) {
-          const n = cursor++, x = n % p.w, y = Math.floor(n / p.w);
-          const [img, gaps] = await Promise.all([
-            tile(tileURL(f, p, x, y), p.size, f),
-            mask && tile(tileURL(f, p, x, y, true), p.size, f),
-          ]);
-          if (token !== paintId) return;
-          if (img) ctx.drawImage(img, p.size * x, p.size * y);
-          else failed++;
-          if (gaps) coverage.drawImage(gaps, p.size * x, p.size * y);
-          else if (mask) mask.incomplete = true;
-        }
-      };
+    };
+    await Promise.all(Array.from({ length: Math.min(6, p.w * p.h) }, next));
+    if (pending !== job) return;
+    if (job.rateLimited) return { error: 'Radar limit · retry in 1 min' };
+    if (failed === p.w * p.h) return { error: 'Image tiles unavailable', missing: true };
+    if (mask) {
+      // Keep every gap pixel nontransparent so inspection can identify it.
+      const strip = document.createElement('canvas');
+      strip.width = strip.height = 16;
+      const stripe = strip.getContext('2d');
+      stripe.fillStyle = '#172d3a33';
+      stripe.fillRect(0, 0, 16, 16);
+      stripe.strokeStyle = '#1d354780';
+      stripe.lineWidth = 2;
+      stripe.moveTo(0, 16);
+      stripe.lineTo(16, 0);
+      stripe.stroke();
+      coverage.globalCompositeOperation = 'source-in';
+      coverage.fillStyle = coverage.createPattern(strip, 'repeat');
+      coverage.fillRect(0, 0, mask.width, mask.height);
+      ctx.drawImage(mask, 0, 0);
+    }
+    const warning = failed ? 'Some tiles unavailable' : mask?.incomplete ? 'Coverage mask incomplete' : '';
+    return { m: mosaic, plan: p, mask, warning };
+  }
+  // One pending frame per view. Its download, decoding and composition run
+  // during the current frame's display time, including the coverage mask.
+  function draw(wait = 0, target = null, hold = 0) {
+    cancelDraw();
+    const i = target ?? index, f = frames[i];
+    if (!key || !f || movingMap || pastMap || document.hidden || (relief && !relief.scene)) return;
+    const job = { play: target != null };
+    pending = job;
+    const bounds = relief?.scene ? reliefBounds(relief.scene) : box();
+    const due = performance.now() + hold;
+    retryFrame = null;
+    if (!job.play) notice(source?.raw ? 'Reading radar…' : 'Loading tiles…');
+    job.delay = setTimeout(async () => {
+      let result;
       try {
-        await Promise.all(Array.from({ length: Math.min(6, p.w * p.h) }, next));
-        if (token !== paintId) return;
-        if (rateLimited) {
-          pause();
-          notice('Radar limit · retry in 1 min', true);
-          return;
-        }
-        if (failed === p.w * p.h) {
-          // A newly listed analysis can precede its tiles. Never substitute
-          // an older image under a newer time or during deliberate scrubbing.
-          if (!source && live && index === latest() && index > 0) {
-            select(index - 1, false);
-            timelineWarning = 'Latest unavailable · earlier frame';
-            live = true;
-            return;
-          }
-          notice('Image tiles unavailable', true);
-          pause();
-          return;
-        }
-        if (mask) {
-          lastMask = mask;
-          // Keep every gap pixel nontransparent so inspection can identify it.
-          const strip = document.createElement('canvas');
-          strip.width = strip.height = 16;
-          const stripe = strip.getContext('2d');
-          stripe.fillStyle = '#172d3a33';
-          stripe.fillRect(0, 0, 16, 16);
-          stripe.strokeStyle = '#1d354780';
-          stripe.lineWidth = 2;
-          stripe.moveTo(0, 16);
-          stripe.lineTo(16, 0);
-          stripe.stroke();
-          coverage.globalCompositeOperation = 'source-in';
-          coverage.fillStyle = coverage.createPattern(strip, 'repeat');
-          coverage.fillRect(0, 0, mask.width, mask.height);
-          ctx.drawImage(mask, 0, 0);
-        }
-        lastOverlay = mosaic;
-        lastPlan = p;
-        present();
-        if (inspection) renderInspection();
-        notice(failed ? 'Some tiles unavailable' : mask?.incomplete ? 'Coverage mask incomplete' : '',
-          !!failed || !!mask?.incomplete);
-        warmNext();
+        result = await prepare(job, f, bounds);
       } catch {
-        if (token === paintId) {
-          notice('Image unavailable', true);
-          pause();
-        }
-      } finally {
-        if (token === paintId) loading = false;
+        result = { error: source?.raw ? 'Radar unavailable' : 'Image unavailable', missing: source?.raw };
       }
+      if (pending !== job) return;
+      if (result.error) {
+        pending = null;
+        // A newly listed analysis can precede its data. Only live mode
+        // may fall back, and the earlier image keeps its own timestamp.
+        const earlier = source?.raw ? i >= frames.length - 2 : !source && i === latest();
+        if (result.missing && !job.play && live && earlier && i > 0) {
+          timelineWarning = 'Latest unavailable · earlier frame';
+          select(i - 1);
+          live = true;
+          return;
+        }
+        pause();
+        retryFrame = f;
+        const shown = frames.findIndex(row => row.t === lastFrame?.t && row.prefix === lastFrame?.prefix);
+        if (shown >= 0) {
+          index = shown;
+          $('jmaScrub').value = shown;
+        }
+        if (!lastFrame) $('jmaStamp').textContent = 'No image';
+        notice(result.error, true);
+        return;
+      }
+      const commit = () => {
+        if (pending !== job) return;
+        pending = null;
+        index = i;
+        if (job.play) live = false;
+        lastFrame = f;
+        lastOverlay = result.m;
+        lastPlan = result.plan;
+        lastMask = result.mask;
+        present();
+        updateClock(f);
+        notice(result.warning, !!result.warning);
+        advance(!job.play);
+      };
+      const remaining = due - performance.now();
+      if (remaining > 0) job.delay = setTimeout(commit, remaining);
+      else commit();
     }, wait);
   }
   let allowedKey = '';
@@ -611,7 +626,10 @@ const imageryMap = (() => {
     if (key === 'satellite' && source !== feed(key)) {
       sync(true);
       renderLegend();
-    } else if (key) draw(70);
+    } else if (key) {
+      clearImage();
+      draw(70);
+    }
   }
   function reproject() {
     if (relief && lastOverlay && !movingMap) present();

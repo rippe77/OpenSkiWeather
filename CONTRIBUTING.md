@@ -33,7 +33,7 @@ Pick checks relevant to the change. Use one or two locations per run and avoid g
 | Forecast | Select a regional model near Davos, switch to another model and return. Check the source, horizon, missing fields and units. Pan outside the domain and verify the visible fallback |
 | Grid and cache | Zoom into a ridge, enable sample markers, zoom out and return. Inspect Min/Max and API reuse. Repeat with another field. The cache should reuse matching points without mixing models |
 | History | Select 14 days and show daily precipitation on the map. Compare the full period with the daily values. Verify local midnight and a missing day with a fixture |
-| Imagery | Inspect Niseko and another region. Check the displayed source, acquisition time, range, units and missing coverage. Simulate a failed request locally instead of exhausting a live quota |
+| Imagery | Inspect Niseko and another region. Check the displayed source, acquisition time, range, units and missing coverage. Delay a frame locally, then pause or scrub. Verify the image and time stay together in 2D and on the 3D terrain itself. Simulate a failed request locally instead of exhausting a live quota |
 | 3D and ski data | Enable terrain, rotate and return to 2D. Toggle lifts, pistes, freeride and ski touring independently. Open a route with and without a description. Check that the selected point, map credits and legend survive |
 | Offline | Save a 10 km area, reopen it in airplane mode, then reconnect and cancel a refresh. The earlier saved copy must still open. Test upgrades from an old pack when changing storage or the worker |
 

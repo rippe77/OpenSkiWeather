@@ -144,6 +144,8 @@ Play the days in sequence, scrub to a date or select **Full period**. Map the pr
 
 Open **Live → Maps** to follow a front. In Japan, open **JMA** for the local layers. Choose one image sequence, adjust its opacity and combine it with terrain or a forecast layer. Play the frames, scrub to a time or return to **Live**. Look at the image timestamp as well as the model hour. The **Satellite** basemap shows the ground. **Satellite clouds** uses infrared images to track cloud systems day and night.
 
+During playback the map prepares one image ahead. On a slow connection the current image and its time stay visible until the next image is ready. If a frame fails, playback stops and **Retry** is available. The map flags partial coverage and leaves missing tiles empty.
+
 ![JMA snow depth over Hokkaido with the Niseko Annupuri pin, a colour scale in centimetres and the Japan Standard Time timeline](docs/screenshots/hokkaido-snow-depth.webp)
 
 *Hokkaido, Japan · JMA analysis for 16 December 2026, 00:00 JST. The colours show snow depth in 5 km cells. Hover or tap a shaded cell to read its range. The wind and temperature readings still come from the selected forecast model.*
