@@ -633,9 +633,10 @@ const localMaps = (() => {
         m.width = w;
         m.height = h;
         m.getContext('2d').putImageData(new ImageData(data.rgba, w, h), 0, 0);
+        const samples = data.samples;
         const kinds = ['filuo', 'fikau', 'usType'].includes(s.id);
         m.read = (x, y) => {
-          const value = data.samples[x + w * y];
+          const value = samples[x + w * y];
           return Number.isFinite(value) ? (kinds ? s.labels[value] : fmt(value, 1) + ' ' + s.unit) : '';
         };
         resolve({ m, plan });

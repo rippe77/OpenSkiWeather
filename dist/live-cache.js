@@ -4,7 +4,23 @@
 // the exact request (including run, frame, provider and projection).
 const liveCache = (() => {
   const maxBytes = 32 * 1024 * 1024, maxEntries = 160;
+  const maxPacked = 4 * 1024 * 1024, tileUnits = light3D ? 72 : 184;
   const stores = { tile: new Map(), radar: new Map(), station: new Map() };
+  // Keep the far end of a timeline compressed so it cannot evict the nearest
+  // decoded images. The persistent cache and saved areas have separate limits.
+  const packed = new Map();
+  function pack(id, entry) {
+    const now = Date.now();
+    packed.delete(id);
+    if (!fresh(entry, now) || entry.blob.size > maxPacked) return;
+    packed.set(id, entry);
+    let bytes = 0;
+    for (const [key, value] of [...packed].reverse()) {
+      if (!fresh(value, now) || bytes + value.blob.size > maxPacked) packed.delete(key);
+      else bytes += value.blob.size;
+    }
+    if (packed.size > maxEntries) packed.delete(packed.keys().next().value);
+  }
   let database;
   function open() {
     if (!database) database = new Promise(resolve => {
@@ -38,6 +54,13 @@ const liveCache = (() => {
   }
   function fresh(entry, now) {
     return entry.at <= now && now < entry.expires;
+  }
+  // Inspect reusable data without touching LRU order, hit counts or expiry.
+  function deadline(kind, provider, url) {
+    const id = [kind, provider, url].join('|');
+    const item = stores[kind].get(id);
+    const entry = item?.ready ? item : packed.get(id);
+    return entry && fresh(entry, Date.now()) ? entry.expires : 0;
   }
   function expires(headers, at, ttl) {
     const control = headers.get('cache-control') || '';
@@ -86,19 +109,29 @@ const liveCache = (() => {
   }
   async function load(url, opts, decode, item, id) {
     const {provider, label, ttl, reload, reserve, signal} = opts;
+    function loaded(entry) {
+      item.signal = null;
+      item.ready = true;
+      item.at = entry.at;
+      item.expires = Math.min(entry.expires, entry.at + ttl * 1000);
+      if (opts.compact && stores.tile.get(id) === item) {
+        pack(id, {...entry, expires: item.expires});
+        stores.tile.delete(id);
+      }
+    }
+    const compressed = !reload && packed.get(id);
     const key = await digest(id);
-    const hit = !reload && await lookup(key);
+    const hit = !reload && (compressed || await lookup(key));
     signal?.throwIfAborted();
     if (hit && fresh(hit, Date.now()) && Date.now() - hit.at < ttl * 1000) {
       try {
         const result = await decode(hit.blob, hit.acquired);
-        item.signal = null;
-        item.at = hit.at;
-        item.expires = Math.min(hit.expires, hit.at + ttl * 1000);
-        apiMonitor.reused(provider, 'device');
+        loaded(hit);
+        apiMonitor.reused(provider, compressed ? 'memory' : 'device');
         return result;
       } catch {} // Re-fetch corrupt or incompatible records once.
     }
+    packed.delete(id);
     if (hit) write(key);
     if (reserve && !reserve()) throw Error('Radar request limit');
     return apiMonitor.fetchJSON(url, signal || AbortSignal.timeout(22000),
@@ -106,10 +139,9 @@ const liveCache = (() => {
         const at = Date.now(), blob = await response.blob();
         const acquired = response.headers.get('layer-time-actual');
         const result = await decode(blob, acquired);
-        item.signal = null;
-        item.at = at;
-        item.expires = expires(response.headers, at, ttl);
-        if (item.expires > Date.now()) write(key, {at, expires: item.expires, acquired, blob});
+        const entry = {at, expires: expires(response.headers, at, ttl), acquired, blob};
+        loaded(entry);
+        if (entry.expires > Date.now()) write(key, entry);
         return result;
       });
   }
@@ -123,11 +155,11 @@ const liveCache = (() => {
       apiMonitor.reused(provider, 'memory');
       return hit.task;
     }
-    const item = {at: now, expires: now + ttl * 1000, units, signal: opts.signal};
+    const item = {at: now, expires: now + ttl * 1000, units: opts.compact ? 0 : units, signal: opts.signal};
     item.task = load(url, opts, decode, item, id);
     memory.set(id, item);
     item.task.catch(() => { if (memory.get(id) === item) memory.delete(id); });
-    const limit = kind === 'tile' ? (light3D ? 72 : 184) : kind === 'radar' ? 5 : 48;
+    const limit = kind === 'tile' ? tileUnits : kind === 'radar' ? 5 : 48;
     let cost = [...memory.values()].reduce((sum, entry) => sum + entry.units, 0);
     while (cost > limit) {
       const first = memory.keys().next().value;
@@ -139,6 +171,7 @@ const liveCache = (() => {
   async function discard(kind, provider, url) {
     const id = [kind, provider, url].join('|');
     stores[kind].delete(id);
+    packed.delete(id);
     write(await digest(id));
   }
   async function usage() {
@@ -154,5 +187,5 @@ const liveCache = (() => {
       });
     } catch {}
   }
-  return { read, discard, usage };
+  return { read, discard, usage, deadline, tileUnits };
 })();

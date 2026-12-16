@@ -17,6 +17,8 @@ const imageryMap = (() => {
   let key, product, frames = [], index = -1, live = true, snowHours = 3;
   let previous = 'wind', available = false, session = 0, lastCheck = 0;
   let playing = false, pending, retryFrame, timelineWarning = '', lastOverlay, lastPlan;
+  let warmTimer, warming, direction = -1;
+  const scans = new Map();
   const zone = () => source ? ' UTC' : ' JST';
   const displayTime = (s, day = false) => clock(s, source ? 'UTC' : 'Asia/Tokyo', {
     ...(day ? { day: 'numeric', month: 'short' } : {}),
@@ -64,7 +66,7 @@ const imageryMap = (() => {
     };
     $('jmaScrub').oninput = (e) => {
       pause();
-      select(+e.target.value, 105);
+      select(+e.target.value, 45);
     };
     $('jmaPlay').onclick = () => {
       if (playing) return pause();
@@ -79,10 +81,12 @@ const imageryMap = (() => {
           Date.now() - lastCheck >= (source || product.path === 'snow' ? 300000 : 60000)) refresh();
     }, 30000);
     window.addEventListener('online', () => { if (key) refresh(); });
+    window.addEventListener('offline', () => stopWarming());
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) pause();
+      if (document.hidden) { stopWarming(); pause(); }
       else if (key && Date.now() - lastCheck > 60000) refresh();
       else if (key && !lastOverlay && !pending) draw();
+      else if (key) scheduleWarm();
     });
   }
   function region() {
@@ -141,6 +145,7 @@ const imageryMap = (() => {
     if (key !== next && source?.raw) localMaps.reset();
     if (key !== next && !force) live = true;
     key = next;
+    direction = -1;
     source = feed(key);
     $('jmaScrub').setAttribute('aria-label', source ? 'Observation time' : 'JMA map time');
     $('jmaPlay').setAttribute('aria-label', source ? 'Play observation animation' : 'Play JMA animation');
@@ -288,12 +293,14 @@ const imageryMap = (() => {
       index = pick;
       lastFrame = frames[pick];
       $('jmaScrub').value = pick;
+      scheduleWarm();
       return;
     }
     select(pick);
   }
   function select(i, wait = 0) {
     if (!frames[i]) return;
+    if (index >= 0 && i !== index) direction = Math.sign(i - index);
     index = i;
     live = i === latest();
     $('jmaScrub').value = i;
@@ -323,13 +330,14 @@ const imageryMap = (() => {
     return source ? liveData.address(source, f, p, x, y, mask)
       : f.prefix + [p.z, p.x + x, p.y + y].join('/') + '.png';
   }
-  async function tile(url, size, f) {
-    const channel = source, job = pending;
+  async function tile(url, size, f, job = pending) {
+    const channel = source;
     const provider = channel?.provider || 'JMA';
     const opts = {
       provider, label: (channel?.name || product.name) + ' · tile',
       kind: 'tile', units: (size / 256) ** 2, ttl: channel?.daily ? 21600 : 3600,
-      reserve: channel?.id === 'radar' ? () => liveData.reserve(Date.now()) : null,
+      reserve: channel?.id === 'radar' ? () => liveData.reserve(Date.now(), job.background) : null,
+      signal: job.signal, compact: job.compact,
     };
     async function decode(blob, acquired) {
       if (!blob.type.startsWith('image/')) throw Error('Missing image');
@@ -352,7 +360,7 @@ const imageryMap = (() => {
           if (channel?.id === 'radar') job.rateLimited = true;
           break;
         }
-        if (attempt || key !== 'satellite' || playing || job !== pending || !navigator.onLine) break;
+        if (attempt || job.background || key !== 'satellite' || playing || job !== pending || !navigator.onLine) break;
         await new Promise(resolve => setTimeout(resolve, 650));
         if (job !== pending || movingMap || playing || document.hidden) break;
       }
@@ -368,10 +376,12 @@ const imageryMap = (() => {
   function cancelDraw() {
     if (!pending) return;
     clearTimeout(pending.delay);
-    if (pending.projecting) localMaps.reset();
+    if (pending.projecting || pending.raster) localMaps.reset();
     pending = null;
   }
   function clearImage() {
+    stopWarming();
+    scans.clear();
     cancelDraw();
     retryFrame = null;
     canvas.hidden = true;
@@ -419,15 +429,15 @@ const imageryMap = (() => {
     const m = lastOverlay, p = lastPlan;
     if (!m || !p || !key || movingMap || relief?.adjusting) return;
     if (glReady) {
-      // Same camera, same projection. Keep the draped layer in place.
+      // Upload through a separate canvas so later frames cannot overwrite a
+      // cached projection or its point samples.
       const current = gl.getSource(glName);
+      if (canvas.width !== m.width) canvas.width = m.width;
+      if (canvas.height !== m.height) canvas.height = m.height;
+      const ctx = canvas.getContext('2d');
+      ctx.globalCompositeOperation = 'copy';
+      ctx.drawImage(m, 0, 0);
       if (current) {
-        const target = current.getCanvas();
-        const ctx = target.getContext('2d');
-        ctx.globalCompositeOperation = 'copy';
-        ctx.drawImage(m, 0, 0);
-        target.read = m.read;
-        lastOverlay = target;
         // MapLibre 5 uploads the canvas on pause. Its separate cache of
         // terrain textures also needs a style data event to redraw the drape.
         current.play();
@@ -440,7 +450,7 @@ const imageryMap = (() => {
         coords(0, (p.top + y) / p.units)[0],
       ];
       gl.addSource(glName, {
-        type: 'canvas', canvas: m, animate: false,
+        type: 'canvas', canvas, animate: false,
         coordinates: [corner(0,0), corner(m.width,0), corner(m.width,m.height), corner(0,m.height)],
       });
       gl.addLayer({ id: glName, source: glName, type: 'raster', paint: {
@@ -481,12 +491,115 @@ const imageryMap = (() => {
   function reliefBounds(s) {
     return [s.left / s.units, s.top / s.units, (s.left + s.size) / s.units, (s.top + s.size) / s.units];
   }
+  // Tiles are already decoded in liveCache. Regional scans also need a worker
+  // projection, so keep a small window of those for this exact camera only.
+  function scanLimit(m) {
+    const bytes = (light3D ? 26 : 40) * 1024 * 1024;
+    return Math.min(3, Math.floor(bytes / (8 * m.width * m.height)));
+  }
+  function keepScan(f, result) {
+    const expires = liveCache.deadline('radar', source.provider, f.prefix);
+    if (!expires) return false;
+    scans.delete(f.prefix);
+    scans.set(f.prefix, { result, expires, at: Date.now() });
+    const limit = scanLimit(result.m);
+    while (scans.size > limit) scans.delete(scans.keys().next().value);
+    return true;
+  }
+  function ready(f, p) {
+    if (!p) return false;
+    if (source?.raw) {
+      const hit = scans.get(f.prefix), now = Date.now();
+      return hit && hit.at <= now && now < hit.expires;
+    }
+    const cached = url => liveCache.deadline('tile', source?.provider || 'JMA', url);
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      if (!cached(tileURL(f, p, x, y))) return false;
+      if (key === 'radar' && !cached(tileURL(f, p, x, y, true))) return false;
+    }
+    return true;
+  }
+  function stopWarming(f) {
+    clearTimeout(warmTimer);
+    const job = warming;
+    warming = null;
+    if (!job) return;
+    // A seek to the scan being prepared takes over the running worker.
+    // Tile requests for the same frame are shared by liveCache.read.
+    if (job.frame === f) return job;
+    job.controller?.abort();
+    if (job.raster) localMaps.reset();
+  }
+  function canWarm() {
+    return !playing && !pending && !movingMap && !document.hidden && navigator.onLine &&
+      !navigator.connection?.saveData && !['slow-2g', '2g'].includes(navigator.connection?.effectiveType) &&
+      source?.provider !== 'ECCC' && !apiMonitor.paused(source?.provider || 'JMA');
+  }
+  function scheduleWarm() {
+    stopWarming();
+    const p = lastPlan;
+    if (!lastFrame || frames.length < 2 || !ready(lastFrame, p) || !canWarm()) return;
+    // Fit decoded neighbours alongside the selected image and its mask.
+    const tiles = p.w * p.h;
+    const slots = source?.raw ? scanLimit(lastOverlay) - 1 :
+      Math.floor(liveCache.tileUnits / (tiles * (p.size / 256) ** 2)) - (key === 'radar' ? 2 : 1);
+    const limit = source?.raw ? slots : Math.min(12, Math.floor(48 / tiles));
+    const queue = [];
+    for (let d = 1; d < frames.length && queue.length < limit; d++) {
+      for (const step of [direction, -direction]) {
+        const f = frames[index + d * step];
+        if (f && queue.length < limit) queue.push(f);
+      }
+    }
+    warmTimer = setTimeout(async () => {
+      for (const [distance, f] of queue.entries()) {
+        if (!canWarm()) return;
+        if (ready(f, p)) continue;
+        const job = { background: true, frame: f, compact: distance >= slots };
+        warming = job;
+        try {
+          if (source?.raw) {
+            const bounds = relief?.scene ? reliefBounds(relief.scene) : box();
+            job.raster = localMaps.raster(source, f, bounds, zoom());
+            const result = await job.raster;
+            if (job !== warming || !keepScan(f, result)) return;
+          } else {
+            job.controller = new AbortController();
+            job.signal = AbortSignal.any([job.controller.signal, AbortSignal.timeout(22000)]);
+            let cursor = 0, failed = false;
+            const load = async () => {
+              while (!failed && cursor < tiles && warming === job && canWarm()) {
+                const n = cursor++;
+                const url = tileURL(f, p, n % p.w, Math.floor(n / p.w));
+                if (!await tile(url, p.size, f, job)) failed = true;
+              }
+            };
+            await Promise.all(Array.from({ length: Math.min(3, tiles) }, load));
+            if (job !== warming || failed || !ready(f, p)) return;
+          }
+        } catch {
+          return; // A speculative failure must not change the displayed observation.
+        } finally {
+          if (warming === job) warming = null;
+        }
+      }
+    }, 80);
+  }
   async function prepare(job, f, bounds) {
     if (source?.raw) {
+      if (ready(f, lastPlan)) {
+        apiMonitor.reused(source.provider, 'memory');
+        const hit = scans.get(f.prefix);
+        scans.delete(f.prefix);
+        scans.set(f.prefix, hit);
+        return hit.result;
+      }
       // The worker decodes and projects regional scans before the clock advances.
       job.projecting = true;
       try {
-        return await localMaps.raster(source, f, bounds, zoom());
+        const result = await (job.raster || localMaps.raster(source, f, bounds, zoom()));
+        if (pending === job) keepScan(f, result);
+        return result;
       } finally {
         job.projecting = false;
       }
@@ -548,13 +661,15 @@ const imageryMap = (() => {
   function draw(wait = 0, target = null, hold = 0) {
     cancelDraw();
     const i = target ?? index, f = frames[i];
+    const warm = stopWarming(f);
     if (!key || !f || movingMap || pastMap || document.hidden || (relief && !relief.scene)) return;
-    const job = { play: target != null };
+    const fast = ready(f, lastPlan);
+    const job = { play: target != null, raster: warm?.raster };
     pending = job;
     const bounds = relief?.scene ? reliefBounds(relief.scene) : box();
     const due = performance.now() + hold;
     retryFrame = null;
-    if (!job.play) notice(source?.raw ? 'Reading radar…' : 'Loading tiles…');
+    if (!job.play && !fast) notice(source?.raw ? 'Reading radar…' : 'Loading tiles…');
     job.delay = setTimeout(async () => {
       let result;
       try {
@@ -598,11 +713,12 @@ const imageryMap = (() => {
         updateClock(f);
         notice(result.warning, !!result.warning);
         advance(!job.play);
+        if (!job.play && !result.warning && !timelineWarning) scheduleWarm();
       };
       const remaining = due - performance.now();
       if (remaining > 0) job.delay = setTimeout(commit, remaining);
       else commit();
-    }, wait);
+    }, fast || warm ? 0 : wait);
   }
   let allowedKey = '';
   function viewport() {

@@ -52,7 +52,9 @@ test('Bound tile plans and throttle rapid playback, including server-side backof
       assert.ok(p.z <= s.maxZoom && Math.min(2**p.z,p.w) * p.h <= (s.base ? 16 : 6));
     }
   }
-  for (let i=0; i<90; i++) assert.equal(data.reserve(i), true);
+  for (let i=0; i<70; i++) assert.equal(data.reserve(i, true), true);
+  assert.equal(data.reserve(70, true), false);
+  for (let i=70; i<90; i++) assert.equal(data.reserve(i), true);
   assert.equal(data.reserve(59999), false);
   assert.equal(data.reserve(60000), true);
   data.backoff(62000);

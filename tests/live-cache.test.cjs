@@ -21,8 +21,8 @@ function fixture() {
     },
   };
   const src = fs.readFileSync(__dirname + '/../dist/live-cache.js', 'utf8');
-  const cache = vm.runInNewContext(src.replace('return { read, discard, usage };',
-    'return { read, discard, usage, prune, expires };') + '\nliveCache', env);
+  const cache = vm.runInNewContext(src.replace('return { read, discard, usage, deadline, tileUnits };',
+    'return { read, discard, usage, deadline, tileUnits, prune, expires };') + '\nliveCache', env);
   return {
     logged, hits, cache,
     advance(ms) { now += ms; },
@@ -69,6 +69,43 @@ test('Live cache discards failed downloads and malformed payloads and respects s
   const expires = f.cache.expires;
   assert.equal(expires(new Headers({'Cache-Control': 'max-age=15', Age: '10'}), 1000, 60), 6000);
   assert.equal(expires(new Headers({'Cache-Control': 'private'}), 1000, 60), 1000);
+});
+test('Only completed, reusable live data has a deadline for instant timeline selection', async () => {
+  const f = fixture();
+  const deadline = () => f.cache.deadline('station', 'FMI', 'scan');
+  f.configure('once', 'no-store');
+  await f.get('scan');
+  assert.equal(deadline(), 0);
+  f.configure('tile', 'max-age=5');
+  const inflight = f.get('scan');
+  assert.equal(deadline(), 0);
+  await inflight;
+  assert.equal(deadline(), 1800000005000);
+  assert.equal(f.cache.deadline('station', 'JMA', 'scan'), 0);
+  f.advance(5000);
+  assert.equal(deadline(), 0);
+});
+test('Distant tiles stay compressed within 4 MiB and expire on their original deadline', async () => {
+  const f = fixture();
+  const get = (url, compact = true) => f.cache.read(url,
+    {kind: 'tile', provider: 'Test', ttl: 300, compact}, blob => blob.size);
+  const deadline = url => f.cache.deadline('tile', 'Test', url);
+  const size = 2 * 1024 * 1024;
+  f.configure(new Uint8Array(size), 'max-age=2');
+  await get('near', false);
+  for (const name of ['a','b','c']) await get(name);
+  assert.ok(deadline('near'));
+  assert.equal(deadline('a'), 0);
+  assert.ok(deadline('b'));
+  f.advance(1500);
+  assert.equal(await get('b', false), size);
+  assert.equal(f.logged.length, 4);
+  f.advance(500);
+  assert.equal(deadline('b'), 0);
+  assert.equal(deadline('c'), 0);
+  f.configure('once', 'private');
+  await get('private');
+  assert.equal(deadline('private'), 0);
 });
 test('Live storage evicts expired and future entries and enforces both caps newest first', () => {
   const {cache} = fixture();

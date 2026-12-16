@@ -40,6 +40,8 @@ Repeated pans and page reloads can download the same large radar scan. Cache tim
 
 Prepare one frame ahead during image playback, including any coverage mask or worker projection. Commit pixels, observation time, model hour and inspection values together. A delayed frame extends the previous display interval. Pause, camera movement and a new selection must invalidate superseded work. Keep transparent pixels transparent when replacing the previous frame. For forecasts and history the grid already contains multiple times, so draw each complete colour field in one pass. See [playback tests](../tests/imagery.test.cjs).
 
+Manual scrubbing benefits from nearby images before Play starts. Give the selected frame priority, then warm both directions, favouring the last drag direction. Limit each pass to 12 other frames and 48 tiles, with three tile requests at a time. Leave the last 20 of the 90 RainViewer requests per minute for foreground use. Keep distant tiles compressed in up to 4 MiB of memory. For worker projections keep at most three scans including the selected one, scoped to the current camera. Respect provider expiry, backoff, visibility and data saving settings. Skip speculative ECCC WMS requests. Coalesce rapid forecast and history input events before drawing the next screen update.
+
 ## Explain which data the skier is seeing
 
 | Question | Decision and check |

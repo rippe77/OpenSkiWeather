@@ -250,16 +250,19 @@ async function checkPlayback(page, origin) {
     }
     return tile.toDataURL().split(',')[1];
   }));
-  const headers = {'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store'};
+  const headers = {'Access-Control-Allow-Origin': '*', 'Cache-Control': 'max-age=300'};
   const gate = Promise.withResolvers();
+  const requests = [];
   await page.route('https://api.rainviewer.com/**', route =>
     route.fulfill({headers, json: {radar: {past}}}));
   await page.route('https://tilecache.rainviewer.com/**', async route => {
     const path = new URL(route.request().url()).pathname;
+    requests.push(path);
     const i = past.findIndex(frame => path.startsWith(frame.path + '/'));
     if (i === 0) await gate.promise;
     return route.fulfill({headers, contentType: 'image/png', body: Buffer.from(images[i] ?? images[3], 'base64')});
   });
+  const warming = page.waitForRequest('**/v2/radar/first/**');
   await page.goto(origin + '/?live=radar&area=finland');
   await page.waitForSelector('#jmaCanvas:visible');
   if (await page.locator('#jmaPlay').isHidden()) await page.click('[aria-controls="jmaRail"]');
@@ -273,7 +276,11 @@ async function checkPlayback(page, origin) {
   const latest = await state();
   assert.deepEqual(latest.pixel, [0, 0, 255, 255]);
   try {
-    await Promise.all([page.waitForRequest('**/v2/radar/first/**'), page.click('#jmaPlay')]);
+    // The nearest frame was fetched before Play. Take over the pending
+    // oldest frame and keep the latest image visible until it arrives.
+    await warming;
+    assert.ok(requests.some(path => path.startsWith('/v2/radar/second/')));
+    await page.click('#jmaPlay');
     assert.deepEqual(await state(), latest);
   } finally {
     gate.resolve();
@@ -283,6 +290,12 @@ async function checkPlayback(page, origin) {
   assert.deepEqual(first.pixel, [255, 0, 0, 255]);
   assert.notEqual(first.stamp, latest.stamp);
   await page.click('#jmaPlay');
+  const count = requests.length;
+  await page.locator('#jmaScrub').press('ArrowRight');
+  await page.waitForFunction(stamp => document.getElementById('jmaStamp').textContent !== stamp, first.stamp);
+  assert.deepEqual((await state()).pixel, [0, 255, 0, 255]);
+  assert.equal(requests.length, count);
+  assert.equal(new Set(requests).size, count);
 }
 
 async function check(browser, origin, width) {

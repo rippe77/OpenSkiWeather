@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 // Hold the projection worker at a known frame and advance only the playback clock.
-async function viewer(t) {
+async function viewer(t, { expires = 0, saveData = false, provider = 'FMI' } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
   const rows = [300, 600, 3900].map(t => ({ t, run: t, prefix: String(t) }));
   const elements = {}, requests = [];
@@ -18,9 +18,12 @@ async function viewer(t) {
     setTimeout, clearTimeout, setInterval, clearInterval,
     window: { addEventListener() {} }, document: { addEventListener() {}, createElement: () => ({style: {}}) },
     jmaData: { products: {}, covers: () => false }, livePanel: { moving() {} },
+    light3D: true, navigator: { onLine: true, connection: { saveData } },
+    liveCache: { deadline: () => expires > Date.now() ? expires : 0 },
+    apiMonitor: { paused: () => false, reused() {} },
     liveData: { products: { scan: { name: 'Scan' } } },
     localMaps: {
-      products: { scan: { id: 'scan', name: 'Scan', local: true, phase: 'Radar', raw: true, maxAge: 1800 } },
+      products: { scan: { id: 'scan', name: 'Scan', local: true, provider, phase: 'Radar', raw: true, maxAge: 1800 } },
       frames: async () => rows, reset() {},
       raster(s, frame) {
         const { promise, resolve, reject } = Promise.withResolvers();
@@ -144,4 +147,76 @@ test('A failed animation frame stops playback with the preceding time and a retr
   requests[2].finish();
   await tick();
   visible(300);
+});
+
+test('Layer selection prepares nearby scans without changing the map and a seek takes over in-flight work', async t => {
+  const { $, requests, tick, visible } = await viewer(t, {expires: 500});
+  const scrub = i => $('jmaScrub').oninput({target: {value: i}});
+  await tick(90);
+  assert.deepEqual(requests.map(r => r.time), [3900, 600]);
+  visible(3900);
+  scrub(1);
+  await tick();
+  requests[1].finish();
+  await tick();
+  visible(600);
+  await tick(90);
+  assert.equal(requests[2].time, 300);
+  requests[2].finish();
+  await tick();
+  visible(600);
+  scrub(0);
+  await tick();
+  visible(300);
+  assert.equal(requests.length, 3);
+  await tick(500);
+  scrub(1);
+  await tick(50);
+  assert.equal(requests.length, 4);
+  visible(300);
+});
+
+for (const options of [{expires: 0}, {expires: 5000, saveData: true}, {expires: 5000, provider: 'ECCC'}]) {
+  test('No speculative requests with ' + JSON.stringify(options), async t => {
+    const { tick, requests } = await viewer(t, options);
+    await tick(500);
+    assert.equal(requests.length, 1);
+  });
+}
+
+test('Moving the map invalidates a speculative projection before it can commit', async t => {
+  const { api, $, tick, requests } = await viewer(t, {expires: 5000});
+  await tick(90);
+  api.moving();
+  requests[1].finish();
+  await tick(500);
+  assert.equal(requests.length, 2);
+  assert.equal($('jmaCanvas').hidden, true);
+});
+
+test('A burst of slider events draws only the last forecast hour and history date', () => {
+  const callbacks = new Map(), draws = [], controls = {};
+  const $ = id => controls[id] ??= {};
+  let id = 0;
+  const env = {
+    $, animationTimer: 0, forecastSeek: 0, offset: 0,
+    pastMap: { days: Array(30), length: 7, all: true },
+    requestAnimationFrame(fn) { callbacks.set(++id, fn); return id; },
+    cancelAnimationFrame(key) { callbacks.delete(key); },
+    show() { draws.push(env.offset); },
+    paintPastTime() { draws.push(env.pastMap.index); },
+  };
+  for (const [file, name, end] of [
+    ['forecast.js', 'time', 'now'],
+    ['history-map.js', 'pastScrub', 'pastAll'],
+  ]) {
+    const js = fs.readFileSync(__dirname + '/../dist/' + file, 'utf8');
+    vm.runInNewContext(js.slice(js.indexOf("$('" + name + "').oninput"), js.indexOf("$('" + end + "').onclick")), env);
+    for (const value of [2, 6, 3]) $(name).oninput({target: {value}});
+    assert.equal(callbacks.size, 1);
+    for (const draw of callbacks.values()) draw();
+    callbacks.clear();
+  }
+  assert.deepEqual(draws, [3, 26]);
+  assert.equal(env.pastMap.all, false);
 });

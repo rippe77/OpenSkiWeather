@@ -17,6 +17,7 @@ function svg(tag, attrs, parent) {
 }
 let days = [],
   animationTimer = 0,
+  forecastSeek = 0,
   levels = [],
   levelRequest,
   levelSeq = 0,
@@ -541,6 +542,7 @@ function updateWeek() {
   }
 }
 function stop() {
+  cancelAnimationFrame(forecastSeek);
   if (animationTimer) clearInterval(animationTimer);
   animationTimer = 0;
   $('play').innerHTML = icon('play');
@@ -565,9 +567,11 @@ $('play').onclick = () => {
   }, 900);
 };
 $('time').oninput = (e) => {
-  stop();
+  if (animationTimer) stop();
+  // A fast drag can cross several hours before the next screen refresh.
+  cancelAnimationFrame(forecastSeek);
   offset = +e.target.value;
-  show();
+  forecastSeek = requestAnimationFrame(show);
 };
 $('now').onclick = () => {
   stop();

@@ -376,6 +376,7 @@ function choosePastDate(index) {
 }
 function stopPastPlay() {
   if (!pastMap) return;
+  cancelAnimationFrame(pastMap.seek);
   clearInterval(pastMap.timer);
   pastMap.timer = null;
   $('pastPlay').innerHTML = icon('play');
@@ -454,7 +455,13 @@ function exitPastMap() {
 $('historyMap').onclick = openPastMap;
 $('pastExit').onclick = exitPastMap;
 $('pastRetry').onclick = () => loadGrid();
-$('pastScrub').oninput = (e) => choosePastDate(pastMap.days.length - pastMap.length + +e.target.value);
+$('pastScrub').oninput = (e) => {
+  if (pastMap.timer) stopPastPlay();
+  cancelAnimationFrame(pastMap.seek);
+  pastMap.index = pastMap.days.length - pastMap.length + +e.target.value;
+  pastMap.all = false;
+  pastMap.seek = requestAnimationFrame(paintPastTime);
+};
 $('pastScrub').onclick = () => {
   if (pastMap.all) choosePastDate(pastMap.days.length - pastMap.length + +$('pastScrub').value);
 };

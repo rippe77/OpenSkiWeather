@@ -120,10 +120,11 @@ const liveData = (() => {
     if (Array.isArray(list)) requests = list.filter(Number.isFinite).slice(-90);
   } catch {}
   function backoff(now) { retryAt = now + 60000; }
-  function reserve(now) {
+  function reserve(now, background = false) {
     if (now < retryAt) return false;
     requests = requests.filter((v) => now - v < 60000 && v <= now);
-    if (requests.length >= 90) return false;
+    // Keep room for a new view, its coverage mask and a manual seek.
+    if (requests.length >= (background ? 70 : 90)) return false;
     requests.push(now);
     try { sessionStorage.setItem(budgetKey, JSON.stringify(requests)); } catch {}
     return true;

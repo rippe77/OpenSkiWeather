@@ -47,6 +47,8 @@ The history map uses the selected point’s time zone throughout a view. Daily t
 
 Imagery has its own acquisition and forecast times. JMA imagery uses Japan Standard Time. Other image feeds can display UTC. A coloured image pixel can represent a range or category. Changing imagery never changes a model’s numeric grid resolution.
 
+After a cacheable image is visible, `imagery.js` schedules neighbouring times for that view. It shares in-flight reads with manual selections. Nearby tiles stay decoded, while a smaller compressed cache holds more distant tiles. Worker projections include the matching samples for point inspection. Changing layers or moving the map drops projections and stops background work. The original observation time and cache expiry remain attached to each entry.
+
 ## Storage and request budgets
 
 | Store | Contents and lifetime |
