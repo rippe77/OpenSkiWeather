@@ -150,6 +150,35 @@ async function checkMap(page, context, width) {
     assert.equal(await pane.evaluate(el => el.scrollTop), 0);
     assert(await page.locator('#layerRows').evaluate(el => el.scrollHeight === el.clientHeight));
     if (group === 'live') {
+      // Use a local forecast grid even when the bundled snapshot is out of date.
+      await page.evaluate(() => {
+        cancelGrid();
+        const plan = gridPlan(box());
+        const nodes = plan.points.map(() => ({hourly: {
+          time: [stampTime()], wind_speed_10m: [7], wind_direction_10m: [180],
+        }}));
+        gridAt = Date.now();
+        grid = surfaceFor(plan, nodes, false, gridAt);
+        drawField();
+      });
+      const radar = page.locator('#layerRows .layer-row').filter({hasText: 'Europe radar'});
+      const detail = page.locator('#gridControls');
+      const samples = await page.locator('#gridCount').innerText();
+      assert.match(samples, /^[1-9]/);
+      for (const button of ['button:first-child', '.add-layer']) {
+        await radar.locator(button).click();
+        assert.match(await page.locator('#legendName').innerText(), /Europe radar · dBZ/);
+        assert(await detail.isVisible());
+        assert.match(await page.locator('#modelGrid').innerText(), /Wind · m\/s/);
+        assert.equal(await page.locator('#gridCount').innerText(), samples);
+        assert.equal(await page.locator('#gridMax b').innerText(), '7');
+        await radar.locator('.add-layer').click();
+        assert.equal(await page.locator('#liveTab').getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.locator('#legendName').innerText(), 'Wind · m/s');
+        assert(await page.locator('#opacity').isVisible());
+        assert(await detail.isVisible());
+        assert.equal(await page.locator('#gridCount').innerText(), samples);
+      }
       await page.click('[data-local="stations"]');
       assert.equal(await page.locator('#localPanel').evaluate(el => getComputedStyle(el).overflowY), 'visible');
     }

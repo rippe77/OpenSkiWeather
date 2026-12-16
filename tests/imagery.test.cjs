@@ -3,6 +3,37 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
+test('Live maps replace only the image and restore the focused forecast without restarting sampling', () => {
+  const active = new Set(['temp', 'wind']);
+  const env = {
+    URLSearchParams, location: {}, $: () => ({hidden: true}),
+    jmaData: {products: {}}, liveData: {products: {opera: {}, satellite: {}}},
+    active, layer: 'temp', group: 'live', groups: {sky: ['temp', 'wind'], live: ['opera', 'satellite']},
+    layerSupport: {reason: () => ''}, renderLayers() {}, syncTerrain() {}, renderInspection() {},
+    loadGrid() { assert.fail('Image changes must not restart the weather grid'); }, drawField() {},
+  };
+  const app = fs.readFileSync(__dirname + '/../dist/app.js', 'utf8');
+  const api = vm.runInNewContext(fs.readFileSync(__dirname + '/../dist/imagery.js', 'utf8') +
+    '\nimageryMap.sync = () => {};\n' +
+    app.slice(app.indexOf('function enableLayer('), app.indexOf("$('opacity').oninput")) +
+    '\n({enableLayer, imageryMap})', env);
+  api.enableLayer('opera', true);
+  assert.deepEqual([...active], ['temp', 'wind', 'opera']);
+  api.enableLayer('satellite', true);
+  assert.deepEqual([...active], ['temp', 'wind', 'satellite']);
+  assert.equal(api.imageryMap.underlay(['temp', 'wind']), 'temp');
+  api.imageryMap.exit({keepGroup: true});
+  assert.equal(env.group, 'live');
+  assert.equal(env.layer, 'temp');
+  assert.deepEqual([...active], ['temp', 'wind']);
+  api.enableLayer('opera');
+  active.delete('temp');
+  api.imageryMap.exit();
+  assert.equal(env.layer, 'wind');
+  assert.equal(env.group, 'sky');
+  assert.deepEqual([...active], ['wind']);
+});
+
 // Hold the projection worker at a known frame and advance only the playback clock.
 async function viewer(t, { expires = 0, saveData = false, provider = 'FMI',
   times = [300, 600, 3900], bytes = 1024, disk = true } = {}) {

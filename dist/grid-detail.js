@@ -364,7 +364,7 @@ const gridDetail = (() => {
     return screen;
   }
 
-  function paintMarks(ordered, style, wind) {
+  function paintMarks(ordered, style, wind, showValues) {
     const container = $('gridMarks'),
       fragment = document.createDocumentFragment(),
       occupied = [];
@@ -386,8 +386,8 @@ const gridDetail = (() => {
       fragment.append(mark);
       occupied.push(screen);
     }
-    if (high && (high.value !== low.value || dots || (wind && high.value >= 20))) add(high, 'MAX');
-    if (wind)
+    if (showValues && high && (high.value !== low.value || dots || (wind && high.value >= 20))) add(high, 'MAX');
+    if (showValues && wind)
       for (const p of ordered) {
         if (p.value < 20 || occupied.length >= 6) break;
         const screen = position(p);
@@ -399,7 +399,7 @@ const gridDetail = (() => {
           add(p, '');
       }
     if (dots) {
-      if (low && low.value !== high.value) add(low, 'MIN');
+      if (showValues && low && low.value !== high.value) add(low, 'MIN');
       for (const p of ordered) {
         const screen = position(p);
         if (!screen) continue;
@@ -423,7 +423,10 @@ const gridDetail = (() => {
     }
     const { items, visible, dx, dy } = collect(surface, b, readNode, offlineMode, group, gridFields(pastMap));
     field = triangulate(items, surface.bounds, dx, dy);
-    const metric = pastMap ? pastMap.metric : layer;
+    // Imagery has its own scale and opacity. Sampling belongs to the
+    // underlying forecast, never to the pixels in the image.
+    const image = !pastMap && imageryMap.products[layer];
+    const metric = pastMap ? pastMap.metric : image ? imageryMap.underlay(enabled) : layer;
     if (!enabled.includes(metric)) return;
     const style = historic || {
       unit: defs[metric][1],
@@ -439,11 +442,13 @@ const gridDetail = (() => {
     const total = ordered.length;
     const count = total + ' sample' + (total === 1 ? '' : 's');
     const spacing = surface.km ? ' · ' + fmt(surface.km, 1) + ' km base' : '';
-    $('modelGrid').textContent = surface.layout
-      ? (surface.step === 1 ? 'Model grid' : 'Every ' + surface.step + ' cells') + spacing
-      : offlineMode
-        ? 'Saved samples' + spacing
-        : 'Adaptive sampling' + spacing;
+    $('modelGrid').textContent = image
+      ? 'Forecast · ' + layerLabel(metric) + ' · ' + style.unit + spacing
+      : surface.layout
+        ? (surface.step === 1 ? 'Model grid' : 'Every ' + surface.step + ' cells') + spacing
+        : offlineMode
+          ? 'Saved samples' + spacing
+          : 'Adaptive sampling' + spacing;
     $('modelGrid').title = surface.layout
       ? 'Reference grid for ' + currentModel.name
       : 'Approximate map sample spacing at the centre';
@@ -479,14 +484,14 @@ const gridDetail = (() => {
         ? 'Centre on ' + (i ? 'maximum' : 'minimum') + ' sample · ' + val(p.value, style.unit, 1)
         : 'No samples inside the map';
     }
-    if (ordered.length) {
+    if (!image && ordered.length) {
       const row = document.createElement('div');
       row.className = 'compact-grid';
       row.textContent = total + ' pts · Max ' + val(ordered[0].value, style.unit, 1);
       $('smallLegend').append(row);
     }
     if ((historic ? pastMap.alpha : opacity[metric]) > 0)
-      paintMarks(ordered, style, metric === 'wind' || metric === 'gust');
+      paintMarks(ordered, style, metric === 'wind' || metric === 'gust', !image);
   }
   function setup() {
     $('gridRetry').onclick = () => {

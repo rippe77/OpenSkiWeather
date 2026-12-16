@@ -110,23 +110,30 @@ const imageryMap = (() => {
     }
     if (!pastMap) renderLayers();
   }
-  function restore() {
+  function underlay(ids) {
+    return ids.includes(previous) ? previous : ids.at(-1);
+  }
+  function restore(keepGroup = false) {
     const old = selected();
     if (!old) return;
     active.delete(old);
     if (!active.size) active.add(layerSupport.reason(previous) ? 'temp' : previous);
-    if (layer === old) layer = [...active].at(-1);
-    if (group === 'japan' || group === 'live') group = Object.keys(groups).find((g) => groups[g].includes(layer)) || 'sky';
+    if (layer === old) layer = underlay([...active]);
+    if (!keepGroup && (group === 'japan' || group === 'live'))
+      group = Object.keys(groups).find((g) => groups[g].includes(layer)) || 'sky';
   }
-  function exit() {
+  function exit({keepGroup = false} = {}) {
     if (!selected()) return;
-    restore();
-    layersChanged();
+    // Image-only links need a new forecast. Stacked images leave the
+    // existing samples, in-flight work and quota pause intact.
+    const reuseGrid = active.size > 1;
+    restore(keepGroup);
+    layersChanged({reuseGrid});
   }
   function before(id) {
-    const old = selected();
     if (products[id]) {
-      if (!old && !products[layer]) previous = layer;
+      const old = selected();
+      if (!products[layer] && active.has(layer)) previous = layer;
       if (!$('week').hidden) toggleWeek(false);
       if (old) active.delete(old);
     }
@@ -802,5 +809,5 @@ const imageryMap = (() => {
   function reproject() {
     if (relief && lastOverlay && !movingMap) present();
   }
-  return { setup, sync, before, exit, pause, viewport, moving, reproject, reading, legend, alpha, products };
+  return { setup, sync, before, exit, underlay, pause, viewport, moving, reproject, reading, legend, alpha, products };
 })();

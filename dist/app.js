@@ -459,6 +459,7 @@ function renderLayers() {
       syncLayerToggle(toggle, product ? product.name : defs[id][0].toLowerCase(), active.has(id));
       toggle.onclick = () => {
         if (active.has(id)) {
+          if (product) return imageryMap.exit({keepGroup: true});
           active.delete(id);
           if (layer === id) layer = [...active].at(-1) || 'wind';
           layersChanged();
@@ -492,18 +493,21 @@ function renderLayers() {
 }
 function enableLayer(id, replace = false) {
   if (layerSupport.reason(id)) return;
+  // Live and JMA replace the image sequence, not the forecast beneath it.
+  const image = !!imageryMap.products[id];
   imageryMap.before(id);
-  if (replace) active.delete(layer);
+  if (replace && !image) active.delete(layer);
   active.delete(id);
   active.add(id);
   layer = id;
-  layersChanged();
+  layersChanged({reuseGrid: image});
 }
-function layersChanged() {
+function layersChanged({reuseGrid = false} = {}) {
   imageryMap.sync();
   renderLayers();
   syncTerrain();
-  loadGrid();
+  if (reuseGrid) drawField();
+  else loadGrid();
   renderInspection();
 }
 $('opacity').oninput = (e) => {
