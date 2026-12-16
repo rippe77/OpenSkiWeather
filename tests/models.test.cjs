@@ -10,6 +10,7 @@ const slice = (name, from, to) => {
 };
 function fixture() {
   const requests = [];
+  let layers = ['temp'];
   const elements = {};
   const smallScreen = { matches: true, addEventListener(event, callback) { this.resize = callback; } };
   const context = vm.createContext({
@@ -25,6 +26,7 @@ function fixture() {
     } },
     smallScreen,
     layer: 'wind',
+    weatherLayers: () => layers,
     glReady: false,
     map: { getCenter: () => ({ lat: 45.902, lng: 6.884 }) },
     apiMonitor: {
@@ -68,7 +70,8 @@ function fixture() {
     ].join('\n'),
     context,
   );
-  return { ...api, requests, elements, smallScreen, get: (id) => api.modelAtlas.byId.get(id) };
+  return { ...api, requests, elements, smallScreen, get: (id) => api.modelAtlas.byId.get(id),
+    setLayers: (...ids) => { layers = ids; } };
 }
 const alps = [45.902, 6.884],
   lapland = [68.056, 24.039],
@@ -174,6 +177,40 @@ test('Global grid respects model spacing and preserves Auto samples in Fine', ()
       if (km < 5) assert.equal(fine.size, 0);
     }
   }
+});
+
+test('Map, hover and point forecasts share columns without promoting a partial row to a full forecast', async () => {
+  const a = fixture(), signal = new AbortController().signal;
+  const sample = async (...ids) => {
+    a.setLayers(...ids);
+    return (await a.forecastSamples([alps], signal, 'Forecast map')).rows[0];
+  };
+  const last = () => a.requests.at(-1).get('hourly');
+  await sample('wind');
+  assert.equal(last(), 'wind_speed_10m,wind_direction_10m');
+  const wind = await sample('wind','temp');
+  assert.equal(last(), 'temperature_2m');
+  assert.equal(wind.hourly.wind_speed_10m[0], 0);
+  await sample('wind');
+  assert.equal(a.requests.length, 2);
+  await sample('cloudBase');
+  assert.equal(last(), 'dew_point_2m');
+  await sample('fresh');
+  assert.equal(last(), 'snowfall');
+  await sample('future');
+  assert.equal(a.requests.length, 4);
+  await sample('rainSnow');
+  assert.equal(last(), 'snow_depth,rain,showers');
+  await sample('gust','precip');
+  assert.equal(last(), 'wind_gusts_10m,precipitation');
+  await a.forecastSamples([alps], signal, 'Map hover', false, a.modelAtlas.best, null, ['visibility','temperature_2m']);
+  assert.equal(last(), 'visibility');
+  const point = await a.forecastSamples([alps], signal, 'Point forecast');
+  assert.equal(Object.keys(point.rows[0].hourly).length, 21);
+  assert.ok(!last().includes('wind_speed_10m') && last().includes('weather_code'));
+  const before = a.requests.length;
+  await sample('low','midCloud','high');
+  assert.equal(a.requests.length, before);
 });
 
 test('API and cache isolate concurrent models for the same coordinates, including offline and history', async () => {

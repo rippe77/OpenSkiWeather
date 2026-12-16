@@ -20,6 +20,7 @@ function app() {
     AbortController,
     URLSearchParams,
     offlineMode: false,
+    weatherLayers: () => ['wind'],
     document: { hidden: false },
     apiMonitor: {
       mapResult() {},
@@ -53,7 +54,7 @@ function app() {
         'return {collect,triangulate,candidates,location,setup,',
       ),
       'grid={bounds:[0,0,1,1]};forecastSamples=capture;',
-      '({weatherCache,gridDetail,gridPlan,weatherNode,world,coords,pastValue,blendPast,setState(s){pastMap=s}})',
+      '({weatherCache,gridDetail,gridPlan,weatherNode,world,coords,pastValue,blendPast,pastDaily,historySamples,setState(s){pastMap=s}})',
     ].join('\n'),
     context,
   );
@@ -80,6 +81,25 @@ const add = (a, g, points, load) =>
 function estimate(data, index) {
   return data.neighbors.reduce((sum, n, i) => sum + n[index] * data.weights[i], 0);
 }
+test('Fine spreads 2, 4 and 8 subdivisions across every visible cell before the next level', () => {
+  const a = app(), b = [0.5, 0.375, 0.75, 0.5625];
+  const plan = a.gridPlan(b);
+  const nx = plan.n - 1, ny = plan.points.length / plan.n - 1;
+  const fine = a.gridDetail.candidates(plan, b, 'fine');
+  const all = [...plan.points, ...fine];
+  const xy = all.map(([lat,lng]) => a.world({lat,lng}).map((x,i) => (x-b[i]) / plan.step));
+  assert.equal(all.length, (8 * nx + 1) * (8 * ny + 1));
+  for (const scale of [2, 4, 8]) {
+    const level = xy.slice(0, (scale * nx + 1) * (scale * ny + 1));
+    const keys = new Set(level.map(p => p.map(v => Math.round(v * scale)).join(',')));
+    assert.equal(keys.size, level.length);
+    for (let x = 0; x <= nx * scale; x++) for (let y = 0; y <= ny * scale; y++)
+      assert.ok(keys.has(x + ',' + y));
+  }
+  const first = xy.slice(plan.points.length, plan.points.length + 12);
+  assert.equal(new Set(first.map(([x, y]) => (x >= nx / 2) + ',' + (y >= ny / 2))).size, 4);
+});
+
 test('World-aligned detail budgets, map-edge rounding, nested grids and all-direction pans', async () => {
   const a = app(),
     d = a.gridDetail;
@@ -92,11 +112,13 @@ test('World-aligned detail budgets, map-edge rounding, nested grids and all-dire
   const auto = d.candidates(p, viewport, 'auto'),
     fine = d.candidates(p, viewport, 'fine');
   assert.equal(auto.length, 38);
-  assert.equal(fine.length, 57);
+  const density = [8, 4, 2].find(n => p.km / n >= p.floorKm);
+  assert.ok(density >= 4 && fine.length > 57);
+  assert.equal(new Set(fine.map(String)).size, fine.length);
   await add(a, group, auto, (b) => b.map(() => row(8)));
   assert.equal(collect().visible.length, 58);
   await add(a, group, fine, (b) => b.map(() => row(8)));
-  assert.equal(collect().visible.length, 77);
+  assert.equal(collect().visible.length, 20 + fine.length);
   for (const [x, y] of [
     [0, 1],
     [0, -1],
@@ -106,7 +128,7 @@ test('World-aligned detail budgets, map-edge rounding, nested grids and all-dire
     const shift = viewport.map((v, i) => v + (i % 2 ? y : x) * p.step);
     const plan = a.gridPlan(shift);
     d.collect({ ...plan, nodes: plan.points.map(() => row(3)) }, shift, (v) => v, false, group);
-    assert.equal(collect().visible.length, 77);
+    assert.equal(collect().visible.length, 20 + fine.length);
   }
   const tiny = [0.5, 0.5, 0.50001, 0.50001];
   assert.equal(d.candidates(a.gridPlan(tiny), tiny, 'fine').length, 0);
@@ -135,6 +157,25 @@ test('Zooming out preserves real extremes across all active weather layers and t
   a.clock.ms += a.weatherCache.lifetime;
   assert.ok(estimate(interpolate(3600)(0.5, 0.5), 4) <= 9);
 });
+test('History fetches just the new metric, reusing one temperature series for all three reductions', async () => {
+  const a = app(), calls = [], signal = new AbortController().signal;
+  const state = {zone:'UTC', days:[{key:'2026-01-01',hours:[{t:0},{t:3600}]}]};
+  a.context.fetchHourly = async (points, signal, fields) => {
+    calls.push(fields);
+    return [{hourly: {time:[0,3600,7200], [fields]: [2,4,0]}}];
+  };
+  const get = async metric => {
+    state.metric = metric;
+    return (await a.historySamples([[45,6]], signal, state, true)).rows[0][0];
+  };
+  assert.equal((await get('low')).low, 2);
+  assert.equal((await get('high')).high, 4);
+  assert.equal((await get('temp')).temp, 3);
+  assert.equal((await get('snow')).snow, 4);
+  assert.equal((await get('low')).low, 2);
+  assert.deepEqual(calls, ['temperature_2m', 'snowfall']);
+});
+
 test('History uses its own date window, time zone and daily reductions', async () => {
   const a = app(),
     d = a.gridDetail,

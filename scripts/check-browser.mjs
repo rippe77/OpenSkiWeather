@@ -119,6 +119,19 @@ async function checkMap(page, context, width) {
   // Both route types are mapped around Chamonix in the local snapshot.
   await page.evaluate(() => map.setView([45.93, 6.87], 12, {animate: false}));
   if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
+  await page.click('#readoutButton');
+  const option = id => page.locator('#readoutOptions input[value="' + id + '"]');
+  assert(!(await option('gust').isChecked()));
+  await option('depth').uncheck();
+  await option('gust').check();
+  await page.click('#readoutDone');
+  assert.deepEqual(await page.evaluate(() => inspectionMetrics()), ['wind','temp','fresh','gust']);
+  await page.click('#readoutButton');
+  await page.click('#readoutReset');
+  assert(await option('depth').isChecked());
+  assert(!(await option('gust').isChecked()));
+  await page.click('#closeReadout');
+  assert.deepEqual(await page.evaluate(() => inspectionMetrics()), ['wind','temp','fresh','depth']);
   const skiControls = page.locator('#skiControls');
   assert(await skiControls.isHidden());
   const pane = page.locator('#layersPane');

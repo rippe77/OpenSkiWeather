@@ -32,6 +32,7 @@ Open [the local map](http://127.0.0.1:8000/). On Windows, replace `python3` with
 - **My location** (arrow) asks the device for a single fix. Use HTTPS or localhost and allow location access in your browser. The map shows the reported accuracy. Online, the location becomes a forecast point and its coordinates go to weather providers. The browser remembers recent points. Tap again to update your position. The crosshair returns to the selected forecast point.
 - **Measure distance** (ruler) lets you tap two or more points without moving the forecast pin. Pan or zoom to continue, choose **Undo** to remove a point and close the tool to clear the path. The total is horizontal distance. It excludes elevation gain and trail bends between taps.
 - **Scale** shows metres or kilometres at the map centre. In a tilted view it is approximate and varies across the screen.
+- **Map layers → Readout** lets you choose up to four extra readings for hover and tap. Active layers appear first. The default choices are wind, air temperature, new snow and snow depth. Select **Wind gusts** to add gusts. The browser remembers your choices.
 - **Phone timeline** shows the selected forecast hour at bottom left in the forecast location’s time zone. A date appears for other days. Tap the time to open the days, slider and playback controls above it. Tap again to close. The browser remembers your choice.
 - **Phone map key** shows the horizontal colour scale and units at bottom right, on the same row as the time. Open **Layers → Weather model** to check or change the model.
 
@@ -121,13 +122,15 @@ The [model catalogue](dist/models.js) defines the regional grids and nominal for
 
 Hover for an interpolated **Map estimate**. Hold still or tap for a **Point forecast** at those coordinates. A point request can resolve a different model cell or elevation. Read the label below the values to see which source you have.
 
-The map samples the current view at a spacing suited to the model. It aligns regional samples to the reference grid and reuses matching data from earlier pans and closer zooms. Forecast layers share the same samples. History has its own grid.
+The map samples the current view at a spacing suited to the model. It aligns regional samples to the reference grid and reuses matching data from earlier pans and closer zooms. The map requests the fields needed to draw the active layers and their animations across the timeline. Switching layers adds missing fields at each location. For example, new snow and snow forecast both use the same hourly snowfall series. History has its own grid.
 
 | Grid detail | What happens when the map stops moving |
 | --- | --- |
 | **Base** | Keeps the initial grid and any compatible cached samples. Useful on a slow connection. |
-| **Auto** | Adds cell centres and nearby edge points in small batches while the map is still and the request budget allows. |
-| **Fine** | Requests a denser pass where the model grid allows it. Uses more API calls. |
+| **Auto** | Adds centres and edge points across the view in small batches while the map is still. |
+| **Fine** | Progressively samples each base cell at 2 × 2, 4 × 4 and up to 8 × 8 where the model allows. The bar shows progress towards the additional sample locations. |
+
+Fine can use thousands of weighted API calls for a wide view. **Quota pause** reserves room for navigation and point forecasts. Sampling resumes automatically when capacity returns. Choose **Base** to stop extra requests. A smaller field list lowers data transfer and can reduce weighted calls. Switching to a new field may still need another request.
 
 Select the sample count to reveal the locations. **Min** and **Max** centre the map on the lowest and highest available samples in the view, including points under the panels. A local peak between samples can still be missed. Zooming cannot increase the forecast model’s native resolution.
 

@@ -357,13 +357,14 @@ const apiMonitor = (() => {
       if (!document.hidden) refresh();
     });
   }
-  // Reserve capacity for a new view and the selected point. A full
-  // forecast uses 20 fields over 15 days. Use a conservative history budget.
-  function detailBudget(history) {
+  // Keep the foreground reserve. Charge the worst case for the enabled
+  // columns, even if a particular batch will only need a supplement.
+  function detailBudget(history, fields = 20) {
     if (paused('Weather')) return 0;
     const windows = usage(Date.now()).windows;
     const headroom = Math.min(...windows.map((w, i) => w.left - [180, 600, 1000][i]));
-    return Math.max(0, Math.floor(headroom / (history ? 33 / 14 : (2 * 15) / 14)));
+    const weight = history ? 33 / 14 : Math.max(1, fields / 10) * 15 / 14;
+    return Math.max(0, Math.floor(headroom / weight));
   }
   function detailComplete() {
     if (!$('apiPanel').hidden) updateOccupancy();

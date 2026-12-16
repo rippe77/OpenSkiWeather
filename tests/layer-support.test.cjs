@@ -24,6 +24,11 @@ test('Unknown data, unavailable fields, local gaps and real zeroes remain distin
   assert.equal(support.evaluate([a, b], t, 'Auto').blocked.freeze, undefined);
   assert.match(support.evaluate([a, b], t + 3600, 'Auto').blocked.freeze, /hour/);
 });
+test('A wind-only response leaves unrequested layers selectable and evaluates real gaps', () => {
+  const hourly = {time:[t], wind_speed_10m:[0], wind_direction_10m:[0], wind_gusts_10m:[null]};
+  const {blocked} = support.evaluate([{hourly}], t, 'Wind');
+  assert.deepEqual(Object.keys(blocked), ['gust']);
+});
 test('Derived layers and accumulation lengths require complete inputs', () => {
   const a = row();
   a.hourly.snow_depth[23] = null;

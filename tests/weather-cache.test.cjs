@@ -164,6 +164,76 @@ test('Quota, HTTP errors, Retry-After, timeouts, network errors and search separ
   assert(!JSON.stringify([...saved.values()]).includes('secret'));
 });
 
+test('A layer change fetches only missing columns per coordinate and preserves the original deadline', async () => {
+  const {weatherCache, clock} = cacheEnvironment(), calls = [];
+  const points = [[1,2],[3,4]], start = clock.ms;
+  const get = (points, fields) => weatherCache.read(points, {
+    group: 'forecast', signal: new AbortController().signal, fields,
+    load: async (batch, signal, jobs, requested) => {
+      calls.push([batch.length, requested.join(',')]);
+      return batch.map(() => ({model:'a', hourly: {time: [120,3720],
+        ...Object.fromEntries(requested.map(f => [f,[0,null]]))}}));
+    },
+  });
+  await get(points.slice(0,1), ['wind']);
+  clock.ms += 9000;
+  const result = await get(points, ['wind','temp']);
+  assert.deepEqual(calls, [[1,'wind'],[1,'temp'],[1,'wind,temp']]);
+  assert.equal(result.at, start);
+  assert.equal(result.rows[0].hourly.wind[0], 0);
+  await get(points, ['wind']);
+  assert.equal(calls.length, 3);
+  clock.ms = start + weatherCache.lifetime;
+  await get(points, ['wind']);
+  assert.deepEqual(calls.at(-1), [1,'wind']);
+  assert.equal(calls.length, 4);
+});
+
+test('Overlapping requests wait for shared columns and never combine different forecast windows', async () => {
+  const {weatherCache} = cacheEnvironment(), calls = [], gate = Promise.withResolvers();
+  let time = 0;
+  const get = fields => weatherCache.read([[1,2]], {
+    group: 'forecast', signal: new AbortController().signal, fields,
+    load: async (batch, signal, jobs, requested) => {
+      calls.push(requested.join(','));
+      if (calls.length === 1) await gate.promise;
+      return [{hourly: {time:[time], ...Object.fromEntries(requested.map(f=>[f,[time]]))}}];
+    },
+  });
+  const first = get(['wind']);
+  await next();
+  const second = get(['wind','temp']);
+  gate.resolve();
+  await first;
+  const result = await second;
+  assert.deepEqual(calls, ['wind','temp']);
+  assert.equal(result.rows[0].hourly.temp[0], 0);
+  time = 3600;
+  const changed = await get(['wind','snow']);
+  assert.equal(changed.rows[0].hourly.wind[0], time);
+  assert.equal(changed.rows[0].hourly.temp, undefined);
+});
+
+test('A failed supplement leaves the earlier field usable and a later supplement can recover', async () => {
+  const {weatherCache} = cacheEnvironment();
+  const queries = [];
+  const get = fields => weatherCache.read([[1,2]], {
+    group: 'forecast', signal: new AbortController().signal, fields, mapLabel: 'Forecast map',
+    load: async (batch, signal, jobs, requested) => {
+      queries.push(requested.join(','));
+      if (queries.length === 2) throw Error('HTTP 429');
+      return [{hourly: {time:[0], [requested[0]]:[0]}}];
+    },
+  });
+  await get(['wind']);
+  const failed = await get(['wind','temp']);
+  assert.match(failed.error.message, /429/);
+  assert.equal(failed.rows[0], null);
+  assert.equal((await get(['wind'])).rows[0].hourly.wind[0], 0);
+  assert.equal((await get(['wind','temp'])).rows[0].hourly.temp[0], 0);
+  assert.deepEqual(queries, ['wind','temp','temp']);
+});
+
 test('A cached map preview preserves holes and never replaces the complete result', async () => {
   const { weatherCache } = cacheEnvironment();
   const points = Array.from({length: 8}, (_, i) => [i, 1]);

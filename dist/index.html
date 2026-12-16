@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=19" />
+    <link rel="stylesheet" href="style.css?v=23" />
   </head>
   <body>
     <header>
@@ -170,6 +170,8 @@
       <section class="pane" id="layersPane" aria-label="Map layers">
         <div class="pane-head">
           <h2 id="layersTitle">Map layers</h2>
+          <button id="readoutButton" aria-haspopup="dialog" aria-controls="readoutDialog"
+            title="Choose map readings for hover and tap"><i data-icon="settings-2"></i>Readout</button>
           <button class="icon" id="hideLayers" aria-label="Hide layers"><i data-icon="x"></i></button>
         </div>
         <div class="base-set">
@@ -264,7 +266,7 @@
                 </button>
                 <button
                   data-mode="fine"
-                  title="Request a denser grid. Uses more API calls."
+                  title="Up to 8 × 8 samples per base cell. Large views can use thousands of API calls."
                   aria-pressed="false"
                 >
                   Fine
@@ -272,6 +274,7 @@
               </div>
             </div>
             <div id="modelGrid"></div>
+            <progress id="gridProgress" aria-label="Fine grid sample coverage" hidden></progress>
             <div class="grid-range">
               <button id="gridMin">Min <b>—</b></button><button id="gridMax">Max <b>—</b></button>
             </div>
@@ -594,6 +597,19 @@
         </div>
       </aside>
     </main>
+    <dialog id="readoutDialog" aria-labelledby="readoutTitle" aria-describedby="readoutHelp">
+      <div class="pane-head">
+        <h2 id="readoutTitle">Map readout</h2>
+        <button id="closeReadout" class="icon" aria-label="Close map readout"><i data-icon="x"></i></button>
+      </div>
+      <p id="readoutHelp">Hover or tap to see the active layers first. Choose up to four extra readings. The map shows up to five rows and skips duplicates.</p>
+      <div class="between readout-summary">
+        <strong id="readoutCount" role="status"></strong>
+        <button id="readoutReset">Restore defaults</button>
+      </div>
+      <div id="readoutOptions"></div>
+      <button id="readoutDone" class="apply">Done</button>
+    </dialog>
     <dialog id="modelsDialog" aria-labelledby="modelTitle">
       <div class="model-top">
         <div class="pane-head">
@@ -879,9 +895,11 @@
       </p>
       <h3>Grid detail</h3>
       <p>
-        Auto adds model samples in small batches while the map is still. Fine requests another pass where
-        spacing allows. Base uses the initial grid and any available cached samples. All forecast layers share
-        samples. History uses a separate grid. Extra loading pauses to reserve calls for navigation.
+        Auto adds samples across the map in small batches. Fine works towards 8 × 8 samples per base cell
+        where the model allows. A wide view can take several minutes and cost thousands of API calls.
+        Base uses the initial grid and compatible cached samples. Changing layers fetches missing fields.
+        Extra loading pauses to reserve calls for navigation. Choose Readout in Map layers to customise
+        the values shown when you hover or tap.
       </p>
       <p>
         Select the sample count to see the locations. Min and Max are the lowest and highest available samples
@@ -914,24 +932,24 @@
     </dialog>
     <script src="vendor/leaflet.js"></script>
     <script src="terrain.js?v=10"></script>
-    <script src="inspection.js?v=12"></script>
-    <script src="weather-cache.js?v=12"></script>
-    <script src="weather.js?v=14"></script>
-    <script src="models.js?v=12"></script>
-    <script src="api-monitor.js?v=12"></script>
+    <script src="inspection.js?v=23"></script>
+    <script src="weather-cache.js?v=23"></script>
+    <script src="weather.js?v=23"></script>
+    <script src="models.js?v=23"></script>
+    <script src="api-monitor.js?v=23"></script>
     <script src="relief.js?v=12"></script>
     <script src="map.js?v=20"></script>
     <script src="forecast.js?v=21"></script>
     <script src="history.js?v=10"></script>
-    <script src="history-map.js?v=21"></script>
+    <script src="history-map.js?v=23"></script>
     <script src="offline.js?v=16"></script>
     <script src="vendor/delaunator.min.js"></script>
-    <script src="grid-detail.js?v=12"></script>
+    <script src="grid-detail.js?v=23"></script>
     <script src="ski-data.js?v=19"></script>
     <script src="ski-map.js?v=19"></script>
     <script src="model-chooser.js?v=16"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
-    <script src="layer-support.js?v=12"></script>
+    <script src="layer-support.js?v=23"></script>
     <script src="layer-help.js?v=18"></script>
     <script src="jma.js?v=10"></script>
     <script src="live-data.js?v=22"></script>

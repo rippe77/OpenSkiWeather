@@ -32,7 +32,9 @@ The original report was a patch of roughly **30 m/s wind** disappearing on zoom-
 
 Start with [grid tests](../tests/grid-detail.test.cjs), [cache tests](../tests/weather-cache.test.cjs) and [model tests](../tests/models.test.cjs). The [cache limits](../dist/weather-cache.js) are shared across models. Measure misses, evictions and storage before increasing them. Browser diagnostics estimate local demand. Other devices can share an IP and a batch can consume multiple calls.
 
-Waiting for every batch left the map blank on slow connections. Show one partial frame while the rest arrives and defer availability decisions until the load completes. Auto adds edge midpoints when native spacing permits. Shorter waits increase demand on new views, so keep the foreground reserve, per-batch quota check and Base option.
+Waiting for every batch left the map blank on slow connections. Show one partial frame while the rest arrives and defer availability decisions until the load completes. Centre-first ranking left the edges sparse during quota pauses. Distribute each pass across the view and visit each coarser level before proceeding to 4 × 4 and 8 × 8 in Fine. Keep the foreground reserve, per-batch quota check and Base option.
+
+Requesting 20 hourly variables at every map point used much of the available quota for hidden fields. Request the inputs for the visible layers and their animations, retaining the time series for scrubbing. Fill missing columns on demand without extending the life of earlier data. The configurable pointer readout is a single location. Its optional rows must never expand the entire map request. Test model isolation, supplements after a layer change, unknown fields and a return to a cached layer.
 
 ## Reuse live data without changing observation time
 

@@ -488,26 +488,6 @@ function regionalPlan(b, m, limit = 9) {
     km: stride * m.km,
   };
 }
-function nativeCandidates(plan, b) {
-  const { xs, ys } = plan.layout,
-    domain = modelAtlas.byId.get(plan.model).domain;
-  if (plan.step === 1) return [];
-  const candidates = [];
-  for (let j = 0; j < ys.length * 2 - 1; j++)
-    for (let i = 0; i < xs.length * 2 - 1; i++) {
-      const centre = i % 2 && j % 2;
-      if (!(i % 2 || j % 2)) continue;
-      const mid = (arr, k) => Math.floor((arr[Math.floor(k / 2)] + arr[Math.ceil(k / 2)]) / 2);
-      const u = mid(xs, i),
-        v = mid(ys, j);
-      if ((i % 2 && xs.includes(u)) || (j % 2 && ys.includes(v))) continue;
-      const ll = domain.node(u, v),
-        [x, y] = world({ lat: ll[0], lng: ll[1] });
-      if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue;
-      candidates.push({ ll, centre, rank: Math.hypot(i - xs.length + 1, j - ys.length + 1) + (centre ? 0 : 100) });
-    }
-  return candidates;
-}
 function surfaceCell(surface, x, y, nodes = surface.nodes) {
   const {
     n,

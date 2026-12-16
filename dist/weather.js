@@ -290,7 +290,7 @@ function readValue(h, i, k) {
   if (k === 'fresh') return total(h.snowfall, i - periods.fresh + 1, periods.fresh);
   if (k === 'future') return total(h.snowfall, i + 1, periods.future);
   if (k === 'cloudBase') {
-    const t = h.temperature_2m[i],
+    const t = h.temperature_2m?.[i],
       dew = h.dew_point_2m?.[i];
     return Number.isFinite(t) && Number.isFinite(dew) ? Math.max(0, 125 * (t - dew)) : null;
   }
@@ -314,10 +314,34 @@ function boundedRequest() {
   );
   return { controller, close: () => clearTimeout(timeout) };
 }
-async function request(points, signal, heights = null, label = 'Point forecast', model = currentModel) {
+// Map colours and pointer readouts need different columns. Derived values
+// share their inputs, and moving particles need the wind vector as well.
+function metricFields(ids, animate = false) {
+  const fields = new Set();
+  for (const id of ids) {
+    const key = defs[id]?.[2];
+    if (!key) continue;
+    if (key === 'fresh' || key === 'future') fields.add('snowfall');
+    else if (key === 'rainSnow') fields.add('snow_depth').add('rain').add('showers');
+    else if (key === 'cloudBase') fields.add('temperature_2m').add('dew_point_2m');
+    else fields.add(key);
+    if (id === 'wind' || (animate && ['gust','snow','precip'].includes(id)))
+      fields.add('wind_speed_10m').add('wind_direction_10m');
+    if (animate && id === 'precip') fields.add('snowfall');
+  }
+  return [...fields];
+}
+function gridFields(state) {
+  if (state) return [state.metric];
+  return metricFields(weatherLayers(), true);
+}
+function gridIncludes(surface, fields) {
+  return surface?.nodes.every(row => !row || weatherCache.coversFields(row, fields));
+}
+async function request(points, signal, heights = null, label = 'Point forecast', model = currentModel, requested = keys) {
   const fields = heights
     ? 'temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,snowfall,visibility,weather_code'
-    : keys;
+    : requested;
   return fetchHourly(
     points,
     signal,
@@ -370,7 +394,7 @@ async function fetchHourly(
       const requested = fields.split(',');
       for (const row of rows) {
         const h = row?.hourly;
-        if (!Array.isArray(h?.time) || !h.time.length) throw Error('Incomplete forecast');
+        if (!Array.isArray(h?.time) || !h.time.length || !h.time.every(Number.isFinite)) throw Error('Incomplete forecast');
         for (const k of requested) {
           // A provider can omit an unsupported variable. Preserve the other
           // layers, but reject malformed or truncated arrays.
@@ -381,9 +405,9 @@ async function fetchHourly(
       // A single missing coastal or boundary point must not discard its neighbours.
       const results = rows.map((row) => {
         row.model = model.id;
-        const t = row.hourly.temperature_2m;
-        if (!t.some(Number.isFinite) || (forecastDays > 1 && !Number.isFinite(t[sampleAt(row, hour)])))
-          return null;
+        const t = row.hourly.temperature_2m, i = sampleAt(row, hour);
+        if (forecastDays > 1 && i < 0) return null;
+        if (t && (!t.some(Number.isFinite) || (forecastDays > 1 && !Number.isFinite(t[i])))) return null;
         return row;
       });
       const mapBatch = /^(Forecast|History) (map|detail)$/.test(label);
@@ -392,17 +416,20 @@ async function fetchHourly(
     },
   );
 }
-function forecastSamples(points, signal, label, force = false, model = currentModel, preview) {
+function forecastSamples(points, signal, label, force = false, model = currentModel, preview, requested) {
+  const onMap = label === 'Forecast map' || label === 'Forecast detail';
+  const fields = requested || (onMap ? gridFields(null) : keys.split(','));
   return weatherCache.read(points, {
     group: forecastGroup(model),
+    fields,
     preview,
     signal,
     force,
-    valid: (row) =>
-      (row.model || 'best_match') === model.id &&
-      Number.isFinite(row.hourly.temperature_2m[sampleAt(row, hour)]),
-    mapLabel: label === 'Forecast map' || label === 'Forecast detail' ? label : null,
-    load: (batch, inner) => request(batch, inner, null, label, model),
+    valid: (row) => (row.model || 'best_match') === model.id && sampleAt(row, hour) >= 0 &&
+      (!fields.includes('temperature_2m') || !row.hourly.temperature_2m ||
+        Number.isFinite(row.hourly.temperature_2m[sampleAt(row, hour)])),
+    mapLabel: onMap ? label : null,
+    load: (batch, inner, jobs, missing) => request(batch, inner, null, label, model, missing.join(',')),
   });
 }
 let pointRequest,
@@ -434,14 +461,14 @@ function regionalEstimate() {
   const starts = neighbors.map((r) => Math.round((time[0] - r.hourly.time[0]) / 3600));
   for (const k of keys.split(',')) {
     hourly[k] = time.map((t, i) => {
-      if (k === 'weather_code') return closest.hourly[k][i];
-      const v = neighbors.map((r, j) => r.hourly[k][i + starts[j]]);
+      if (k === 'weather_code') return closest.hourly[k]?.[i] ?? null;
+      const v = neighbors.map((r, j) => r.hourly[k]?.[i + starts[j]]);
       if (k !== 'wind_direction_10m') return blend(v);
       if (!v.every(Number.isFinite)) return null;
       const component = (fn) =>
         blend(
           v.map((angle, j) => {
-            const speed = neighbors[j].hourly.wind_speed_10m[i + starts[j]];
+            const speed = neighbors[j].hourly.wind_speed_10m?.[i + starts[j]];
             return speed == null ? null : fn((angle * Math.PI) / 180) * speed;
           }),
         );
@@ -581,7 +608,8 @@ async function loadGrid(force = false) {
     return;
   }
   const b = box(),
-    plan = gridPlan(b);
+    plan = gridPlan(b), fields = gridFields(null);
+  if (grid && !gridIncludes(grid, fields)) grid = null;
   if (!plan) {
     grid = null;
     gridNote = 'Outside ' + currentModel.name + ' coverage';
@@ -618,7 +646,7 @@ async function loadGrid(force = false) {
       at,
       error,
     } = await forecastSamples(plan.points, controller.signal, 'Forecast map', force, currentModel,
-      covers(grid, b) && hasGridTime(grid) ? null : gridPreview(plan, seq, null));
+      covers(grid, b) && hasGridTime(grid) ? null : gridPreview(plan, seq, null), fields);
     if (seq !== gridSeq) return;
     const partial = nodes.includes(null);
     if (!nodes.some(Boolean) || (partial && covers(grid, b) && !grid.partial && hasGridTime(grid))) {

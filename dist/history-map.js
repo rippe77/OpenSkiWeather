@@ -78,7 +78,7 @@ function blendPast(cell, key) {
   return v;
 }
 // Every tile uses the selected point's midnight boundaries, including on
-// opposite sides of a time-zone border. Retain the six daily numbers only.
+// opposite sides of a time-zone border. Only reduce the columns requested.
 function pastDaily(row, days) {
   const h = row.hourly;
   return days.map((d) => {
@@ -86,24 +86,30 @@ function pastDaily(row, days) {
     if (!count) return null;
     const start = sampleAt(row, d.hours[0].t);
     if (start < 0 || start + count >= h.time.length) return null;
-    const temps = h.temperature_2m.slice(start, start + count);
-    const gusts = h.wind_gusts_10m.slice(start + 1, start + count + 1);
-    const valid = temps.every(Number.isFinite);
-    return {
-      temp: valid ? total(temps, 0, count) / count : null,
-      low: valid ? Math.min(...temps) : null,
-      high: valid ? Math.max(...temps) : null,
-      precip: total(h.precipitation, start + 1, count),
-      snow: total(h.snowfall, start + 1, count),
-      gust: gusts.every(Number.isFinite) ? Math.max(...gusts) : null,
-    };
+    const day = {};
+    if (h.temperature_2m) {
+      const temps = h.temperature_2m.slice(start, start + count);
+      const valid = temps.every(Number.isFinite);
+      day.temp = valid ? total(temps, 0, count) / count : null;
+      day.low = valid ? Math.min(...temps) : null;
+      day.high = valid ? Math.max(...temps) : null;
+    }
+    if (h.precipitation) day.precip = total(h.precipitation, start + 1, count);
+    if (h.snowfall) day.snow = total(h.snowfall, start + 1, count);
+    if (h.wind_gusts_10m) {
+      const gusts = h.wind_gusts_10m.slice(start + 1, start + count + 1);
+      day.gust = gusts.every(Number.isFinite) ? Math.max(...gusts) : null;
+    }
+    return day;
   });
 }
-async function requestPast(points, signal, state, label) {
+async function requestPast(points, signal, state, label, fields) {
+  const columns = {temp:'temperature_2m', low:'temperature_2m', high:'temperature_2m',
+    precip:'precipitation', snow:'snowfall', gust:'wind_gusts_10m'};
   const rows = await fetchHourly(
     points,
     signal,
-    'temperature_2m,precipitation,snowfall,wind_gusts_10m',
+    [...new Set(fields.map(id => columns[id]))].join(','),
     32,
     1,
     null,
@@ -124,18 +130,20 @@ function historySamples(points, signal, state, onMap, force = false, detail = fa
   return weatherCache.read(points, {
     // Different local midnight boundaries must not share daily summaries.
     group: historyGroup(state),
+    fields: onMap ? gridFields(state) : Object.keys(pastMetrics),
     signal,
     force,
     batchSize: 10,
     preview,
     mapLabel: onMap ? label : null,
-    load: (batch, inner) => requestPast(batch, inner, state, label),
+    load: (batch, inner, jobs, missing) => requestPast(batch, inner, state, label, missing),
   });
 }
 async function loadPastGrid(seq, force) {
   const state = pastMap,
     bounds = box(),
     plan = gridPlan(bounds, state.model);
+  if (state.grid && !gridIncludes(state.grid, gridFields(state))) state.grid = null;
   if (!plan) {
     state.grid = null;
     gridNote = 'Outside ' + state.model.name + ' coverage';
@@ -272,7 +280,7 @@ function renderPastLayers() {
     button.onclick = () => {
       pastMap.metric = key;
       renderPastLayers();
-      drawField();
+      loadGrid();
       renderInspection();
       if (smallScreen.matches) setPane('layers', false);
     };

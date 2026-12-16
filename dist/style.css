@@ -2969,6 +2969,51 @@ body.disconnected .search,
 #gridModes button {
   padding: 6px 9px;
 }
+#gridProgress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  margin: 6px 0;
+  accent-color: var(--lime);
+}
+#readoutButton {
+  margin-left: auto;
+  gap: 5px;
+  padding: 6px 3px;
+  font-size: 0.79rem;
+  color: #c5dcd2;
+}
+#readoutButton:hover, #readoutReset { color: var(--lime); }
+#readoutButton .ico { width: 15px; height: 15px; }
+.past-map #readoutButton { display: none; }
+#readoutDialog { width: min(460px, 94vw); }
+.readout-summary {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.82rem;
+}
+#readoutOptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 2px 8px;
+  margin: 8px 0 14px;
+}
+#readoutOptions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: 0.83rem;
+  cursor: pointer;
+}
+#readoutOptions input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--lime);
+}
+#readoutOptions label:has(:checked) { color: var(--lime); }
+#readoutOptions label:has(:disabled) { color: var(--muted); cursor: default; }
 .grid-range {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

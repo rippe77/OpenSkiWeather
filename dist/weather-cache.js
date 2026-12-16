@@ -233,6 +233,30 @@ const weatherCache = (() => {
   function fresh(entry, valid) {
     return entry && entry.at <= Date.now() && Date.now() - entry.at < ageLimit(entry.key) && valid(entry.row);
   }
+  // An explicitly empty column is a provider result. An absent column
+  // hasn't been requested yet. Daily summaries share a date-window key.
+  function hasField(row, field) {
+    return Array.isArray(row) ? row.some(d => d && Object.hasOwn(d, field)) :
+      !!row?.hourly && Object.hasOwn(row.hourly, field);
+  }
+  function coversFields(row, fields) {
+    return !fields || fields.every(f => hasField(row, f));
+  }
+  function combine(previous, entry) {
+    const a = previous.row, b = entry.row;
+    let row;
+    if (Array.isArray(b)) {
+      if (!Array.isArray(a) || a.length !== b.length) return entry;
+      row = b.map((day, i) => day && a[i] ? {...a[i], ...day} : day || a[i]);
+    } else {
+      const time = a.hourly.time;
+      if (a.model !== b.model || time.length !== b.hourly.time.length ||
+          !time.every((t, i) => t === b.hourly.time[i])) return entry;
+      row = {...a, ...b, hourly: {...a.hourly, ...b.hourly}};
+    }
+    // A supplement must never refresh an older field's lifetime.
+    return {...entry, at: previous.at, row};
+  }
   // Limit large map batches across consecutive camera positions. Obsolete queued
   // work is skipped. Batches that already reached the API can still fill the cache.
   function acquire() {
@@ -248,7 +272,7 @@ const weatherCache = (() => {
   }
   async function read(
     points,
-    { group, load, signal, valid = () => true, force = false, batchSize = 12, mapLabel, suffixes, preview },
+    { group, load, signal, valid = () => true, force = false, batchSize = 12, mapLabel, suffixes, preview, fields },
   ) {
     const jobs = points.map((ll, i) => ({
       ll,
@@ -263,9 +287,11 @@ const weatherCache = (() => {
     for (const job of jobs) {
       const entry = memory.get(job.key);
       if (!force && fresh(entry, valid)) {
-        entries[job.i] = entry;
+        if (coversFields(entry.row, fields)) {
+          entries[job.i] = entry;
+          stats.memory++;
+        } else missing.push(job);
         remember(entry);
-        stats.memory++;
       } else if (force) missing.push(job);
       else disk.push(job);
     }
@@ -277,9 +303,11 @@ const weatherCache = (() => {
       disk.forEach((job, i) => {
         const entry = found?.[i];
         if (fresh(entry, valid)) {
-          entries[job.i] = entry;
+          if (coversFields(entry.row, fields)) {
+            entries[job.i] = entry;
+            stats.device++;
+          } else missing.push(job);
           remember(entry);
-          stats.device++;
         } else missing.push(job);
       });
     }
@@ -297,15 +325,27 @@ const weatherCache = (() => {
     async function batch() {
       const own = [],
         joined = [];
-      while (missing.length && own.length < batchSize) {
+      let requested;
+      // Group only matching gaps in the same multi-coordinate API call.
+      for (let left = missing.length; left && own.length < batchSize; left--) {
         const job = missing.shift(),
           hit = memory.get(job.key),
           task = pending.get(job.key);
-        if (!force && fresh(hit, valid)) {
+        const cached = !force && fresh(hit, valid) ? hit : null;
+        if (cached && coversFields(hit.row, fields)) {
           entries[job.i] = hit;
           stats.memory++;
         } else if (task) joined.push({ job, task });
-        else own.push(job);
+        else {
+          const need = cached && fields ? fields.filter(f => !hasField(hit.row, f)) : fields;
+          if (requested && requested.join() !== need.join()) {
+            missing.push(job);
+            continue;
+          }
+          requested = need;
+          if (fields) job.previous = cached;
+          own.push(job);
+        }
       }
       if (own.length) {
         const task = (async () => {
@@ -315,14 +355,21 @@ const weatherCache = (() => {
               own.map((p) => p.ll),
               controller.signal,
               own,
+              requested,
             );
             const at = Date.now();
             const result = new Map();
             for (const [i, job] of own.entries()) {
               if (rows[i] == null) continue;
-              const entry = { key: job.key, at, row: rows[i] };
+              let entry = { key: job.key, at, row: rows[i] };
+              if (fresh(job.previous, valid)) entry = combine(job.previous, entry);
               result.set(job.key, entry);
-              entries[job.i] = entry;
+              if (coversFields(entry.row, fields)) entries[job.i] = entry;
+              else if (job.previous && !job.retried) {
+                // The time window rolled over while adding columns.
+                job.retried = true;
+                missing.push(job);
+              }
               remember(entry);
               stats.downloaded++;
             }
@@ -343,8 +390,11 @@ const weatherCache = (() => {
         const reply = await task;
         if (reply.reason) error = reply.reason;
         else if (reply.result.has(job.key)) {
-          entries[job.i] = reply.result.get(job.key);
-          stats.shared++;
+          const entry = reply.result.get(job.key);
+          if (coversFields(entry.row, fields)) {
+            entries[job.i] = entry;
+            stats.shared++;
+          } else missing.push(job);
         }
       }
     }
@@ -372,6 +422,7 @@ const weatherCache = (() => {
   }
   return {
     read,
+    coversFields,
     nearby,
     ageLimit,
     maxPoints,

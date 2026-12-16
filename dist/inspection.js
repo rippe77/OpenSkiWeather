@@ -5,6 +5,51 @@ let hoverTimer;
 let hoverRequest;
 let paintInspection;
 let lastLookup = 0;
+const readoutKey = 'luode-readout', defaultReadings = ['temp', 'wind', 'fresh', 'depth'];
+let extraReadings = [...defaultReadings];
+function inspectionMetrics() {
+  const secondary = offlinePack || isTerrain() ? ['elevation', 'slope', 'aspect', 'temp', 'wind'] : extraReadings;
+  // Image colour bands are not model measurements.
+  return [...new Set([layer, ...[...active].reverse(), ...secondary]
+    .map(id => imageryMap.products[id]?.metric || id))].slice(0, 5);
+}
+function setupReadout() {
+  const choices = [...new Set([...groups.sky, ...groups.snow])].filter(id => defs[id]?.[2]);
+  try {
+    const saved = JSON.parse(localStorage.getItem(readoutKey));
+    if (Array.isArray(saved)) extraReadings = [...new Set(saved.filter(id => choices.includes(id)))].slice(0, 4);
+  } catch {}
+  const dialog = $('readoutDialog'), inputs = new Map();
+  function update(save) {
+    for (const [id, input] of inputs) {
+      input.checked = extraReadings.includes(id);
+      input.disabled = !input.checked && extraReadings.length >= 4;
+    }
+    $('readoutCount').textContent = extraReadings.length === 4 ? '4 of 4 · Uncheck to swap' :
+      extraReadings.length + ' of 4 selected';
+    if (!save) return;
+    try { localStorage.setItem(readoutKey, JSON.stringify(extraReadings)); } catch {}
+    if (inspection?.pinned) renderInspection();
+    else if (inspection) closeInspection();
+  }
+  for (const id of choices) {
+    const label = document.createElement('label'), input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = id;
+    input.onchange = () => {
+      extraReadings = extraReadings.filter(k => k !== id);
+      if (input.checked && extraReadings.length < 4) extraReadings.push(id);
+      update(true);
+    };
+    inputs.set(id, input);
+    label.append(input, defs[id][0]);
+    $('readoutOptions').append(label);
+  }
+  update(false);
+  $('readoutButton').onclick = () => dialog.showModal();
+  $('readoutReset').onclick = () => { extraReadings = [...defaultReadings]; update(true); };
+  $('closeReadout').onclick = $('readoutDone').onclick = () => dialog.close();
+}
 
 function compass(degrees) {
   if (!Number.isFinite(degrees)) return '';
@@ -133,13 +178,7 @@ function renderInspection() {
   const index = row ? sampleAt(row, stamp) : -1;
   const get = index >= 0 ? (key) => readValue(row.hourly, index, key) : gridReadings(latlng, stamp);
   const values = inspectionValues(latlng, get);
-  const secondary =
-    offlinePack || isTerrain()
-      ? ['elevation', 'slope', 'aspect', 'temp', 'wind']
-      : ['temp', 'wind', 'fresh', 'depth', 'gust'];
-  // Only display numeric model fields. The JMA raster bins are not point readings.
-  const metrics = [...new Set([layer, ...[...active].reverse(), ...secondary]
-    .map((id) => imageryMap.products[id]?.metric || id))].slice(0, 5);
+  const metrics = inspectionMetrics();
   const ll = latlng.wrap();
   $('readCoords').textContent =
     Math.abs(ll.lat).toFixed(4) +
@@ -230,7 +269,7 @@ function leaveHover() {
   if (!inspection?.pinned) closeInspection();
 }
 
-async function resolveHover(target, key) {
+async function resolveHover(target) {
   const { controller, close } = boundedRequest();
   hoverRequest = controller;
   lastLookup = Date.now();
@@ -238,11 +277,11 @@ async function resolveHover(target, key) {
   try {
     const {
       rows: [row],
-      at,
-    } = await forecastSamples([[ll.lat, ll.lng]], controller.signal, 'Map hover');
+    } = await forecastSamples([[ll.lat, ll.lng]], controller.signal, 'Map hover',
+      false, currentModel, null, target.fields);
     if (inspection !== target) return;
     target.forecast = row;
-    rememberPoint(key, { at, row });
+    // The full point forecast has its own cache. Hover data stays in weatherCache.
     if (!movingMap && !pastMap) drawField();
   } catch {
     target.failed = true;
@@ -274,11 +313,12 @@ function inspectPointer(event) {
     paintInspection = requestAnimationFrame(renderInspection);
     return;
   }
+  target.fields = metricFields(inspectionMetrics());
   const known = cache.get(key);
   if (known && Date.now() - known.at < 20 * 60000) target.forecast = known.row;
-  else {
+  else if (target.fields.length) {
     const delay = Math.max(450, lastLookup + 1100 - Date.now());
-    hoverTimer = setTimeout(() => resolveHover(target, key), delay);
+    hoverTimer = setTimeout(() => resolveHover(target), delay);
   }
   paintInspection = requestAnimationFrame(renderInspection);
 }
@@ -294,6 +334,7 @@ function pinInspection(latlng) {
   renderInspection();
 }
 function setupInspection() {
+  setupReadout();
   for (const container of [$('map'), $('glmap')]) {
     container.addEventListener('pointermove', queueInspection);
     container.addEventListener('pointerleave', leaveHover);

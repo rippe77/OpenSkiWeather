@@ -19,12 +19,15 @@ const layerSupport = (() => {
   function evaluate(rows, t, name) {
     const blocked = {}, spans = {};
     if (!rows.length) return { blocked, spans };
-    const samples = rows.map((r) => [r.hourly, sampleAt(r, t)]).filter(([h, i]) =>
-      i >= 0 && Number.isFinite(h.temperature_2m[i]));
     for (const id of models) {
       const field = defs[id][2];
       const required = sources[id] || [field];
-      if (!rows.some((r) => required.every((f) => hasField(r, f)))) {
+      // An unrequested field is still selectable. Only evaluate rows where
+      // the provider has answered for every component of this metric.
+      const knownRows = rows.filter(r => required.every(f => Object.hasOwn(r.hourly, f)));
+      if (!knownRows.length) continue;
+      const samples = knownRows.map(r => [r.hourly, sampleAt(r, t)]).filter(([, i]) => i >= 0);
+      if (!knownRows.some((r) => required.every((f) => hasField(r, f)))) {
         blocked[id] = name + ' has no ' + defs[id][0].toLowerCase() + ' data here.';
       } else if (samples.length && windows[id]) {
         spans[id] = windows[id].filter((n) => samples.some(([h, i]) =>
@@ -76,10 +79,12 @@ const layerSupport = (() => {
       if (!rows.length && pastMap.originalKey) rows.push(pastMap.days);
       if (rows.length) {
         for (const id of Object.keys(pastMetrics))
-          if (!rows.some((r) => Number.isFinite(pastValue(r, id))))
+          if (rows.some(r => r.some(d => d && Object.hasOwn(d, id))) &&
+              !rows.some((r) => Number.isFinite(pastValue(r, id))))
             blocked[id] = currentModel.name + ' has no complete values for this period.';
       }
-      const fallback = ['temp', 'precip', 'snow', 'gust'].find((id) => !blocked[id]);
+      const fallback = ['temp', 'precip', 'snow', 'gust'].find(id =>
+        !blocked[id] && rows.some(r => Number.isFinite(pastValue(r, id))));
       const changed = blocked[pastMap.metric] && fallback;
       if (changed) {
         pastMap.metric = fallback;
@@ -104,6 +109,7 @@ const layerSupport = (() => {
       active.clear();
       result.keep.forEach((id) => active.add(id));
       layer = result.main;
+      if (localGrid && !gridIncludes(localGrid, gridFields(null))) queueMicrotask(() => loadGrid());
       modelChooser.say(removed.map((id) => defs[id][0]).join(', ') +
         ' unavailable · Showing ' + defs[layer][0].toLowerCase());
       changed = true;

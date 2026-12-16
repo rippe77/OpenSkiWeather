@@ -1,5 +1,5 @@
 'use strict';
-// A single location serves all forecast layers and hours. History uses a
+// A location accumulates the requested forecast columns. History uses a
 // separate set of daily summaries, keyed by time zone and date window.
 const gridDetail = (() => {
   const keyOf = (ll) => ll.map((v) => v.toFixed(4)).join(',');
@@ -12,14 +12,14 @@ const gridDetail = (() => {
   let mode = 'auto',
     dots = false,
     field,
-    note = '',
+    note = '', progress,
     generation = 0,
     selected = [];
   let retained = new Map(),
     retainedGroup;
   const groupFor = (state) => (state ? historyGroup(state) : forecastGroup());
   function remember(key, entry) {
-    if ((retained.get(key)?.at ?? 0) < entry.at) retained.set(key, entry);
+    if ((retained.get(key)?.at ?? 0) <= entry.at) retained.set(key, entry);
   }
   // Preserve exact dyadic grid positions across reloads. The API key
   // rounds to 4 decimals, which can move edge samples a few metres.
@@ -55,37 +55,60 @@ const gridDetail = (() => {
       true,
     );
   }
-  // Both modes start with cell centres. Spend the rest of the Auto
-  // budget on nearby edge midpoints. Fine can fill the outer edges too.
-  function ranked(out, detail) {
-    const centres = out.filter(p => p.centre).length;
-    const limit = detail === 'fine' ? 144 : Math.min(64, Math.max(centres, Math.ceil(out.length * 2 / 3)));
-    return out.sort((a, b) => a.rank - b.rank).slice(0, limit).map(p => p.ll);
+  // Interleave low coordinate bits first. Each short batch spreads across
+  // the view, even if a quota pause interrupts a pass midway through.
+  function order(i, j) {
+    let rank = 0;
+    for (let bit = 1; bit <= 128; bit *= 2)
+      rank = rank * 4 + (i & bit ? 1 : 0) + (j & bit ? 2 : 0);
+    return rank;
   }
   function candidates(plan, b, detail) {
     if (detail === 'base') return [];
-    if (plan.layout) return ranked(nativeCandidates(plan, b), detail);
-    const { bounds, step, n, points } = plan;
-    const lat = coords(0, (b[1] + b[3]) / 2)[0];
-    const km = 40075.01669 * step * Math.cos((lat * Math.PI) / 180);
-    const out = [];
-    const lastRow = points.length / n - 1;
-    for (let j = 0; j <= 2 * lastRow; j++)
-      for (let i = 0; i < 2 * n - 1; i++) {
-        const centre = i % 2 && j % 2;
-        if (!(i % 2 || j % 2)) continue;
-        const x = bounds[0] + (step * i) / 2,
-          y = bounds[1] + (step * j) / 2;
-        if (!inside({ x, y }, b)) continue;
-        if (km * (centre ? Math.SQRT1_2 : 0.5) < plan.floorKm) continue;
-        const distance = ((x - (b[0] + b[2]) / 2) / step) ** 2 + ((y - (b[1] + b[3]) / 2) / step) ** 2;
-        out.push({ ll: coords(x, y), centre, rank: distance + (centre ? 0 : 1000) });
+    const { bounds, step, n, points, layout } = plan;
+    const seen = new Set(points.map(keyOf)), out = [];
+    const domain = layout && modelAtlas.byId.get(plan.model).domain;
+    const rows = points.length / n;
+    for (let scale = 2; scale <= (detail === 'fine' ? 8 : 2); scale *= 2) {
+      // Split native intervals at integer model nodes, including clipped edges.
+      if (layout && step < scale) break;
+      const axis = (values, k) => {
+        const a = values[Math.floor(k / scale)], z = values[Math.ceil(k / scale)];
+        return a + Math.floor((z - a) * (k % scale) / scale);
+      };
+      const pass = [];
+      for (let j = 0; j <= (rows - 1) * scale; j++)
+        for (let i = 0; i <= (n - 1) * scale; i++) {
+          if (!(i % 2 || j % 2)) continue;
+          const centre = i % 2 && j % 2;
+          let ll;
+          if (layout) {
+            ll = domain.node(axis(layout.xs, i), axis(layout.ys, j));
+            if (!inside(project(ll, b), b)) continue;
+          } else {
+            if (plan.km / scale * (centre ? Math.SQRT2 : 1) < plan.floorKm) continue;
+            const x = bounds[0] + step * i / scale, y = bounds[1] + step * j / scale;
+            if (!inside({ x, y }, b)) continue;
+            ll = coords(x, y);
+          }
+          const key = keyOf(ll);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          pass.push({ll, centre, rank: order(i, j)});
+        }
+      pass.sort((a, b) => b.centre - a.centre || a.rank - b.rank);
+      if (detail === 'auto') {
+        const centres = pass.filter(p => p.centre).length;
+        return pass.slice(0, Math.min(64, Math.max(centres, Math.ceil(pass.length * 2 / 3)))).map(p => p.ll);
       }
-    return ranked(out, detail);
+      out.push(...pass.map(p => p.ll));
+    }
+    return out;
   }
   function cancel() {
     generation++;
     note = '';
+    progress = null;
   }
 
   function delay(ms, signal) {
@@ -107,7 +130,7 @@ const gridDetail = (() => {
     const state = pastMap,
       surface = state ? state.grid : grid,
       ticket = ++generation,
-      group = groupFor(state);
+      group = groupFor(state), fields = gridFields(state);
     const valid = () => ticket === generation && !signal.aborted && state === pastMap && !offlineMode;
     if (!valid() || !surface) return;
     const visible = (key) => inView(key, surface.bounds);
@@ -117,7 +140,11 @@ const gridDetail = (() => {
       repaint();
       await weatherCache.nearby(group, visible, remember, valid, false, (key) => retained.has(key));
       if (!valid()) return;
-      const missing = candidates(plan, b, mode).filter((ll) => !retained.has(keyOf(ll)));
+      const needed = ll => !weatherCache.coversFields(retained.get(keyOf(ll))?.row, fields);
+      const targets = candidates(plan, b, mode);
+      const missing = targets.filter(needed);
+      if (mode === 'fine' && targets.length && !surface.partial)
+        progress = { total: targets.length, done: targets.length - missing.length };
       if (!missing.length || surface.partial) {
         repaint();
         return;
@@ -126,7 +153,8 @@ const gridDetail = (() => {
       repaint();
       // One batch at a time. Recompute the headroom after every batch,
       // including foreground work in other tabs and server cooldowns.
-      let first = true;
+      let first = true, partial = false, painted = Date.now();
+      const budgetNow = () => apiMonitor.detailBudget(!!state, fields.length);
       while (missing.length && valid()) {
         await delay(first ? 450 : 200, signal);
         first = false;
@@ -135,7 +163,7 @@ const gridDetail = (() => {
           note = 'Paused';
           break;
         }
-        const budget = apiMonitor.detailBudget(!!state);
+        const budget = budgetNow();
         if (!budget) {
           note = 'Quota pause';
           repaint();
@@ -143,14 +171,14 @@ const gridDetail = (() => {
           continue;
         }
         note = 'Refining…';
-        const batch = missing.splice(0, Math.min(state ? 10 : 12, budget)).filter((ll) => !retained.has(keyOf(ll)));
+        const batch = missing.splice(0, Math.min(state ? 10 : 12, budget)).filter(needed);
         if (!batch.length) continue;
         const result = state
           ? await historySamples(batch, signal, state, true, false, true)
-          : await forecastSamples(batch, signal, 'Forecast detail');
+          : await forecastSamples(batch, signal, 'Forecast detail', false, currentModel, null, fields);
         if (!valid()) return;
         if (result.error) {
-          if (apiMonitor.detailBudget(!!state) === 0) {
+          if (budgetNow() === 0) {
             missing.unshift(...batch);
             note = 'Quota pause';
             repaint();
@@ -160,18 +188,23 @@ const gridDetail = (() => {
           note = 'Partial';
           break;
         }
-        if (result.rows?.includes(null)) note = 'Partial';
-        if (missing.length) repaint();
+        if (result.rows?.includes(null)) partial = true;
+        if (progress) progress.done += result.rows.filter(Boolean).length;
+        // Large fine grids should not rebuild the mesh for every dozen points.
+        if (missing.length && (!progress || Date.now() - painted >= 650)) {
+          repaint();
+          painted = Date.now();
+        }
       }
       if (!valid()) return;
-      if (!missing.length && note !== 'Partial') note = '';
+      if (!missing.length) note = partial ? 'Partial' : '';
     } catch {
       if (!valid()) return;
       note = 'Partial';
     }
     repaint();
   }
-  function collect(surface, b, readNode, offline, group) {
+  function collect(surface, b, readNode, offline, group, fields) {
     const all = new Map();
     const [west, north, east, south] = surface.bounds,
       n = surface.n;
@@ -186,6 +219,7 @@ const gridDetail = (() => {
     if (!offline) {
       mergeMemory(group, surface.bounds);
       for (const [key, entry] of retained) {
+        if (!weatherCache.coversFields(entry.row, fields)) continue;
         const p = location(key, surface.bounds);
         const existing = all.get(key);
         if (existing) {
@@ -346,7 +380,7 @@ const gridDetail = (() => {
     if (!offlineMode && !pastMap && point && !point.estimated && pointAt > Date.now() - ttl) {
       remember(keyOf(place.slice(2, 4)), { at: pointAt, row: point });
     }
-    const { items, visible, dx, dy } = collect(surface, b, readNode, offlineMode, group);
+    const { items, visible, dx, dy } = collect(surface, b, readNode, offlineMode, group, gridFields(pastMap));
     field = triangulate(items, surface.bounds, dx, dy);
     const metric = pastMap ? pastMap.metric : layer;
     if (!enabled.includes(metric)) return;
@@ -387,6 +421,12 @@ const gridDetail = (() => {
     $('gridModes').hidden = offlineMode;
     $('gridCount').textContent = count;
     $('gridState').textContent = offlineMode ? 'Saved grid' : note;
+    $('gridProgress').hidden = offlineMode || !progress;
+    if (progress) {
+      $('gridProgress').max = progress.total;
+      $('gridProgress').value = progress.done;
+      $('gridProgress').title = progress.done + ' of ' + progress.total + ' additional locations loaded';
+    }
     const range = [ordered.at(-1), ordered[0]];
     selected = range;
     for (const [i, id] of ['gridMin', 'gridMax'].entries()) {
@@ -435,13 +475,13 @@ const gridDetail = (() => {
   // When new base requests failed, allow a cached area to remain
   // visible in its true footprint. No extrapolation beyond its samples.
   async function cachedSurface(plan, signal, state) {
-    const group = groupFor(state),
+    const group = groupFor(state), fields = gridFields(state),
       points = new Map();
     const valid = () => !signal.aborted && state === pastMap && !offlineMode;
     await weatherCache.nearby(
       group,
       (key) => inView(key, plan.bounds),
-      (key, entry) => points.set(key, entry),
+      (key, entry) => { if (weatherCache.coversFields(entry.row, fields)) points.set(key, entry); },
       valid,
     );
     if (!valid() || !points.size) return null;
