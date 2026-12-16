@@ -34,6 +34,8 @@ Start with [grid tests](../tests/grid-detail.test.cjs), [cache tests](../tests/w
 
 Waiting for every batch left the map blank on slow connections. Show one partial frame while the rest arrives and defer availability decisions until the load completes. Centre-first ranking left the edges sparse during quota pauses. Distribute each pass across the view and visit each coarser level before proceeding to 4 × 4 and 8 × 8 in Fine. Keep the foreground reserve, per-batch quota check and Base option.
 
+The browser's rolling estimate can pause sampling for hours even when the provider would accept a request. **Retry** wakes the existing queue and overrides only the hourly or daily estimates blocking that view. Preserve the usage log. At the minute reserve a manual retry may request one location. Keep the reserve for every automatic batch. A new view or HTTP 429 cancels the override. Retain successful samples and respect the provider countdown before retrying missing locations.
+
 Requesting 20 hourly variables at every map point used much of the available quota for hidden fields. Request the inputs for the visible layers and their animations, retaining the time series for scrubbing. Fill missing columns on demand without extending the life of earlier data. The configurable pointer readout is a single location. Its optional rows must never expand the entire map request. Test model isolation, supplements after a layer change, unknown fields and a return to a cached layer.
 
 ## Reuse live data without changing observation time

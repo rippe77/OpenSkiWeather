@@ -110,6 +110,34 @@ test('Failed batches are not cached as valid data and missing neighbours are nev
   assert.equal(recovered.rows.join(','), '1,2');
   assert.equal(stats.at(-1).memory, 1);
 });
+test('Grid retry sets aside only the selected estimate and preserves minute capacity and the ledger', async () => {
+  const now = 100000000;
+  const saved = [{key: 'day', at: now - 7200000, provider: 'Weather', weight: 12823}];
+  const restore = async () => {
+    const api = vm.runInNewContext(read('api-monitor') + '\napiMonitor', {
+      Date: {now: () => now}, weatherCache: {requests: async () => saved},
+    });
+    await next();
+    return api;
+  };
+  let api = await restore();
+  const local = api.detailQuota(false, 2);
+  assert.equal(local.budget, 0);
+  assert.deepEqual([...local.blocked], ['24 h']);
+  assert.ok(api.detailQuota(false, 2, local.blocked).budget > 0);
+  assert.equal(api.detailQuota(false, 2).budget, 0);
+  saved.push({key: 'hour', at: now - 120000, provider: 'Weather', weight: 4400});
+  api = await restore();
+  assert.deepEqual([...api.detailQuota(true, 1, local.blocked).blocked], ['1 h']);
+  assert.equal(api.detailQuota(true, 1, local.blocked).budget, 0);
+  assert.ok(api.detailQuota(true, 1, ['1 h', '24 h']).budget > 0);
+  saved.push({key: 'minute', at: now, provider: 'Weather', weight: 420});
+  api = await restore();
+  const minute = api.detailQuota(false, 2, ['1 min', '1 h', '24 h']);
+  assert.equal(minute.budget, 0);
+  assert.deepEqual([...minute.blocked], ['1 min']);
+});
+
 test('Quota, HTTP errors, Retry-After, timeouts, network errors and search separation', async () => {
   const saved = new Map(),
     clock = { now: () => clock.ms, parse: Date.parse, ms: 100000000 };
@@ -144,11 +172,13 @@ test('Quota, HTTP errors, Retry-After, timeouts, network errors and search separ
   await assert.rejects(get(), /429/);
   api = init();
   await assert.rejects(get(), /12 s/);
+  assert.equal(api.detailQuota(false, 2, ['1 min', '1 h', '24 h']).budget, 0);
   assert.equal(fetches, 3);
   code = 200;
   await get('Search');
   assert.equal([...saved.values()].at(-1).weight, 0);
   clock.ms += 12000;
+  assert.ok(api.detailQuota(false, 2).budget > 0);
   await get();
   code = 'network';
   await assert.rejects(get());

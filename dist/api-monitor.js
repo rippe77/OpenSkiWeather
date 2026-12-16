@@ -359,15 +359,24 @@ const apiMonitor = (() => {
   }
   // Keep the foreground reserve. Charge the worst case for the enabled
   // columns, even if a particular batch will only need a supplement.
-  function detailBudget(history, fields = 20) {
-    if (paused('Weather')) return 0;
+  function detailQuota(history, fields = 20, retry = []) {
     const windows = usage(Date.now()).windows;
-    const headroom = Math.min(...windows.map((w, i) => w.left - [180, 600, 1000][i]));
     const weight = history ? 33 / 14 : Math.max(1, fields / 10) * 15 / 14;
-    return Math.max(0, Math.floor(headroom / weight));
+    const blocked = [];
+    const headroom = windows.map((w, i) => {
+      const period = ['1 min', '1 h', '24 h'][i];
+      const left = w.left - [180, 600, 1000][i];
+      // Only a user retry for this view can set aside a blocking long
+      // estimate. Keep the minute reserve on every automatic batch.
+      if (i && retry.includes(period)) return Infinity;
+      if (left < weight) blocked.push(period);
+      return left;
+    });
+    const budget = paused('Weather') ? 0 : Math.max(0, Math.floor(Math.min(...headroom) / weight));
+    return {budget, blocked};
   }
   function detailComplete() {
     if (!$('apiPanel').hidden) updateOccupancy();
   }
-  return { fetchJSON, paused, reused, mapResult, setup, toggle, detailBudget, detailComplete };
+  return { fetchJSON, paused, reused, mapResult, setup, toggle, detailQuota, detailComplete };
 })();

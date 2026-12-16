@@ -12,7 +12,7 @@ const gridDetail = (() => {
   let mode = 'auto',
     dots = false,
     field,
-    note = '', progress,
+    note = '', progress, retryNow, quotaReason = '',
     generation = 0,
     selected = [];
   let retained = new Map(),
@@ -107,19 +107,38 @@ const gridDetail = (() => {
   }
   function cancel() {
     generation++;
+    retryNow = null;
     note = '';
     progress = null;
+    renderStatus();
   }
 
-  function delay(ms, signal) {
+  function renderStatus() {
+    const paused = !offlineMode && note === 'Quota pause';
+    const seconds = paused && apiMonitor.paused('Weather');
+    $('gridState').textContent = offlineMode ? 'Saved grid' : paused ?
+      (seconds ? 'Open-Meteo · 429' : quotaReason) : note;
+    const button = $('gridRetry');
+    button.hidden = !paused;
+    button.disabled = !paused || !!seconds;
+    if (!paused) return;
+    const remaining = seconds >= 120 ? Math.ceil(seconds / 60) + ' min' : seconds + ' s';
+    $('gridRetryAction').textContent = seconds ? 'Retry in ' + remaining : 'Retry';
+    button.title = seconds ? 'Open-Meteo has requested a wait before the next request.' :
+      'Retry missing samples for this view without clearing the usage estimate.';
+  }
+  function delay(ms, signal, interruptible = false) {
     return new Promise((resolve) => {
-      function done() {
+      const retry = () => done(true);
+      function done(clicked) {
         clearTimeout(id);
         signal.removeEventListener('abort', done);
-        resolve();
+        if (retryNow === retry) retryNow = null;
+        resolve(clicked === true);
       }
       const id = setTimeout(done, ms);
       signal.addEventListener('abort', done, { once: true });
+      if (interruptible) retryNow = retry;
     });
   }
   function repaint() {
@@ -153,43 +172,62 @@ const gridDetail = (() => {
       repaint();
       // One batch at a time. Recompute the headroom after every batch,
       // including foreground work in other tabs and server cooldowns.
-      let first = true, partial = false, painted = Date.now();
-      const budgetNow = () => apiMonitor.detailBudget(!!state, fields.length);
+      let wait = 450, partial = false, painted = Date.now(), retry = [], rateLimited = false;
+      const quota = () => apiMonitor.detailQuota(!!state, fields.length, retry);
       while (missing.length && valid()) {
-        await delay(first ? 450 : 200, signal);
-        first = false;
+        if (wait) await delay(wait, signal);
+        wait = 200;
         if (!valid()) return;
         if (document.hidden) {
           note = 'Paused';
           break;
         }
-        const budget = budgetNow();
-        if (!budget) {
+        const cooldown = apiMonitor.paused('Weather');
+        if (cooldown) retry = [];
+        let {budget, blocked} = quota();
+        if (!budget || rateLimited) {
+          const wasPaused = note === 'Quota pause';
           note = 'Quota pause';
-          repaint();
-          await delay(15000, signal);
-          continue;
+          quotaReason = blocked.length ? blocked.at(-1) + ' estimate' : 'Open-Meteo · 429';
+          rateLimited = false;
+          if (!wasPaused) repaint();
+          renderStatus();
+          // A click wakes this queue, never a second grid load. A provider
+          // cooldown can also arrive from another tab while we wait.
+          const clicked = await delay(cooldown ? 1000 : 15000, signal, !cooldown);
+          if (!valid()) return;
+          if (!clicked || document.hidden || apiMonitor.paused('Weather')) {
+            wait = 0;
+            continue;
+          }
+          retry = [...new Set([...retry, ...blocked])];
+          // A foreground click can try one location even when the automatic
+          // minute reserve is full. Subsequent batches still check that reserve.
+          budget = quota().budget || 1;
         }
         note = 'Refining…';
+        renderStatus();
         const batch = missing.splice(0, Math.min(state ? 10 : 12, budget)).filter(needed);
         if (!batch.length) continue;
         const result = state
           ? await historySamples(batch, signal, state, true, false, true)
           : await forecastSamples(batch, signal, 'Forecast detail', false, currentModel, null, fields);
         if (!valid()) return;
+        if (progress) progress.done += result.rows?.filter(Boolean).length || 0;
         if (result.error) {
-          if (budgetNow() === 0) {
-            missing.unshift(...batch);
-            note = 'Quota pause';
-            repaint();
-            await delay(15000, signal);
+          if (apiMonitor.paused('Weather') || /^HTTP 429\b/.test(result.error.message)) {
+            retry = [];
+            // A short cooldown may already have expired while another
+            // request in this batch was finishing. Still pause once.
+            rateLimited = true;
+            missing.unshift(...batch.filter((_, i) => !result.rows?.[i]));
+            wait = 0;
             continue;
           }
           note = 'Partial';
           break;
         }
         if (result.rows?.includes(null)) partial = true;
-        if (progress) progress.done += result.rows.filter(Boolean).length;
         // Large fine grids should not rebuild the mesh for every dozen points.
         if (missing.length && (!progress || Date.now() - painted >= 650)) {
           repaint();
@@ -420,7 +458,7 @@ const gridDetail = (() => {
     $('gridControls').hidden = false;
     $('gridModes').hidden = offlineMode;
     $('gridCount').textContent = count;
-    $('gridState').textContent = offlineMode ? 'Saved grid' : note;
+    renderStatus();
     $('gridProgress').hidden = offlineMode || !progress;
     if (progress) {
       $('gridProgress').max = progress.total;
@@ -448,6 +486,10 @@ const gridDetail = (() => {
       paintMarks(ordered, style, metric === 'wind' || metric === 'gust');
   }
   function setup() {
+    $('gridRetry').onclick = () => {
+      if (!retryNow || document.hidden || offlineMode || navigator.onLine === false) return;
+      retryNow();
+    };
     for (const btn of $('gridModes').children)
       btn.onclick = () => {
         if (mode === btn.dataset.mode) return;

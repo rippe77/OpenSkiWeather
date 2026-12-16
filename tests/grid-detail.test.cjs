@@ -12,6 +12,7 @@ const next = () => new Promise((resolve) => setImmediate(resolve));
 function app() {
   const clock = { ms: 1800000000000, now: () => clock.ms };
   const timers = new Map();
+  const elements = {};
   let tick = 0;
   const hits = [];
   const context = vm.createContext({
@@ -21,11 +22,13 @@ function app() {
     URLSearchParams,
     offlineMode: false,
     weatherLayers: () => ['wind'],
-    document: { hidden: false },
+    document: { hidden: false, getElementById: id => elements[id] ??= {children: []}, addEventListener() {} },
+    navigator: { onLine: true },
     apiMonitor: {
       mapResult() {},
-      detailBudget() {
-        return 100;
+      paused: () => 0,
+      detailQuota() {
+        return {budget: 100, blocked: []};
       },
     },
     setTimeout(fn, ms) {
@@ -58,7 +61,14 @@ function app() {
     ].join('\n'),
     context,
   );
-  return { ...api, clock, timers, context, hits };
+  async function advance(ms) {
+    const timer = [...timers.values()].find(t => t.ms === ms);
+    assert.ok(timer, 'Expected a ' + ms + ' ms timer');
+    timer.fn();
+    await next();
+  }
+  api.gridDetail.setup();
+  return { ...api, clock, timers, context, hits, elements, advance };
 }
 const group = 'forecast-v1',
   hist = 'history-grid-v1/Europe/Paris/2026-12-13';
@@ -207,26 +217,107 @@ test('Lazy detail pauses at quota, resumes in small batches and stops on a new v
   const a = app(),
     controller = new AbortController();
   let budget = 0;
-  a.context.apiMonitor.detailBudget = () => budget;
+  a.context.apiMonitor.detailQuota = () => ({budget, blocked: ['24 h']});
   const promise = a.gridDetail.refine(a.gridPlan(viewport), viewport, controller.signal);
   await next();
-  async function advance(ms) {
-    const t = [...a.timers.values()].find((t) => t.ms === ms);
-    assert.ok(t);
-    t.fn();
-    await next();
-  }
+  const {advance} = a;
   assert.equal(a.hits.length, 0);
   await advance(450);
   assert.equal(a.hits.length, 0);
   budget = 40;
   await advance(15000);
-  await advance(200);
   assert.equal(a.hits.length, 1);
   assert.equal(a.hits[0].length, 12);
   controller.abort();
   await promise;
   assert.equal(a.hits.length, 1);
+  assert.equal(a.timers.size, 0);
+});
+test('Retry wakes the current queue once, continues after success and expires on a new view', async () => {
+  const a = app(), button = a.elements.gridRetry;
+  a.context.apiMonitor.detailQuota = (history, fields, retry) =>
+    ({budget: retry?.includes('24 h') ? 30 : 0, blocked: ['24 h']});
+  const start = () => {
+    const controller = new AbortController();
+    const task = a.gridDetail.refine(a.gridPlan(viewport), viewport, controller.signal);
+    return {controller, task};
+  };
+  const first = start();
+  await next();
+  await a.advance(450);
+  assert.equal(button.hidden, false);
+  assert.equal(button.disabled, false);
+  assert.equal(a.elements.gridState.textContent, '24 h estimate');
+  button.onclick();
+  button.onclick();
+  await next();
+  assert.equal(button.hidden, true);
+  assert.equal(a.hits.length, 1);
+  assert.ok(a.hits[0].length <= 12);
+  await a.advance(200);
+  assert.equal(a.hits.length, 2);
+  first.controller.abort();
+  await first.task;
+  const second = start();
+  await next();
+  await a.advance(450);
+  assert.equal(a.hits.length, 2);
+  second.controller.abort();
+  button.onclick();
+  await second.task;
+  assert.equal(a.hits.length, 2);
+  assert.equal(a.timers.size, 0);
+});
+test('A manual attempt at the minute reserve tries one point then pauses automatic sampling', async () => {
+  const a = app(), controller = new AbortController();
+  a.context.apiMonitor.detailQuota = () => ({budget: 0, blocked: ['1 min']});
+  const task = a.gridDetail.refine(a.gridPlan(viewport), viewport, controller.signal);
+  await next();
+  await a.advance(450);
+  a.elements.gridRetry.onclick();
+  await next();
+  assert.equal(a.hits[0].length, 1);
+  await a.advance(200);
+  assert.equal(a.elements.gridRetry.hidden, false);
+  await a.advance(15000);
+  assert.equal(a.hits.length, 1);
+  controller.abort();
+  await task;
+});
+test('HTTP 429 revokes a manual retry, honours the server wait and keeps the failed locations queued', async () => {
+  const a = app(), controller = new AbortController(), button = a.elements.gridRetry;
+  let seconds = 0;
+  a.context.apiMonitor.paused = () => seconds;
+  a.context.apiMonitor.detailQuota = (history, fields, retry) =>
+    ({budget: !seconds && retry?.length ? 12 : 0, blocked: ['24 h']});
+  a.context.forecastSamples = async batch => {
+    a.hits.push(batch);
+    if (a.hits.length === 1) {
+      seconds = 2;
+      return {error: Error('HTTP 429 · Rate limit'), rows: batch.map((point, i) => i ? null : point)};
+    }
+    return {rows: batch};
+  };
+  const task = a.gridDetail.refine(a.gridPlan(viewport), viewport, controller.signal);
+  await next();
+  await a.advance(450);
+  button.onclick();
+  await next();
+  assert.equal(button.disabled, true);
+  assert.equal(a.elements.gridRetryAction.textContent, 'Retry in 2 s');
+  button.onclick();
+  await next();
+  assert.equal(a.hits.length, 1);
+  seconds = 0;
+  await a.advance(1000);
+  assert.equal(button.disabled, false);
+  assert.equal(a.hits.length, 1);
+  button.onclick();
+  await next();
+  assert.deepEqual(a.hits[1].slice(0, 11), a.hits[0].slice(1));
+  assert.ok(!a.hits[1].includes(a.hits[0][0]));
+  controller.abort();
+  await task;
   assert.equal(a.timers.size, 0);
 });
 test('Missing base requests keep the cached footprint without filling distant gaps', async () => {
