@@ -69,7 +69,11 @@ const imageryMap = (() => {
       select(+e.target.value, 45);
     };
     $('jmaPlay').onclick = () => {
-      if (playing) return pause();
+      if (playing) {
+        pause();
+        scheduleWarm();
+        return;
+      }
       if (!frames.length || movingMap || document.hidden) return;
       playing = true;
       $('jmaPlay').innerHTML = icon('pause');
@@ -535,15 +539,52 @@ const imageryMap = (() => {
       !navigator.connection?.saveData && !['slow-2g', '2g'].includes(navigator.connection?.effectiveType) &&
       source?.provider !== 'ECCC' && !apiMonitor.paused(source?.provider || 'JMA');
   }
+  // Return unique request URLs even when the map shows repeated world copies.
+  function frameURLs(f, p, mask = false) {
+    if (source?.raw) return [f.prefix];
+    const urls = new Set();
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++)
+      urls.add(tileURL(f, p, x, y, mask));
+    return [...urls];
+  }
+  async function warmFrame(job, urls) {
+    const f = job.frame;
+    if (source?.raw && !job.compact) {
+      const bounds = relief?.scene ? reliefBounds(relief.scene) : box();
+      job.raster = localMaps.raster(source, f, bounds, zoom());
+      const result = await job.raster;
+      return job === warming && keepScan(f, result);
+    }
+    job.controller = new AbortController();
+    job.signal = AbortSignal.any([job.controller.signal, AbortSignal.timeout(24000)]);
+    if (source?.raw) {
+      await localMaps.fetchScan(source, f, job.signal, true);
+      return true;
+    }
+    let cursor = 0, failed = false;
+    const load = async () => {
+      while (!failed && cursor < urls.length && warming === job && canWarm()) {
+        if (!await tile(urls[cursor++], lastPlan.size, f, job)) failed = true;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(3, urls.length) }, load));
+    return !failed && cursor === urls.length;
+  }
   function scheduleWarm() {
     stopWarming();
     const p = lastPlan;
     if (!lastFrame || frames.length < 2 || !ready(lastFrame, p) || !canWarm()) return;
-    // Fit decoded neighbours alongside the selected image and its mask.
-    const tiles = p.w * p.h;
+    const provider = source?.provider || 'JMA', kind = source?.raw ? 'radar' : 'tile';
+    const size = url => liveCache.recentSize(kind, provider, url);
+    const sum = urls => urls.reduce((bytes, url) => bytes + size(url), 0);
+    const current = frameURLs(lastFrame, p);
+    const mask = key === 'radar' ? frameURLs(lastFrame, p, true) : [];
+    // Fit decoded neighbours alongside the selected image and its shared mask.
+    // The remaining times use compressed data, within the live storage budget.
+    const tiles = current.length;
     const slots = source?.raw ? scanLimit(lastOverlay) - 1 :
       Math.floor(liveCache.tileUnits / (tiles * (p.size / 256) ** 2)) - (key === 'radar' ? 2 : 1);
-    const limit = source?.raw ? slots : Math.min(12, Math.floor(48 / tiles));
+    const limit = Math.floor((liveCache.maxEntries - mask.length) / tiles) - 1;
     const queue = [];
     for (let d = 1; d < frames.length && queue.length < limit; d++) {
       for (const step of [direction, -direction]) {
@@ -551,39 +592,47 @@ const imageryMap = (() => {
         if (f && queue.length < limit) queue.push(f);
       }
     }
-    warmTimer = setTimeout(async () => {
-      for (const [distance, f] of queue.entries()) {
-        if (!canWarm()) return;
-        if (ready(f, p)) continue;
-        const job = { background: true, frame: f, compact: distance >= slots };
+    let estimate = sum(current), bytes = estimate + sum(mask), packed = 0, distance = 0;
+    async function next() {
+      while (distance < queue.length && canWarm()) {
+        const compact = distance >= slots, f = queue[distance++];
+        const urls = frameURLs(f, p), missing = urls.filter(url => !size(url));
+        const cost = missing.length ? estimate : sum(urls);
+        if (bytes + cost > liveCache.maxBytes) return;
+        if (compact && !liveCache.canPack(packed + cost, (distance - slots) * tiles)) return;
+        if (!missing.length && (!source?.raw || compact || ready(f, p))) {
+          bytes += cost;
+          if (compact) packed += cost;
+          estimate = Math.max(estimate, cost);
+          continue;
+        }
+        const job = { background: true, frame: f, compact };
         warming = job;
         try {
-          if (source?.raw) {
-            const bounds = relief?.scene ? reliefBounds(relief.scene) : box();
-            job.raster = localMaps.raster(source, f, bounds, zoom());
-            const result = await job.raster;
-            if (job !== warming || !keepScan(f, result)) return;
-          } else {
-            job.controller = new AbortController();
-            job.signal = AbortSignal.any([job.controller.signal, AbortSignal.timeout(22000)]);
-            let cursor = 0, failed = false;
-            const load = async () => {
-              while (!failed && cursor < tiles && warming === job && canWarm()) {
-                const n = cursor++;
-                const url = tileURL(f, p, n % p.w, Math.floor(n / p.w));
-                if (!await tile(url, p.size, f, job)) failed = true;
-              }
-            };
-            await Promise.all(Array.from({ length: Math.min(3, tiles) }, load));
-            if (job !== warming || failed || !ready(f, p)) return;
+          const ok = await warmFrame(job, missing);
+          if (job !== warming) return;
+          if (job.rateLimited && canWarm()) {
+            // Only our local RainViewer allowance ran out. Recheck the
+            // visible view when capacity returns, keeping manual seeks free.
+            warmTimer = setTimeout(scheduleWarm, liveData.waitForSlot(Date.now(), true) + 100);
+            return;
           }
+          if (!ok || !urls.every(size)) return;
+          const loaded = sum(urls);
+          bytes += loaded;
+          if (compact) packed += loaded;
+          estimate = Math.max(estimate, loaded);
         } catch {
           return; // A speculative failure must not change the displayed observation.
         } finally {
           if (warming === job) warming = null;
         }
+        // Get immediate neighbours first, then yield between distant frames.
+        warmTimer = setTimeout(next, distance <= 2 ? 0 : Math.max(150, tiles * 20));
+        return;
       }
-    }, 80);
+    }
+    warmTimer = setTimeout(next, 80);
   }
   async function prepare(job, f, bounds) {
     if (source?.raw) {
@@ -663,7 +712,10 @@ const imageryMap = (() => {
     const i = target ?? index, f = frames[i];
     const warm = stopWarming(f);
     if (!key || !f || movingMap || pastMap || document.hidden || (relief && !relief.scene)) return;
-    const fast = ready(f, lastPlan);
+    // A likely disk hit can skip the drag delay too. prepare() still verifies
+    // every payload and never presents an unvalidated or stale image.
+    const fast = ready(f, lastPlan) || (wait && lastPlan && !source?.raw &&
+      frameURLs(f, lastPlan).every(url => liveCache.recentSize('tile', source?.provider || 'JMA', url)));
     const job = { play: target != null, raster: warm?.raster };
     pending = job;
     const bounds = relief?.scene ? reliefBounds(relief.scene) : box();
@@ -713,7 +765,7 @@ const imageryMap = (() => {
         updateClock(f);
         notice(result.warning, !!result.warning);
         advance(!job.play);
-        if (!job.play && !result.warning && !timelineWarning) scheduleWarm();
+        if (!playing && !result.warning && !timelineWarning) scheduleWarm();
       };
       const remaining = due - performance.now();
       if (remaining > 0) job.delay = setTimeout(commit, remaining);

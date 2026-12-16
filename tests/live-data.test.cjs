@@ -54,10 +54,14 @@ test('Bound tile plans and throttle rapid playback, including server-side backof
   }
   for (let i=0; i<70; i++) assert.equal(data.reserve(i, true), true);
   assert.equal(data.reserve(70, true), false);
+  assert.equal(data.waitForSlot(70, true), 59930);
+  assert.equal(data.waitForSlot(70), 0);
   for (let i=70; i<90; i++) assert.equal(data.reserve(i), true);
   assert.equal(data.reserve(59999), false);
+  assert.equal(data.waitForSlot(59999, true), 21);
   assert.equal(data.reserve(60000), true);
   data.backoff(62000);
+  assert.equal(data.waitForSlot(62001, true), 59999);
   assert.equal(data.reserve(121999), false);
   assert.equal(data.reserve(122000), true);
 });

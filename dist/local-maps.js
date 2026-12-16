@@ -603,6 +603,18 @@ const localMaps = (() => {
     worker?.terminate();
     pending = worker = null;
   }
+  // Distant times only need the original scan. The worker projects it on demand.
+  function fetchScan(s, f, signal, compact = false) {
+    return liveCache.read(f.prefix, {
+      kind: 'radar', provider: s.provider, label: s.name, ttl: 3600, signal, compact,
+    }, async blob => {
+      if (blob.size > 12000000) throw Error('Unexpected image size');
+      const [a,b] = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+      if (s.provider === 'MRMS' ? a !== 31 || b !== 139 : !((a === 73 || a === 77) && a === b))
+        throw Error('Unexpected radar format');
+      return blob;
+    });
+  }
   function raster(s, f, bounds, zoom) {
     if (pending) reset();
     clearTimeout(idle);
@@ -642,15 +654,7 @@ const localMaps = (() => {
         resolve({ m, plan });
       };
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(24000)]);
-      liveCache.read(f.prefix, {
-        kind: 'radar', provider: s.provider, label: s.name, ttl: 3600, signal,
-      }, async blob => {
-        if (blob.size > 12000000) throw Error('Unexpected image size');
-        const [a,b] = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
-        if (s.provider === 'MRMS' ? a !== 31 || b !== 139 : !((a === 73 || a === 77) && a === b))
-          throw Error('Unexpected radar format');
-        return blob;
-      }).then(blob => {
+      fetchScan(s, f, signal).then(blob => {
         if (pending?.controller === controller) worker.postMessage({ s, plan, blob, seq });
       }).catch(error => {
         if (pending?.controller !== controller) return;
@@ -715,5 +719,5 @@ const localMaps = (() => {
     }
     return [];
   }
-  return { products, pixelLabel, regionMap, allowed, frames, filename, address, legend, raster, reset };
+  return { products, pixelLabel, regionMap, allowed, frames, filename, address, legend, fetchScan, raster, reset };
 })();

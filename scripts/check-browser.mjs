@@ -298,6 +298,48 @@ async function checkPlayback(page, origin) {
   assert.equal(new Set(requests).size, count);
 }
 
+async function checkLongTimeline(page, origin) {
+  // Both past scans and forecasts, crossing the old frame and tile limits.
+  const end = Math.floor(Date.now() / 300000) * 300000;
+  const codes = Array.from({length: 24}, (_, i) =>
+    new Date(end + (i - 17) * 300000).toISOString().replace(/\D/g, '').slice(0, 14));
+  const catalog = codes.map((validtime, i) => ({
+    basetime: codes[Math.min(17, i)], validtime, member: 'none', elements: ['hrpns'],
+  }));
+  const tiles = await page.evaluate(() => ['red', 'green', 'blue'].map(colour => {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 256;
+    const ctx = tile.getContext('2d');
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, 0, 256, 256);
+    return tile.toDataURL().split(',')[1];
+  }));
+  const headers = {'Access-Control-Allow-Origin': '*', 'Cache-Control': 'max-age=300'};
+  const requests = [];
+  await page.route('https://www.jma.go.jp/bosai/jmatile/data/nowc/**', route => {
+    const url = route.request().url();
+    if (url.includes('targetTimes')) return route.fulfill({headers, json: catalog});
+    requests.push(url);
+    const i = url.includes('/' + codes[0] + '/surf/') ? 0 : url.includes('/' + codes.at(-1) + '/surf/') ? 2 : 1;
+    return route.fulfill({headers, contentType: 'image/png', body: Buffer.from(tiles[i], 'base64')});
+  });
+  await page.goto(origin + '/?jma=radar');
+  await page.waitForSelector('#jmaCanvas:visible');
+  const current = requests.filter(url => url.includes('/' + codes[17] + '/surf/'));
+  assert.ok(current.length);
+  const expected = catalog.flatMap(({basetime, validtime}) => current.map(url =>
+    url.replace(codes[17] + '/none/' + codes[17], basetime + '/none/' + validtime)));
+  await page.waitForFunction(urls => urls.every(url => liveCache.recentSize('tile', 'JMA', url)), expected);
+  assert.equal(await page.locator('#jmaScrub').inputValue(), '17');
+  if (await page.locator('#jmaPlay').isHidden()) await page.click('[aria-controls="jmaRail"]');
+  for (const [key, channel] of [['Home', 0], ['End', 2]]) {
+    await page.locator('#jmaScrub').press(key);
+    await page.waitForFunction(channel => document.getElementById('jmaCanvas')
+      .getContext('2d').getImageData(10, 10, 1, 1).data[channel] === 255, channel);
+  }
+  assert.deepEqual(requests.sort(), expected.sort());
+}
+
 async function check(browser, origin, width) {
   const context = await browser.newContext({
     viewport: {width, height: 820}, hasTouch: width < 500, isMobile: width < 500,
@@ -336,6 +378,7 @@ async function check(browser, origin, width) {
   console.log(width + 'px · Map controls and build checks passed. Checking persistent storage and provider filters.');
   await checkLiveCache(page);
   await checkPlayback(page, origin);
+  await checkLongTimeline(page, origin);
   console.log(width + 'px · Cache, diagnostics and image playback passed. Checking offline startup.');
   await page.evaluate(async () => {
     await navigator.serviceWorker.register('./sw.js', {scope:'./'});

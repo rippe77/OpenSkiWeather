@@ -3,8 +3,8 @@
 // Store only successful public observations and images. Keys are hashes of
 // the exact request (including run, frame, provider and projection).
 const liveCache = (() => {
-  const maxBytes = 32 * 1024 * 1024, maxEntries = 160;
-  const maxPacked = 4 * 1024 * 1024, tileUnits = light3D ? 72 : 184;
+  const maxBytes = 32 * 1024 * 1024, maxEntries = 1024;
+  const maxPacked = 4 * 1024 * 1024, maxPackedEntries = 160, tileUnits = light3D ? 72 : 184;
   const stores = { tile: new Map(), radar: new Map(), station: new Map() };
   // Keep the far end of a timeline compressed so it cannot evict the nearest
   // decoded images. The persistent cache and saved areas have separate limits.
@@ -19,9 +19,12 @@ const liveCache = (() => {
       if (!fresh(value, now) || bytes + value.blob.size > maxPacked) packed.delete(key);
       else bytes += value.blob.size;
     }
-    if (packed.size > maxEntries) packed.delete(packed.keys().next().value);
+    if (packed.size > maxPackedEntries) packed.delete(packed.keys().next().value);
   }
-  let database;
+  let database, writable = false;
+  function canPack(bytes, count) {
+    return writable || (bytes <= maxPacked && count <= maxPackedEntries);
+  }
   function open() {
     if (!database) database = new Promise(resolve => {
       const req = indexedDB.open('luode-live', 1);
@@ -40,7 +43,8 @@ const liveCache = (() => {
       req.onsuccess = () => {
         clearTimeout(timer);
         if (unavailable) return req.result.close();
-        req.result.onversionchange = () => { req.result.close(); database = null; };
+        writable = !!globalThis.crypto?.subtle;
+        req.result.onversionchange = () => { req.result.close(); database = null; writable = false; };
         resolve(req.result);
       };
     }).catch(() => null);
@@ -61,6 +65,13 @@ const liveCache = (() => {
     const item = stores[kind].get(id);
     const entry = item?.ready ? item : packed.get(id);
     return entry && fresh(entry, Date.now()) ? entry.expires : 0;
+  }
+  // Only a hint for background work. Don't walk the entire disk cache again
+  // on every seek. Foreground reads always check for the real payload.
+  const recent = new Map();
+  function recentSize(kind, provider, url) {
+    const entry = recent.get([kind, provider, url].join('|'));
+    return entry && fresh(entry, Date.now()) ? entry.size : 0;
   }
   function expires(headers, at, ttl) {
     const control = headers.get('cache-control') || '';
@@ -85,6 +96,7 @@ const liveCache = (() => {
       const db = await open();
       if (!db) return;
       const tx = db.transaction(['meta', 'data'], 'readwrite');
+      tx.onabort = () => { writable = false; };
       const meta = tx.objectStore('meta'), data = tx.objectStore('data');
       const remove = id => { meta.delete(id); data.delete(id); };
       if (!entry) return remove(key);
@@ -93,7 +105,7 @@ const liveCache = (() => {
       data.put(entry, key);
       const req = meta.getAll();
       req.onsuccess = () => prune(req.result, Date.now(), remove);
-    } catch {} // Private mode or storage pressure must not prevent live use.
+    } catch { writable = false; } // Private mode or storage pressure must not prevent live use.
   }
   async function lookup(key) {
     if (!key) return;
@@ -114,9 +126,14 @@ const liveCache = (() => {
       item.ready = true;
       item.at = entry.at;
       item.expires = Math.min(entry.expires, entry.at + ttl * 1000);
-      if (opts.compact && stores.tile.get(id) === item) {
+      if (opts.kind !== 'station' && fresh(item, Date.now())) {
+        recent.delete(id);
+        recent.set(id, {at: item.at, expires: item.expires, size: entry.blob.size});
+        if (recent.size > maxEntries) recent.delete(recent.keys().next().value);
+      }
+      if (opts.compact && stores[opts.kind].get(id) === item) {
         pack(id, {...entry, expires: item.expires});
-        stores.tile.delete(id);
+        stores[opts.kind].delete(id);
       }
     }
     const compressed = !reload && packed.get(id);
@@ -132,6 +149,7 @@ const liveCache = (() => {
       } catch {} // Re-fetch corrupt or incompatible records once.
     }
     packed.delete(id);
+    recent.delete(id);
     if (hit) write(key);
     if (reserve && !reserve()) throw Error('Radar request limit');
     return apiMonitor.fetchJSON(url, signal || AbortSignal.timeout(22000),
@@ -172,6 +190,7 @@ const liveCache = (() => {
     const id = [kind, provider, url].join('|');
     stores[kind].delete(id);
     packed.delete(id);
+    recent.delete(id);
     write(await digest(id));
   }
   async function usage() {
@@ -187,5 +206,5 @@ const liveCache = (() => {
       });
     } catch {}
   }
-  return { read, discard, usage, deadline, tileUnits };
+  return { read, discard, usage, deadline, tileUnits, recentSize, maxBytes, maxEntries, canPack };
 })();

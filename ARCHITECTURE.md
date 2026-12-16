@@ -47,7 +47,7 @@ The history map uses the selected point’s time zone throughout a view. Daily t
 
 Imagery has its own acquisition and forecast times. JMA imagery uses Japan Standard Time. Other image feeds can display UTC. A coloured image pixel can represent a range or category. Changing imagery never changes a model’s numeric grid resolution.
 
-After a cacheable image is visible, `imagery.js` schedules neighbouring times for that view. It shares in-flight reads with manual selections. Nearby tiles stay decoded, while a smaller compressed cache holds more distant tiles. Worker projections include the matching samples for point inspection. Changing layers or moving the map drops projections and stops background work. The original observation time and cache expiry remain attached to each entry.
+After a cacheable image is visible, `imagery.js` works outward through the selected timeline for that view. It shares in-flight reads with manual selections. Nearby tiles stay decoded. More distant tiles and radar files stay compressed until needed. Worker projections include the matching samples for point inspection. Changing layers or moving the map drops projections and stops background work. A bounded list of recent payload sizes and deadlines helps skip repeated background work and estimate whether another frame will fit. Foreground reads always verify the actual data and its expiry.
 
 ## Storage and request budgets
 
@@ -57,7 +57,7 @@ After a cacheable image is visible, `imagery.js` schedules neighbouring times fo
 | IndexedDB `luode-weather` | Shared target of 24,000 entries across model namespaces. Forecast and point-history rows age out after an hour. History grid summaries age out after 24 hours |
 | IndexedDB `luode-weather/requests` | Rolling request records for diagnostics. Entries include labels, timings, estimated weights and status codes |
 | Session and local storage | View, manual model choice, basemap, ski preferences, recent point forecasts and radar budget, with different lifetimes |
-| IndexedDB `luode-live` | [Live cache](dist/live-cache.js) for selected public observations and dated weather images. At most 160 entries and 32 MiB of payloads. Prune expired records and evict oldest first on write |
+| IndexedDB `luode-live` | [Live cache](dist/live-cache.js) for selected public observations and dated weather images. At most 1,024 entries and 32 MiB of payloads. Prune expired records and evict oldest first on write |
 | IndexedDB `luode-offline` | Explicitly saved areas. Metadata and payload commit together. Routine weather eviction leaves them alone |
 | Cache Storage `luode-shell-*` | Versioned app assets for offline startup |
 

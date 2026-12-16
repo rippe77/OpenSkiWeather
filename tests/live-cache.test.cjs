@@ -21,8 +21,8 @@ function fixture() {
     },
   };
   const src = fs.readFileSync(__dirname + '/../dist/live-cache.js', 'utf8');
-  const cache = vm.runInNewContext(src.replace('return { read, discard, usage, deadline, tileUnits };',
-    'return { read, discard, usage, deadline, tileUnits, prune, expires };') + '\nliveCache', env);
+  const cache = vm.runInNewContext(src.replace('return { read, discard,',
+    'return { prune, expires, read, discard,') + '\nliveCache', env);
   return {
     logged, hits, cache,
     advance(ms) { now += ms; },
@@ -91,11 +91,15 @@ test('Distant tiles stay compressed within 4 MiB and expire on their original de
     {kind: 'tile', provider: 'Test', ttl: 300, compact}, blob => blob.size);
   const deadline = url => f.cache.deadline('tile', 'Test', url);
   const size = 2 * 1024 * 1024;
+  assert.ok(f.cache.canPack(size * 2, 2));
+  assert.equal(f.cache.canPack(size * 3, 3), false);
+  assert.equal(f.cache.canPack(1000, 161), false);
   f.configure(new Uint8Array(size), 'max-age=2');
   await get('near', false);
   for (const name of ['a','b','c']) await get(name);
   assert.ok(deadline('near'));
   assert.equal(deadline('a'), 0);
+  assert.equal(f.cache.recentSize('tile', 'Test', 'a'), size);
   assert.ok(deadline('b'));
   f.advance(1500);
   assert.equal(await get('b', false), size);
@@ -103,16 +107,35 @@ test('Distant tiles stay compressed within 4 MiB and expire on their original de
   f.advance(500);
   assert.equal(deadline('b'), 0);
   assert.equal(deadline('c'), 0);
+  assert.equal(f.cache.recentSize('tile', 'Test', 'a'), 0);
   f.configure('once', 'private');
   await get('private');
   assert.equal(deadline('private'), 0);
+  assert.equal(f.cache.recentSize('tile', 'Test', 'private'), 0);
+});
+test('Compact radar reads share downloads, preserve the near scans and forget discarded data', async () => {
+  const f = fixture();
+  const read = (url, compact = true) => f.cache.read(url,
+    {kind: 'radar', provider: 'FMI', ttl: 300, compact}, blob => blob.text());
+  await read('current', false);
+  const background = read('old');
+  assert.equal(background, read('old', false));
+  await background;
+  for (let i = 0; i < 13; i++) await read('scan' + i);
+  assert.ok(f.cache.deadline('radar', 'FMI', 'current'));
+  assert.equal(await read('old', false), 'data');
+  assert.equal(f.logged.length, 15);
+  assert.equal(f.cache.recentSize('radar', 'FMI', 'old'), 4);
+  await f.cache.discard('radar', 'FMI', 'old');
+  assert.equal(f.cache.recentSize('radar', 'FMI', 'old'), 0);
+  assert.equal(f.cache.deadline('radar', 'FMI', 'old'), 0);
 });
 test('Live storage evicts expired and future entries and enforces both caps newest first', () => {
   const {cache} = fixture();
-  const rows = Array.from({length: 170}, (_, key) => ({key, size: 10, at: key, expires: 201}));
+  const rows = Array.from({length: 1034}, (_, key) => ({key, size: 10, at: key, expires: 1101}));
   const removed = [];
-  cache.prune([...rows, {key:'expired',at:190,expires:200}, {key:'future',at:210,expires:250}],
-    200, id => removed.push(id));
+  cache.prune([...rows, {key:'expired',at:1090,expires:1100}, {key:'future',at:1110,expires:1150}],
+    1100, id => removed.push(id));
   assert.deepEqual(removed, ['future','expired',9,8,7,6,5,4,3,2,1,0]);
   const big = [];
   cache.prune(rows.slice(0,4).map(row => ({...row, size: 10000000})), 200, id => big.push(id));

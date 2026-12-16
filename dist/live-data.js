@@ -120,11 +120,14 @@ const liveData = (() => {
     if (Array.isArray(list)) requests = list.filter(Number.isFinite).slice(-90);
   } catch {}
   function backoff(now) { retryAt = now + 60000; }
-  function reserve(now, background = false) {
-    if (now < retryAt) return false;
+  function waitForSlot(now, background = false) {
     requests = requests.filter((v) => now - v < 60000 && v <= now);
     // Keep room for a new view, its coverage mask and a manual seek.
-    if (requests.length >= (background ? 70 : 90)) return false;
+    const oldest = requests.at(background ? -70 : -90);
+    return Math.max(0, retryAt - now, oldest == null ? 0 : oldest + 60000 - now);
+  }
+  function reserve(now, background = false) {
+    if (waitForSlot(now, background)) return false;
     requests.push(now);
     try { sessionStorage.setItem(budgetKey, JSON.stringify(requests)); } catch {}
     return true;
@@ -146,5 +149,5 @@ const liveData = (() => {
       ? 'Stronger echoes often mean heavier precipitation. Stripes mark areas outside radar coverage.'
       : 'Cold areas often show high clouds. Cold ground and low clouds can look similar. Zoom out for a wider view.';
   }
-  return { products, source, radarFrames, satelliteFrames, frames, plan, address, reserve, backoff, legend };
+  return { products, source, radarFrames, satelliteFrames, frames, plan, address, reserve, waitForSlot, backoff, legend };
 })();

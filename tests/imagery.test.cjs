@@ -4,9 +4,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 // Hold the projection worker at a known frame and advance only the playback clock.
-async function viewer(t, { expires = 0, saveData = false, provider = 'FMI' } = {}) {
+async function viewer(t, { expires = 0, saveData = false, provider = 'FMI',
+  times = [300, 600, 3900], bytes = 1024, disk = true } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
-  const rows = [300, 600, 3900].map(t => ({ t, run: t, prefix: String(t) }));
+  const rows = times.map(t => ({ t, run: t, prefix: String(t) }));
+  const cached = new Set(), downloads = [];
   const elements = {}, requests = [];
   const $ = id => elements[id] ??= {
     style: {}, classList: { toggle() {} }, setAttribute(k,v) { this[k] = v; },
@@ -14,18 +16,29 @@ async function viewer(t, { expires = 0, saveData = false, provider = 'FMI' } = {
     getContext() { return { drawImage(m) { elements.jmaCanvas.value = m.value; } }; },
   };
   const env = {
-    URLSearchParams, Date, performance: { now: Date.now }, location: {}, $,
+    URLSearchParams, AbortController, AbortSignal, Date, performance: { now: Date.now }, location: {}, $,
     setTimeout, clearTimeout, setInterval, clearInterval,
     window: { addEventListener() {} }, document: { addEventListener() {}, createElement: () => ({style: {}}) },
     jmaData: { products: {}, covers: () => false }, livePanel: { moving() {} },
     light3D: true, navigator: { onLine: true, connection: { saveData } },
-    liveCache: { deadline: () => expires > Date.now() ? expires : 0 },
+    liveCache: {
+      deadline: () => expires > Date.now() ? expires : 0,
+      recentSize: (kind, provider, url) => expires > Date.now() && cached.has(url) ? bytes : 0,
+      maxBytes: 32 * 1024 * 1024, maxEntries: 1024,
+      canPack: bytes => disk || bytes <= 4 * 1024 * 1024,
+    },
     apiMonitor: { paused: () => false, reused() {} },
     liveData: { products: { scan: { name: 'Scan' } } },
     localMaps: {
       products: { scan: { id: 'scan', name: 'Scan', local: true, provider, phase: 'Radar', raw: true, maxAge: 1800 } },
       frames: async () => rows, reset() {},
+      async fetchScan(s, frame, signal) {
+        signal.throwIfAborted();
+        downloads.push(frame.t);
+        cached.add(frame.prefix);
+      },
       raster(s, frame) {
+        cached.add(frame.prefix);
         const { promise, resolve, reject } = Promise.withResolvers();
         requests.push({ time: frame.t, reject, finish: () => resolve({
           m: { value: frame.t, width: 1, height: 1, read: () => frame.t,
@@ -63,8 +76,8 @@ async function viewer(t, { expires = 0, saveData = false, provider = 'FMI' } = {
     assert.equal(env.imageHour, Math.floor(time / 3600) * 3600);
     assert.equal(api.reading({}), 'Scan · ' + time);
   }
-  visible(3900);
-  return { $, requests, visible, api, tick };
+  visible(times.at(-1));
+  return { $, requests, downloads, visible, api, tick };
 }
 
 test('Playback prepares one complete frame ahead and never separates the picture from its clock', async t => {
@@ -192,6 +205,53 @@ test('Moving the map invalidates a speculative projection before it can commit',
   await tick(500);
   assert.equal(requests.length, 2);
   assert.equal($('jmaCanvas').hidden, true);
+});
+
+const longSeries = Array.from({length: 16}, (_, i) => (i + 1) * 300);
+async function warmScans(t, bytes, disk) {
+  const v = await viewer(t, {expires: 60000, times: longSeries, bytes, disk});
+  for (const i of [1, 2]) {
+    await v.tick(500);
+    v.requests[i].finish();
+    await v.tick();
+  }
+  return v;
+}
+
+test('All 16 scans load nearest first but only the three closest need projection', async t => {
+  const { $, requests, downloads, tick, visible } = await warmScans(t);
+  for (let i = 0; i < 16; i++) await tick(500);
+  assert.deepEqual(requests.map(r => r.time), [4800, 4500, 4200]);
+  assert.deepEqual(downloads, longSeries.slice(0, -3).reverse());
+  visible(4800);
+  $('jmaScrub').oninput({target: {value: 14}});
+  await tick();
+  visible(4500);
+  await tick(500);
+  assert.equal(downloads.length, 13);
+});
+
+test('Large scans stop background work at the live cache budget', async t => {
+  const { downloads, tick, visible } = await warmScans(t, 8 * 1024 * 1024);
+  for (let i = 0; i < 8; i++) await tick(500);
+  assert.deepEqual(downloads, [3900]);
+  visible(4800);
+});
+
+test('Without device storage, only warm distant scans that fit in compressed memory', async t => {
+  const { downloads, tick } = await warmScans(t, 2 * 1024 * 1024, false);
+  for (let i = 0; i < 8; i++) await tick(500);
+  assert.deepEqual(downloads, [3900, 3600]);
+});
+
+test('Moving the camera cancels the rest of a long scan queue', async t => {
+  const { downloads, api, tick } = await warmScans(t);
+  await tick(500);
+  assert.ok(downloads.length > 0 && downloads.length < 13);
+  const before = [...downloads];
+  api.moving();
+  await tick(5000);
+  assert.deepEqual(downloads, before);
 });
 
 test('A burst of slider events draws only the last forecast hour and history date', () => {
