@@ -2,6 +2,8 @@
 
 **Mountain weather for freeriders, worldwide.** Track incoming snow, check the wind at lift opening and compare conditions from valley to summit. Explore terrain in 3D and save the map and forecast before you lose reception.
 
+**We recommend Google Chrome.** We've tested OpenSkiWeather only in Chrome and Chromium.
+
 [Run locally](#run-locally) · [Snow and wind](#snow-and-wind) · [Terrain](#terrain-and-ski-maps) · [Models](#choosing-a-model) · [History](#weather-history) · [Live data](#live-data) · [Offline](#offline-on-a-phone) · [API](#cache-and-api-diagnostics) · [Development](#development)
 
 ![Wind gusts over the Mont Blanc massif with animated trails, a 32.3 m/s maximum sample and the Plan de l’Aiguille forecast](docs/screenshots/chamonix-gusts.webp)
