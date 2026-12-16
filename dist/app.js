@@ -6,9 +6,9 @@
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
-      !document.getElementById('phoneTime') || !document.getElementById('terrainTab')) {
+      !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '18');
+      url.searchParams.set('reloadShell', '19');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');

@@ -34,7 +34,7 @@ Pick checks relevant to the change. Use one or two locations per run and avoid g
 | Grid and cache | Zoom into a ridge, enable sample markers, zoom out and return. Inspect Min/Max and API reuse. Repeat with another field. The cache should reuse matching points without mixing models |
 | History | Select 14 days and show daily precipitation on the map. Compare the full period with the daily values. Verify local midnight and a missing day with a fixture |
 | Imagery | Inspect Niseko and another region. Check the displayed source, acquisition time, range, units and missing coverage. Simulate a failed request locally instead of exhausting a live quota |
-| 3D and ski data | Enable terrain, rotate and return to 2D. Toggle lifts, pistes, freeride and ski touring independently. Check that the selected point, map credits and legend survive |
+| 3D and ski data | Enable terrain, rotate and return to 2D. Toggle lifts, pistes, freeride and ski touring independently. Open a route with and without a description. Check that the selected point, map credits and legend survive |
 | Offline | Save a 10 km area, reopen it in airplane mode, then reconnect and cancel a refresh. The earlier saved copy must still open. Test upgrades from an old pack when changing storage or the worker |
 
 ## Refresh the ski database
@@ -48,7 +48,7 @@ node scripts/build-ski.mjs ../ski-input 2026-12-14
 node --test tests/ski-map.test.cjs
 ```
 
-4. Review changed counts and inspect a few resorts. The builder replaces the index and removes obsolete hashed files. Update the date in the ski legend and the inventory in [DATA_SOURCES.md](DATA_SOURCES.md). Commit the complete index and all referenced files together. Keep the data downloadable under ODbL 1.0.
+4. Review changed counts and inspect a few resorts. Review new HTTPS website hosts before adding them to the allowlist in `dist/ski-data.js`. Check the Valloire sample in `scripts/check-browser.mjs` online and in a saved area. The builder replaces the index and removes obsolete hashed files. Update the date in the ski legend and the inventory in [DATA_SOURCES.md](DATA_SOURCES.md). Commit the complete index and all referenced files together. Keep the data downloadable under ODbL 1.0.
 5. For station inventories or boundaries, document the upstream edition and transformation with the change. Those files do not yet have equivalent builders.
 
 ## Host the private beta

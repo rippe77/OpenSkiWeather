@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=18" />
+    <link rel="stylesheet" href="style.css?v=19" />
   </head>
   <body>
     <header>
@@ -109,7 +109,13 @@
             <span id="readCoords"></span
             ><button type="button" id="readClose" aria-label="Close point readings" hidden>×</button>
           </div>
-          <div id="readSki" hidden></div>
+          <div id="readSki" hidden>
+            <b id="readSkiName"></b>
+            <small id="readSkiKind"></small>
+            <button type="button" id="routeOpen" aria-haspopup="dialog" aria-controls="routeDialog" hidden>
+              <span id="routeAction"></span><i data-icon="chevron-right"></i>
+            </button>
+          </div>
           <div id="readJma" hidden></div>
           <div id="readMetrics"></div>
           <div id="readSource"></div>
@@ -626,6 +632,24 @@
         >
       </details>
     </dialog>
+    <dialog id="routeDialog" aria-labelledby="routeTitle">
+      <div class="pane-head">
+        <span id="routeKind"></span>
+        <button type="button" class="icon" aria-label="Close route details" id="closeRoute" autofocus>
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <h2 id="routeTitle" dir="auto"></h2>
+      <p id="routeDescription" dir="auto" lang=""></p>
+      <dl id="routeStats">
+        <div id="routeLine"><dt>Mapped length</dt><dd id="routeLength"></dd></div>
+        <div id="routeHeights"><dt>Elevation range</dt><dd id="routeRange"></dd></div>
+      </dl>
+      <p id="routeExtent"></p>
+      <p id="routeSafety">Check local closures and avalanche bulletins. A mapped route does not establish safety.</p>
+      <div id="routeLinks"></div>
+      <p id="routeCredit">OpenSkiData · © OpenStreetMap contributors (ODbL) · © Mapterhorn</p>
+    </dialog>
     <dialog id="skiGuide" aria-labelledby="skiTitle">
       <div class="pane-head">
         <h2 id="skiTitle">Ski map</h2>
@@ -633,7 +657,8 @@
       </div>
       <p>
         Zoom in for names and lift stations. Hover or tap a line to see its details with the weather at that
-        point.
+        point. Tap a freeride or ski touring route and open its details for the original description
+        where available.
       </p>
       <div class="ski-key-line"><i></i>Lifts and stations</div>
       <div class="ski-key-line"><i class="ski-swatch freeride"></i>Freeride routes and areas</div>
@@ -716,8 +741,8 @@
       <div id="savedHeading" class="eyebrow">Saved areas</div>
       <div id="savedAreas"></div>
       <p class="area-info">
-        Offline maps include shaded terrain, 100 m contours and available ski routes. Update older areas to
-        add freeride and ski touring data. Weather is saved from Open-Meteo. Values away from the centre are estimates from
+        Offline maps include shaded terrain, 100 m contours and available ski routes and descriptions.
+        Update older areas to add route details. Weather is saved from Open-Meteo. Values away from the centre are estimates from
         a grid adapted to the selected model. Limited-range forecasts expire earlier. Check current conditions
         and avalanche bulletins before you leave.
       </p>
@@ -902,8 +927,8 @@
     <script src="offline.js?v=16"></script>
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=12"></script>
-    <script src="ski-data.js?v=16"></script>
-    <script src="ski-map.js?v=18"></script>
+    <script src="ski-data.js?v=19"></script>
+    <script src="ski-map.js?v=19"></script>
     <script src="model-chooser.js?v=16"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=12"></script>
@@ -916,7 +941,7 @@
     <script src="bulletins.js?v=10"></script>
     <script src="live-panel.js?v=18"></script>
     <script src="imagery.js?v=12"></script>
-    <script src="map-tools.js?v=15"></script>
-    <script src="app.js?v=18"></script>
+    <script src="map-tools.js?v=19"></script>
+    <script src="app.js?v=19"></script>
   </body>
 </html>

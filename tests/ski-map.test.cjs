@@ -7,7 +7,7 @@ const { createHash } = require('node:crypto');
 const read = (f) => fs.readFileSync(__dirname + '/../dist/' + f, 'utf8');
 const manifest = JSON.parse(read('ski/index.json'));
 function loadModule(fetch) {
-  return vm.runInNewContext(read('ski-data.js') + ';skiData', { fetch, DOMException, AbortSignal });
+  return vm.runInNewContext(read('ski-data.js') + ';skiData', { fetch, DOMException, AbortSignal, URL });
 }
 const ski = loadModule();
 const xy = (lng, lat) => [(180 + lng) / 360, (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2];
@@ -18,6 +18,7 @@ const view = (lng, lat, spread = 0.045) => [
 test('Each ski feature has valid geometry and is reachable from all intersected map cells', () => {
   const counts = [0, 0, 0];
   const layerCounts = { piste: 0, freeride: 0, touring: 0 };
+  const details = { features: 0, descriptions: 0, websites: 0 };
   for (const [id, file] of manifest.files.entries()) {
     const bytes = read('ski/' + file);
     assert.equal(file, createHash('sha256').update(bytes).digest('hex').slice(0, 14) + '.json');
@@ -28,6 +29,14 @@ test('Each ski feature has valid geometry and is reachable from all intersected 
         bounds: [w, s, e, n],
       } = ski.decode(record);
       counts[type]++;
+      if (layers.includes('freeride') || layers.includes('touring')) {
+        const info = ski.routeInfo(record);
+        assert.match(info.source, /^https:\/\/openskimap\.org\/\?obj=[a-f0-9]{40}$/);
+        assert.ok(info.low == null || info.low <= info.high);
+        details.features++;
+        if (info.description) details.descriptions++;
+        if (info.websites.length) details.websites++;
+      } else assert.equal(record[7], undefined);
       if (type !== 2) {
         assert.ok(layers.length && new Set(layers).size === layers.length);
         assert.ok(!(layers.includes('piste') && layers.includes('freeride')));
@@ -53,7 +62,27 @@ test('Each ski feature has valid geometry and is reachable from all intersected 
   }
   assert.deepEqual(counts, [manifest.counts.run, manifest.counts.area, manifest.counts.lift]);
   assert.deepEqual(layerCounts, manifest.layers);
+  assert.deepEqual(details, manifest.routeDetails);
+  assert.ok(details.descriptions && details.websites);
   assert.ok(layerCounts.freeride && layerCounts.touring);
+});
+test('Route notes survive offline storage, including missing text and zero elevation', () => {
+  const data = ['a'.repeat(40), 0, 509, 'Original <text> · Å', ['https://catamounttrail.org/']];
+  const record = [0, 'unknown', 0, 'Section', '', '??AA', ['touring'], data];
+  const saved = ski.decode(JSON.parse(JSON.stringify(record)));
+  const info = ski.routeInfo(saved.record);
+  assert.equal(info.description, data[3]);
+  assert.equal(info.low, 0);
+  assert.equal(info.high, 509);
+  assert.deepEqual(Array.from(info.websites), data[4]);
+  assert.equal(ski.routeInfo(record.slice(0, 7)), null);
+  record[7] = ['bad&id=2', null, null, null, ['javascript:alert(1)', 'http://example.org',
+    'https://user@catamounttrail.org', 'https://localhost', 'https://127.0.0.1/']];
+  const invalid = ski.routeInfo(record);
+  assert.equal(invalid.websites.length, 0);
+  assert.equal(invalid.source, null);
+  assert.equal(invalid.description, '');
+  assert.equal(invalid.low, null);
 });
 test('Only the terrain group shows ski controls, including after leaving history', () => {
   const script = read('app.js');
@@ -158,6 +187,23 @@ test('Resort views are local, reusable after zoom/pan, and serializable offline'
         ),
       ),
     );
+  }
+});
+test('Both route layers retain local descriptions after reopening an area without network access', async () => {
+  const online = loadModule(async (url) => ({ ok: true, json: () => JSON.parse(read(url)) }));
+  const offline = loadModule(() => assert.fail('Opening saved route details must not fetch'));
+  for (const [layer, lng, lat] of [
+    ['touring', 6.42997, 45.15612],
+    ['freeride', -72.5057, 44.92078],
+  ]) {
+    const features = await online.load(view(lng, lat, 0.02));
+    const saved = structuredClone(features.map((f) => f.record));
+    const routes = saved.map(offline.decode).map((f) => offline.forLayers(f, new Set([layer])));
+    const route = routes.find((f) => f?.route && offline.routeInfo(f.record)?.description);
+    assert.ok(route, layer + ' description');
+    const info = offline.routeInfo(route.record);
+    assert.equal(info.description, route.record[7][3]);
+    assert.ok(info.low < info.high);
   }
 });
 test('Failed downloads can be retried and cancelled views cannot overwrite current data', async () => {

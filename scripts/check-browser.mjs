@@ -170,6 +170,29 @@ async function checkMap(page, context, width) {
   assert.equal(await page.locator('#skiTouring').getAttribute('aria-pressed'), 'true');
   await page.click('[data-group="sky"]');
   if (mobile) await page.click('#hideLayers');
+
+  // Select a mapped point on the Rhodos touring route in the local Valloire extract.
+  const target = await page.evaluate(() => {
+    const latlng = [45.15612, 6.42997];
+    map.setView(latlng, 15, {animate: false});
+    const box = map.getContainer().getBoundingClientRect();
+    const point = map.latLngToContainerPoint(latlng);
+    return [box.left + point.x, box.top + point.y];
+  });
+  await page.waitForSelector('#skiCredit');
+  await click(...target);
+  await page.waitForSelector('#routeOpen');
+  assert.equal(await page.locator('#routeAction').innerText(), 'Route description');
+  await page.click('#routeOpen');
+  await page.waitForSelector('#routeDialog[open]');
+  assert.match(await page.locator('#routeDescription').innerText(), /Valloire/);
+  assert.match(await page.locator('#routeRange').innerText(), / m$/);
+  assert.match(await page.locator('#routeLength').innerText(), / km$/);
+  assert.equal(await page.locator('#routeLinks a').first().getAttribute('rel'), 'noopener noreferrer');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#routeDialog', {state:'hidden'});
+  assert(await page.locator('#routeOpen').isVisible());
+  await page.click('#readClose');
 }
 
 async function checkLiveCache(page) {

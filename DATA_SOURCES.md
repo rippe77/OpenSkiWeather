@@ -31,7 +31,9 @@ The three station files only locate stations. Measurements are requested separat
 
 Data from [OpenSkiData](https://www.openskidata.org/) / [OpenSkiMap.org](https://openskimap.org/), [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL), [Skimap.org](https://skimap.org/), [Who's On First](https://whosonfirst.org/docs/licenses/), [© Mapterhorn](https://mapterhorn.com/).
 
-The 175 data files contain 30,778 lift records, 104,604 run lines and 12,781 polygons. There are 99,852 piste features, 11,366 freeride features and 6,540 touring features. Counts include sections and areas. The 373 features tagged for both downhill and touring count in both layers and share one geometry.
+The 187 data files contain 30,778 lift records, 104,604 run lines and 12,781 polygons. There are 99,852 piste features, 11,366 freeride features and 6,540 touring features. Counts include sections and areas. The 373 features tagged for both downhill and touring count in both layers and share one geometry.
+
+Of the 17,785 distinct freeride and touring sections and areas, 790 have an original description and 333 have HTTPS website tags. The regional files include these fields, the OpenSkiMap object ID and rounded minimum and maximum elevations from the line or outer boundary vertices. The browser estimates horizontal section length from the decoded line. Saved areas store these records locally. Links to OpenSkiMap and reviewed website hosts open only on request while online.
 
 The importer classifies `downhill` features as Freeride when `difficulty` is `freeride` or `grooming` is `backcountry`. Other downhill features appear under Pistes. A `skitour` use independently adds Ski touring and may indicate only an ascent. Source tags and coverage vary by region.
 

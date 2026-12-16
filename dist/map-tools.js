@@ -164,5 +164,5 @@ const mapTools = (() => {
     for (const clock of document.querySelectorAll('.timeline')) resize.observe(clock);
     draw();
   }
-  return { setup, measuring, add, draw, moving };
+  return { setup, measuring, add, draw, moving, distance };
 })();

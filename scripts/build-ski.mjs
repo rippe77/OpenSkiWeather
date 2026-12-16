@@ -14,6 +14,25 @@ const out = 'dist/ski',
   coverage = new Map();
 const counts = { lift: 0, run: 0, area: 0 };
 const layers = { piste: 0, freeride: 0, touring: 0 };
+const routeDetails = { features: 0, descriptions: 0, websites: 0 };
+function routeInfo(p, coords) {
+  if (!/^[a-f0-9]{40}$/.test(p.id)) throw Error('Invalid OpenSkiMap object ID');
+  const heights = coords.map((point) => point[2]);
+  const valid = heights.every(Number.isFinite);
+  const info = [
+    p.id,
+    valid ? Math.round(Math.min(...heights)) : null,
+    valid ? Math.round(Math.max(...heights)) : null,
+  ];
+  const text = typeof p.description === 'string' ? p.description.trim() : '';
+  const sites = [...new Set((p.websites || []).filter((url) => typeof url === 'string' && url.startsWith('https://')))];
+  if (text || sites.length) info.push(text || null);
+  if (sites.length) info.push(sites);
+  routeDetails.features++;
+  if (text) routeDetails.descriptions++;
+  if (sites.length) routeDetails.websites++;
+  return info;
+}
 // Touring often describes an ascent. Only a separate downhill tag marks a descent.
 function runLayers(p) {
   const keys = [];
@@ -117,7 +136,7 @@ for (const type of ['lifts', 'runs']) {
       area ? lines.map((l) => l.s) : lines[0].s,
     ];
     // Keep the six-field form for ordinary pistes and lifts. Store shared geometry once.
-    if (!lift && (keys.length > 1 || keys[0] !== 'piste')) record.push(keys);
+    if (keys.includes('freeride') || keys.includes('touring')) record.push(keys, routeInfo(p, coords));
     for (const key of keys) layers[key]++;
     if (!cells.has(cell)) cells.set(cell, []);
     cells.get(cell).push(JSON.stringify(record));
@@ -158,16 +177,17 @@ const manifest = {
   date,
   counts,
   layers,
+  routeDetails,
   license: 'https://opendatacommons.org/licenses/odbl/1-0/',
   source: 'https://www.openskidata.org/',
   credits:
     "OpenSkiData / OpenSkiMap.org, © OpenStreetMap contributors (ODbL), Skimap.org, Who's On First, © Mapterhorn",
   format:
-    '[0 line, 1 polygon or 2 lift; grade or lift type; 0 Europe, 1 North America or 2 Japan; name; ref; encoded polyline5 or polygon rings; optional layer names (default piste for non-lifts)]. Layer counts overlap on shared routes. Index key = x + 2048*y at zoom 11. Files are relative to this manifest.',
+    '[0 line, 1 polygon or 2 lift; grade or lift type; 0 Europe, 1 North America or 2 Japan; name; ref; encoded polyline5 or polygon rings; optional layer names (default piste for non-lifts); optional route details [OpenSkiMap object ID, low and high vertex elevations in metres, optional description, optional HTTPS websites]]. Layer counts overlap on shared routes. Index key = x + 2048*y at zoom 11. Files are relative to this manifest.',
   files,
   index,
 };
 fs.writeFileSync(join(out, 'index.json'), JSON.stringify(manifest) + '\n');
 for (const f of fs.readdirSync(out))
   if (/^[0-9a-f]{14}\.json$/.test(f) && !files.includes(f)) fs.unlinkSync(join(out, f));
-console.log({ counts, layers, files: files.length, cells: coverage.size });
+console.log({ counts, layers, routeDetails, files: files.length, cells: coverage.size });

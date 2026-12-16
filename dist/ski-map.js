@@ -82,6 +82,11 @@ const skiMap = (() => {
         $('skiGuide').scrollTop = 0;
       };
     $('closeSki').onclick = () => $('skiGuide').close();
+    $('closeRoute').onclick = () => $('routeDialog').close();
+    $('routeDialog').onkeydown = (event) => {
+      // Escape dismisses the native dialog while keeping the selected point.
+      if (event.key === 'Escape') event.stopPropagation();
+    };
     window.addEventListener('online', () => {
       if (!offlineMode) refresh();
     });
@@ -166,7 +171,7 @@ const skiMap = (() => {
         }
         const routes = selected.has('freeride') || selected.has('touring');
         if (offlineMode && offlinePack.skiVersion !== skiData.packVersion && routes)
-          notice('Update this saved area online to include all mapped routes.');
+          notice('Update this saved area online to include routes and descriptions.');
         else if (!mapped.length) notice('No data mapped here for the selected ski layers.');
         else if (!display.length) notice('Zoom in for more detail');
         else {
@@ -499,20 +504,66 @@ const skiMap = (() => {
     }
     return found || interior;
   }
+  function showRoute(f, info) {
+    const dialog = $('routeDialog');
+    const area = f.type === 1;
+    $('routeKind').textContent = f.kind;
+    $('routeKind').style.setProperty('--ski', f.colour);
+    $('routeTitle').textContent = f.label || (area ? 'Unnamed area' : 'Unnamed route');
+    $('routeDescription').textContent = info?.description || (!info && offlineMode
+      ? 'Update this saved area online to add route details.'
+      : 'No written description in the map data.');
+    $('routeDescription').classList.toggle('missing', !info?.description);
+    $('routeLine').hidden = area;
+    if (!area) {
+      // The line may be a single section. Its order does not imply a direction of travel.
+      const line = f.parts[0].map(([lng, lat]) => L.latLng(lat, lng));
+      const metres = line.reduce((sum, p, i) => i ? sum + p.distanceTo(line[i - 1]) : sum, 0);
+      $('routeLength').textContent = mapTools.distance(metres);
+    }
+    $('routeHeights').hidden = info?.low == null;
+    if (info?.low != null) $('routeRange').textContent = info.low + '–' + info.high + ' m';
+    $('routeStats').hidden = area && info?.low == null;
+    const notes = [];
+    if (!area) notes.push('Estimates for this mapped section only. Length is horizontal.');
+    else if (info?.low != null) notes.push('Elevations are estimates along the mapped boundary.');
+    if (f.layers.includes('touring')) notes.push('Ski touring routes may be ascents only.');
+    $('routeExtent').textContent = notes.join(' ');
+    $('routeExtent').hidden = !notes.length;
+    const links = $('routeLinks');
+    links.replaceChildren();
+    function link(name, url) {
+      const a = document.createElement('a');
+      a.textContent = name;
+      a.insertAdjacentHTML('beforeend', icon('external-link'));
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      links.append(a);
+    }
+    if (info && !offlineMode && navigator.onLine) {
+      if (info.source) link('OpenSkiMap', info.source);
+      for (const url of info.websites) link(new URL(url).hostname, url);
+    }
+    links.hidden = !links.childElementCount;
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  }
   function read(latlng, pinned) {
     const el = $('readSki');
     const f = offlinePack && !offlineBounds.contains(latlng) ? null : nearest(latlng, pinned ? 11 : 6);
     el.hidden = !f;
     if (!f) return;
-    el.replaceChildren();
-    const title = document.createElement('b');
-    title.textContent = f.label || f.kind;
     el.style.setProperty('--ski', f.type === 2 ? '#e4efea' : f.colour);
-    el.append(title);
-    if (f.label) {
-      const kind = document.createElement('small');
-      kind.textContent = f.kind;
-      el.append(kind);
+    $('readSkiName').textContent = f.label || f.kind;
+    const kind = f.label ? f.kind : '';
+    $('readSkiKind').textContent = !pinned && f.route ? [kind, 'Click for details'].filter(Boolean).join(' · ') : kind;
+    const open = $('routeOpen');
+    open.hidden = !pinned || !f.route;
+    if (!open.hidden) {
+      const info = skiData.routeInfo(f.record);
+      $('routeAction').textContent = info?.description ? 'Route description' : 'Route details';
+      open.onclick = () => showRoute(f, info);
     }
   }
   return { setup, refresh, moving, labels, read };

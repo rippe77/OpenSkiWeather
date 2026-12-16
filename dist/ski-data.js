@@ -63,6 +63,40 @@ const skiData = (() => {
       return { ...f, colour: palette.purple, route: true };
     return selected.has(f.layers[0]) ? f : null;
   }
+  // Reviewed website tags from this snapshot. Only expose links on explicit
+  // request. Never fetch, embed or cache external pages with a saved area.
+  const routeHosts = new Set(`
+    avalanchequebec.ca catamounttrail.org cdn-s-www.ledauphine.com cieniawa-ski.pl cimonesci.it
+    clubandino.cl leukerbad.ch mont-sainte-anne.com ornahog.se schweizmobil.ch sielok.hu
+    superiorhighlandbc.org touren.montafon.at www.almenrausch.at www.amden-weesen.ch
+    www.camptocamp.org www.cari.swiss www.dachstein.at www.drei-zinnen.info www.feldberg-erlebnis.de
+    www.fs.usda.gov www.gemmi.ch www.google.com www.graubuenden.ch www.hochkoenig.at
+    www.ilpiaceredellamontagna.it www.la-grave.com www.lesgets.com www.leukerbad.ch www.lunada.org
+    www.obertauern.com www.opensnowmap.org www.pirkankierros.fi www.rangger-koepfl.at
+    www.schweizmobil.ch www.sepaq.com www.sf-laubendorf.de www.skiliftschilt.ch www.skiwhitewater.com
+    www.steina-sachsen.de www.strava.com www.sudelfeld.de www.tschiertschen.ch www.utahscanyoncountry.com
+    www.valleedaulps.com www.valloire.net www.valmeinier.com www.winterrodeln.org
+  `.trim().split(/\s+/));
+  function routeInfo(record) {
+    if (!Array.isArray(record[7])) return null;
+    const [id, low, high, description, sites] = record[7];
+    const heights = Number.isFinite(low) && Number.isFinite(high) && low <= high;
+    const websites = [];
+    for (const site of Array.isArray(sites) ? sites : []) {
+      try {
+        const url = new URL(site);
+        if (url.protocol === 'https:' && !url.username && !url.password && !url.port && routeHosts.has(url.hostname))
+          websites.push(url.href);
+      } catch {}
+    }
+    return {
+      source: typeof id === 'string' && /^[a-f0-9]{40}$/.test(id) ? 'https://openskimap.org/?obj=' + id : null,
+      low: heights ? low : null,
+      high: heights ? high : null,
+      description: typeof description === 'string' ? description.trim() : '',
+      websites,
+    };
+  }
   function line(encoded) {
     let i = 0,
       x = 0,
@@ -172,5 +206,5 @@ const skiData = (() => {
     if (!valid()) throw new DOMException('View changed', 'AbortError');
     return result;
   }
-  return { packVersion: 2, palette, describe, decode, forLayers, files, extent, intersects, load };
+  return { packVersion: 3, palette, describe, decode, forLayers, routeInfo, files, extent, intersects, load };
 })();
