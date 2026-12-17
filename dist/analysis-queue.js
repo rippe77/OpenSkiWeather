@@ -27,7 +27,7 @@ const analysisQueue = (() => {
     }
     if (lane.local) return fallback();
     try {
-      lane.worker ??= new Worker('analysis-worker.js?v=27');
+      lane.worker ??= new Worker('analysis-worker.js?v=29');
       lane.worker.onmessage = e => finish(e.data);
       lane.worker.onerror = e => { e.preventDefault(); fallback(); };
       lane.worker.onmessageerror = fallback;

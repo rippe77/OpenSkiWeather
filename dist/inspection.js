@@ -118,11 +118,13 @@ function inspectionValues(latlng, get) {
     if (id === 'wind' && value > 0) formatted += ' ' + compass(get('wind_direction_10m'));
     values[id] = [layerLabel(id), formatted];
   }
-  if (offlinePack || active.has('slope') || active.has('aspect') || active.has('sunlight')) {
-    const sun = active.has('sunlight') ? sunOverlay.reading(latlng,stampTime()) : {};
+  const solar = active.has('sunlight') || active.has('exposure');
+  if (offlinePack || active.has('slope') || active.has('aspect') || solar) {
+    const sun = solar ? sunOverlay.reading(latlng,stampTime()) : {};
     values.sunlight = ['Sun & shade', sun.label || '—'];
+    if (active.has('exposure')) values.exposure = [fullExposureDay ? 'Full day sun' : 'Sun exposure', val(sun.hours,'h',2)];
     const reading = readTerrain(latlng) || sun.terrain;
-    const missing = active.has('sunlight') ? '—' : demNote ? 'Unavailable' : 'Loading…';
+    const missing = solar ? '—' : demNote ? 'Unavailable' : 'Loading…';
     values.elevation = ['Elevation', reading ? val(reading.elevation, 'm') : missing];
     values.slope = ['Slope angle', reading ? fmt(reading.angle, 1) + '°' : missing];
     let aspect = missing;

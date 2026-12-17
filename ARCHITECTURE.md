@@ -36,7 +36,7 @@ flowchart TD
 | Forecast point | `weather.js`, `forecast.js`, `inspection.js` | Coordinate forecast, timelines, elevation comparison and hover or tap readouts |
 | Point analysis | `point-analysis.js`, `analysis-core.js` | Rolling snow indicators and six-hour blocks, hourly snowfall comparison by named model and local sun intervals |
 | Computation | `analysis-queue.js`, `analysis-worker.js`, `analysis-core.js` | Separate queues for the interpolated weather surface, shadow raster and point analyses. Each runs one job and keeps the latest waiting job. The same functions run locally if workers are unavailable |
-| Sun and shade | `sun-overlay.js`, `mountain-sun.js` | Reuse decoded Terrarium heights or a saved pack. Trace the solar direction up to 5 km against a bounded height field. Reuse the same field in the worker when only time changes |
+| Sun, shade and exposure | `sun-overlay.js`, `mountain-sun.js` | Share one Terrarium height field from decoded tiles or a saved pack. Trace sunlight up to 5 km. The worker draws instantaneous shadows and caches cumulative counts of sunlit quarters for one projected view and local day |
 | History | `history.js`, `history-map.js` | Completed local days and map statistics for 7, 14 or 30 days |
 | Terrain | `map.js`, `terrain.js`, `relief.js` | Leaflet and canvas in 2D, lazy MapLibre GL JS for 3D, decoded elevation for slope and aspect |
 | Ski layers | `ski-data.js`, `ski-map.js` | A zoom-11 spatial index selects regional files for lifts, pistes, freeride and touring. The renderers filter shared geometry by use. Offline areas save every available use regardless of layer visibility |

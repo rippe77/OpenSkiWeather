@@ -93,7 +93,12 @@ The **Snow** menu includes four indicators for the same 72-hour window.
 
 These are weather indicators. Air temperature can differ from snow temperature. Wind transport, snow stability and route safety require local assessment.
 
-Choose **Terrain → Sun & shade** and drag the timeline to move the shadows. Zoom in for finer terrain. Blue means shadow, gold means sun and dark blue means night. The map uses the clear-sky calculation at the view centre’s solar angle. It omits trees, buildings and ridges beyond 5 km. Missing terrain can leave gaps, especially near saved area edges. The browser may download elevation tiles online. Moving through time reuses them without requesting more weather.
+Choose either sunlight layer under **Terrain**. Use **+** to combine them with each other or with snow, slope angle or aspect.
+
+- **Sun & shade** shows mountain shadows in dark blue at 40% opacity by default. Sunlit slopes stay transparent. Drag the timeline to see shadows move. At night the map dims slightly and shows **Night**. Adjust **Opacity** to change the shading.
+- **Sun exposure** estimates hours of direct sun. **To selected time** counts from local midnight to the time on the timeline. **Full day** covers the entire selected date. Both use the forecast time zone and sample the terrain every 15 minutes. Hover or tap to read the hours, including values above the colour scale’s 12 h limit.
+
+Both layers assume clear skies and use the solar angle at the centre of the view. Clouds, trees, buildings and ridges beyond 5 km can reduce actual sunshine. Zoom in for finer terrain. Gaps can occur near saved area edges. A dash in the readout means the estimate is unavailable. The browser may download elevation tiles online. Both layers reuse them as you move through time and require no additional weather data. Offline they use only the saved terrain.
 
 ## Terrain and ski maps
 

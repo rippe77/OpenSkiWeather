@@ -329,9 +329,9 @@ function drawField() {
   const enabled = pastMap ? [pastMap.metric] : weatherLayers();
   const size = map.getSize();
   const hasSize = !movingMap && !relief?.adjusting && size.x && size.y;
-  const shade = active.has('sunlight') && !pastMap;
+  const solar = (active.has('sunlight') || active.has('exposure')) && !pastMap;
   const weather = surfaceGrid && enabled.length;
-  if (!hasSize || (!weather && !shade)) {
+  if (!hasSize || (!weather && !solar)) {
     sunOverlay.clear();
     clearSurface();
     activity();
@@ -353,7 +353,7 @@ function drawField() {
     view = {cb,sb,ct,positions:Array.from({length:cols*rows}, (_,i) =>
       relief.lookup((i%cols)/(cols-1),Math.floor(i/cols)/(rows-1)))};
   }
-  if (shade) sunOverlay.draw(b,stamp,view,cols,rows);
+  if (solar) sunOverlay.draw(b,stamp,view,cols,rows);
   else sunOverlay.clear();
   if (!weather) {
     clearSurface();

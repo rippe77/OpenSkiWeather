@@ -164,7 +164,7 @@ const groups = {
   ],
   snow: ['future', 'fresh', 'snow', 'depth', 'snowline', 'freeze', 'wet', 'rainSnow',
     'sinceThaw', 'freshRain', 'cycles', 'drift'],
-  terrain: ['slope', 'aspect', 'sunlight'],
+  terrain: ['slope', 'aspect', 'sunlight', 'exposure'],
   live: [...Object.keys(localMaps.products).filter(k=>localMaps.products[k].region), 'radar', 'satellite', 'snowCover', 'imerg'],
   japan: Object.keys(jmaData.products),
 };
@@ -191,6 +191,7 @@ const icons = {
   slope: 'mountain',
   aspect: 'compass',
   sunlight: 'sunrise',
+  exposure: 'sun',
   sinceThaw: 'snowflake',
   freshRain: 'cloud-rain',
   cycles: 'refresh-cw',
@@ -205,7 +206,8 @@ const notes = {
   rainSnow: 'Rain and showers where the previous hour had snow cover.',
   slope: 'Terrain shaded from 30° in five-degree bands.',
   aspect: 'Downhill direction on slopes of 5° or more.',
-  sunlight: 'Clear sky · Terrain within 5 km at the selected time.',
+  sunlight: 'Blue marks mountain shadows. Sunlit slopes stay clear.',
+  exposure: 'Direct sun under clear skies · Local day in 15-minute steps.',
   sinceThaw: 'Last 72 h · Snow since air last rose above 0 °C.',
   freshRain: 'Last 72 h · Rain within 24 h of snowfall.',
   cycles: 'Last 72 h · Above 0 °C then below 0 °C.',
@@ -225,6 +227,10 @@ const opacity = Object.fromEntries(
     groups.terrain.includes(id) ? 0.9 : id === 'wind' ? 0.4 : id === 'radar' ? 0.88 : id === 'satellite' ? 0.67 : imageryMap.products[id] ? 0.61 : 0.5,
   ]),
 );
+opacity.sunlight = 0.4;
+opacity.exposure = 0.65;
+let fullExposureDay = false;
+const solarLayer = id => id === 'sunlight' || id === 'exposure';
 const weatherLayers = () => [...active].filter((id) => !groups.terrain.includes(id) && !imageryMap.products[id]);
 const animationLayer = () =>
   !pastMap &&
@@ -364,8 +370,9 @@ function renderLegend() {
   const jma = !!jmaData.products[layer];
   if (!image) {
     const [name, unit, key, st, colors] = defs[layer],
-      discrete = isTerrain();
-    $('legendName').textContent = layerLabel(layer) + ' · ' + unit;
+      discrete = isTerrain() && layer !== 'exposure';
+    const title = layer === 'exposure' && fullExposureDay ? 'Full day sun' : layerLabel(layer);
+    $('legendName').textContent = title + (unit ? ' · ' + unit : '');
     $('ramp').style.background =
       'linear-gradient(90deg,' +
       colors
@@ -376,12 +383,16 @@ function renderLegend() {
         )
         .join(',') +
       ')';
+    if (layer === 'sunlight') {
+      $('ramp').style.background += ', repeating-conic-gradient(#4b605e 0 25%, #81928d 0 50%) 0 0 / 8px 8px';
+    }
     const labels =
       layer === 'wind' || layer === 'gust'
         ? ['0', '10', '20', '30', '40+']
         : layer === 'slope'
           ? ['30°+', '35°+', '40°+', '45°+']
-          : layer === 'sunlight' ? ['Night', 'Shade', 'Sun']
+          : layer === 'sunlight' ? ['Shade', 'Sun']
+          : layer === 'exposure' ? ['0', '3', '6', '9', '12+']
           : layer === 'aspect'
             ? ['N', 'E', 'S', 'W']
             : [fmt(st[0]), fmt((st[0] + st.at(-1)) / 2, 1), fmt(st.at(-1))];
@@ -394,7 +405,7 @@ function renderLegend() {
     );
   }
   $('ticks').classList.toggle('jma-ticks', jma);
-  $('periods').hidden = !periods[layer];
+  $('periods').hidden = !periods[layer] && layer !== 'exposure';
   $('periods').replaceChildren();
   $('layerNote').textContent = notes[layer] || '';
   if (image) imageryMap.legend(layer);
@@ -407,7 +418,20 @@ function renderLegend() {
   $('smallLegend').querySelector('.ramp').style.background = $('ramp').style.background;
   $('opacity').value = opacity[layer] * 100;
   $('alpha').textContent = Math.round(opacity[layer] * 100) + '%';
-  if (periods[layer]) {
+  if (layer === 'exposure') {
+    for (const fullDay of [false, true]) {
+      const btn = document.createElement('button');
+      btn.textContent = fullDay ? 'Full day' : 'To selected time';
+      btn.setAttribute('aria-pressed', String(fullExposureDay === fullDay));
+      btn.onclick = () => {
+        fullExposureDay = fullDay;
+        renderLegend();
+        drawField();
+        renderInspection();
+      };
+      $('periods').append(btn);
+    }
+  } else if (periods[layer]) {
     const choices = layerSupport.windows[layer];
     choices.forEach((h) => {
       const btn = document.createElement('button');
@@ -476,7 +500,7 @@ function renderLayers() {
           if (product) return imageryMap.exit({keepGroup: true});
           active.delete(id);
           if (layer === id) layer = [...active].at(-1) || 'wind';
-          layersChanged();
+          layersChanged({reuseGrid: solarLayer(id)});
         } else enableLayer(id);
       };
       line.append(select, toggle);
@@ -514,7 +538,7 @@ function enableLayer(id, replace = false) {
   active.delete(id);
   active.add(id);
   layer = id;
-  layersChanged({reuseGrid: image || (id === 'sunlight' && !replace)});
+  layersChanged({reuseGrid: image || (solarLayer(id) && !replace)});
 }
 function layersChanged({reuseGrid = false} = {}) {
   imageryMap.sync();
@@ -535,6 +559,7 @@ $('opacity').oninput = (e) => {
   $('alpha').textContent = e.target.value + '%';
   if (imageryMap.products[layer]) imageryMap.alpha();
   else if (layer === 'sunlight') $('sunCanvas').style.opacity = opacity[layer];
+  else if (layer === 'exposure') $('exposureCanvas').style.opacity = opacity[layer];
   else if (isTerrain()) syncTerrain();
   else drawField();
 };

@@ -46,7 +46,7 @@ const sunOverlay = (() => {
     const [w,n,e,s] = bounds, pack = offlinePack;
     const circumference = 40075016.69*Math.cos(ll[0]*Math.PI/180);
     const span = Math.max(e-w,s-n)*circumference;
-    if (span>150000 || e<w || Math.abs(ll[0])>85.0511) throw Error('Zoom in for mountain shadows.');
+    if (span>150000 || e<w || Math.abs(ll[0])>85.0511) throw Error('Zoom in for terrain sunlight.');
     const z = pack?.area.z ?? Math.min(13,Math.floor(Math.log2(circumference/Math.max(4300,span/4))));
     const units = 256*2**z, metres = circumference/units;
     const margin = Math.ceil(range/metres)+2;
@@ -85,34 +85,56 @@ const sunOverlay = (() => {
     const [x,y] = pixel(dem,latlng);
     return analysisQueue('day',{dem,x,y,stamp,ll,zone,h});
   }
+  const timeZone = () => point?.timezone || offlinePack?.row.timezone || 'UTC';
   function reading(latlng,stamp) {
     const dem = frame?.dem;
     if (!dem) return {};
     const [x,y] = pixel(dem,latlng).map(Math.floor);
     const elevation = mountainSun.height(dem,x,y);
     if (!Number.isFinite(elevation)) return {};
-    const code = mountainSun.light(dem,x,y,mountainSun.direction(stamp,frame.ll));
+    const code = active.has('sunlight') ? mountainSun.light(dem,x,y,mountainSun.direction(stamp,frame.ll)) : null;
+    const hours = active.has('exposure') ? mountainSun.exposureAt({
+      dem,x,y,stamp,ll:frame.ll,zone:timeZone(),fullDay:fullExposureDay,
+    }) : null;
     const terrain = terrainAt(dem.heights,x,y,dem.metres,dem.size,dem.rows);
-    return {label:['Shade','Sun','Night'][code],terrain:Number.isFinite(terrain.angle) ? terrain : null};
+    return {hours,label:['Shade','Sun','Night'][code],terrain:Number.isFinite(terrain.angle) ? terrain : null};
   }
   function clear() {
-    if (!active.has('sunlight') || pastMap) analysisQueue.releaseShade();
+    if ((!active.has('sunlight') && !active.has('exposure')) || pastMap) analysisQueue.releaseShade();
     if (!frame) return;
     revision++;
     frame.controller.abort();
     frame = null;
     $('sunCanvas').hidden = true;
+    $('exposureCanvas').hidden = true;
     sunNote = '';
     activity();
     map.attributionControl?.removeAttribution(demCredit);
   }
+  function paint(canvas,{rgba,cols,rows,painted}) {
+    canvas.width = cols;
+    canvas.height = rows;
+    canvas.getContext('2d').putImageData(new ImageData(rgba,cols,rows),0,0);
+    canvas.hidden = !painted;
+  }
   async function draw(bounds,stamp,view,cols,rows) {
-    const canvas = $('sunCanvas');
+    const canvas = $('sunCanvas'), daily = $('exposureCanvas');
+    const shade = active.has('sunlight'), showExposure = active.has('exposure');
+    if (!shade) canvas.hidden = true;
+    if (!showExposure) daily.hidden = true;
     canvas.style.opacity = opacity.sunlight;
+    daily.style.opacity = opacity.exposure;
+    const exposure = showExposure ? {cols,rows,zone:timeZone(),fullDay:fullExposureDay,
+      stops:defs.exposure[3],palette:palettes.exposure} : null;
     if (!view) {
       const size = map.getSize(), step = Math.max(3,Math.max(size.x,size.y)/520);
       cols = Math.ceil(size.x/step)+1;
       rows = Math.ceil(size.y/step)+1;
+      if (exposure) {
+        const spacing = Math.max(5,Math.max(size.x,size.y)/200);
+        exposure.cols = Math.ceil(size.x/spacing)+1;
+        exposure.rows = Math.ceil(size.y/spacing)+1;
+      }
     }
     const key = [bounds,cols,rows].join('/');
     if (!frame || frame.key!==key || frame.pack!==offlinePack) {
@@ -123,25 +145,30 @@ const sunOverlay = (() => {
       map.attributionControl?.addAttribution(demCredit);
       sunNote = 'Loading terrain…';
     }
-    if (frame.stamp===stamp && frame.view===view) return;
-    Object.assign(frame,{stamp,view});
+    const selection = [stamp,shade,exposure?.zone,exposure?.fullDay].join('/');
+    if (frame.selection===selection && frame.view===view) return;
+    Object.assign(frame,{selection,view});
     const id = ++revision;
     try {
       const dem = await frame.promise;
       if (id!==revision) return;
       frame.dem = dem;
-      const result = await analysisQueue('shade',{dem,stamp,ll:frame.ll,bounds,cols,rows,positions:view?.positions});
+      if (showExposure && daily.hidden) {
+        sunNote = 'Calculating sun exposure…';
+        activity();
+      }
+      const result = await analysisQueue('shade',{dem,stamp,ll:frame.ll,bounds,cols,rows,positions:view?.positions,shade,exposure});
       if (id!==revision || !result) return;
-      canvas.width = cols;
-      canvas.height = rows;
-      canvas.getContext('2d').putImageData(new ImageData(result.rgba,cols,rows),0,0);
-      canvas.hidden = !result.painted;
-      sunNote = result.gaps ? 'Gaps in terrain · Unknown areas are unshaded.' : '';
+      if (shade) paint(canvas,result);
+      if (showExposure) paint(daily,result.exposure);
+      const gaps = result.gaps || result.exposure?.gaps;
+      sunNote = [result.night && 'Night',gaps && 'Terrain gaps · No estimate in missing areas'].filter(Boolean).join(' · ');
       activity();
       renderInspection();
     } catch (error) {
       if (id!==revision) return;
       canvas.hidden = true;
+      daily.hidden = true;
       sunNote = error.message || 'Terrain unavailable.';
       activity();
     }

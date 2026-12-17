@@ -454,19 +454,57 @@ async function checkAnalysis(page) {
   // Verify daylight before waiting for a different frame at midnight.
   const waitForLight = alpha => page.waitForFunction(expected => document.getElementById('sunCanvas')
     .getContext('2d').getImageData(1,1,1,1).data[3]===expected, alpha);
-  await waitForLight(108);
+  await waitForLight(0);
+  assert.equal(await page.locator('#sunCanvas').evaluate(c=>c.style.opacity),'0.4');
   const before = tiles;
+  await page.evaluate(() => enableLayer('exposure'));
+  await page.waitForSelector('#exposureCanvas:visible');
+  const exposurePixel = () => page.evaluate(() => Array.from($('exposureCanvas')
+    .getContext('2d').getImageData(1,1,1,1).data));
+  const noon = await exposurePixel();
+  assert.equal(noon[3],255);
+  const hours = () => page.evaluate(() => sunOverlay.reading(map.getCenter(),stampTime()).hours);
+  const morning = await hours();
+  assert(morning>5 && morning<8);
   await page.evaluate(() => {
     offset -= 12;
     drawField();
   });
-  await waitForLight(200);
+  await waitForLight(96);
+  assert.match(await page.locator('#activity').textContent(),/Night/);
+  assert.equal(await hours(),0);
+  const midnight = await exposurePixel();
+  assert.notDeepEqual(midnight,noon);
+  assert.equal(midnight[3],255);
+  await page.evaluate(() => $('periods').lastElementChild.click());
+  await page.waitForFunction(rgb => $('exposureCanvas').getContext('2d')
+    .getImageData(1,1,1,1).data.some((v,i)=>v!==rgb[i]),midnight);
+  assert.equal(await page.locator('#periods [aria-pressed=true]').innerText(),'Full day');
+  assert((await hours())>11);
+  assert.notDeepEqual(await exposurePixel(),noon);
+  await page.evaluate(() => {
+    offset += 12;
+    drawField();
+  });
+  await waitForLight(0);
+  assert.doesNotMatch(await page.locator('#activity').textContent(),/Night/);
   assert(before>0);
   assert.equal(tiles,before);
   assert.equal(requests,1);
   const workers = page.workers().filter(w=>w.url().includes('/analysis-worker.js'));
   assert(workers.length>=2);
   for (const worker of workers) assert.equal(await worker.evaluate('typeof rasterField'),'function');
+  await page.evaluate(() => {
+    active.delete('sunlight');
+    drawField();
+  });
+  assert(await page.locator('#sunCanvas').isHidden());
+  assert(await page.locator('#exposureCanvas').isVisible());
+  await page.evaluate(() => {
+    active.delete('exposure');
+    drawField();
+  });
+  assert(await page.locator('#exposureCanvas').isHidden());
   await page.unroute(terrain);
   await page.unroute(forecast);
 }

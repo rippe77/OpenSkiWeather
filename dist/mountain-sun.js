@@ -24,64 +24,158 @@ const mountainSun = (() => {
     if (x<0 || y<0 || x>=dem.size || y>=(dem.rows || dem.size)) return NaN;
     return dem.heights[y*dem.size+x];
   }
-  // 0 shade, 1 lit, 2 night. Sample every near pixel, progressively more
-  // coarsely at distance. Missing uphill terrain cannot imply direct light.
-  function light(dem,x,y,sun) {
-    if (sun.slope<=0) return 2;
-    // Trace from the centre of the origin cell, independent of subpixel
-    // offsets introduced by a pan or a different canvas resolution.
-    x = Math.floor(x)+0.5;
-    y = Math.floor(y)+0.5;
+  // Every cell traces the same offsets from its centre. Compute them
+  // once per solar direction, sampling more coarsely in the distance.
+  function ray(dem,sun) {
+    if (sun.slope<=0) return null;
+    const path = [];
+    for (let step=1; step*dem.metres<=dem.range; step+=Math.max(1,step/55)) {
+      path.push(Math.floor(0.5+step*sun.east),Math.floor(0.5+step*sun.south),sun.slope*step*dem.metres);
+    }
+    return path;
+  }
+  // 0 shade, 1 lit, 2 night. Missing uphill terrain cannot imply direct light.
+  function trace(dem,x,y,path) {
+    if (!path) return 2;
     const here = height(dem,x,y);
     if (!Number.isFinite(here)) return null;
     let gap = false;
-    for (let step=1; step*dem.metres<=dem.range; step+=Math.max(1,step/55)) {
-      const z = height(dem,x+step*sun.east,y+step*sun.south);
+    const width = dem.size, rows = dem.rows || width;
+    for (let i=0; i<path.length; i+=3) {
+      const u = x+path[i], v = y+path[i+1];
+      const z = u<0 || v<0 || u>=width || v>=rows ? NaN : dem.heights[v*width+u];
       if (!Number.isFinite(z)) gap = true;
-      else if (z>here+sun.slope*step*dem.metres) return 0;
+      else if (z>here+path[i+2]) return 0;
     }
     return gap ? null : 1;
   }
-  function day({dem,x,y,stamp,ll,zone,h}) {
+  function light(dem,x,y,sun) {
+    return trace(dem,Math.floor(x),Math.floor(y),ray(dem,sun));
+  }
+  let lastDay;
+  function dayBounds(stamp,zone) {
+    if (lastDay && lastDay.zone===zone && stamp>=lastDay.start && stamp<lastDay.end) return lastDay;
     const calendar = new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'});
     const date = calendar.format(stamp*1000);
     let start = Math.floor(stamp/300)*300;
     while (calendar.format((start-300)*1000)===date) start-=300;
-    let end = start, minutes = 0, missing = 0, adjusted = 0;
+    let end = start;
+    while (calendar.format(end*1000)===date) end+=300;
+    lastDay = {start,end,zone};
+    return lastDay;
+  }
+  function day({dem,x,y,stamp,ll,zone,h}) {
+    const {start,end} = dayBounds(stamp,zone);
+    let minutes = 0, missing = 0, adjusted = 0;
     const windows = [];
-    while (calendar.format(end*1000)===date) {
-      const t = end+150, sun = direction(t,ll);
+    for (let from=start; from<end; from+=300) {
+      const t = from+150, sun = direction(t,ll);
       const state = light(dem,x,y,sun);
       if (state === null) missing+=5;
       if (state === 1) {
         minutes+=5;
-        if (windows.at(-1)?.[1]===end) windows.at(-1)[1] += 300;
-        else windows.push([end,end+300]);
+        if (windows.at(-1)?.[1]===from) windows.at(-1)[1] += 300;
+        else windows.push([from,from+300]);
         const i = h ? Math.floor((t-h.time[0])/3600) : -1;
         const cloud = h?.cloud_cover?.[i];
         if (!Number.isFinite(cloud) || cloud<0 || cloud>100 || t-h.time[i]>=3600) adjusted = null;
         else if (adjusted!=null) adjusted+=5*(1-cloud/100);
       }
-      end+=300;
     }
     return {windows,start,end,minutes,missing,adjusted:missing ? null : adjusted};
   }
-  function raster({dem,stamp,ll,bounds,cols,rows,positions}) {
-    const rgba = new Uint8ClampedArray(cols*rows*4);
-    const sun = direction(stamp,ll);
-    const colours = [[45,57,116,205],[255,214,106,108],[21,30,66,200]];
+  // One local day per terrain mosaic. Count completed 15-minute intervals
+  // using their midpoints. A repeated hour is two distinct sets of samples.
+  const schedules = new WeakMap(), interval = 900, unknown = 255;
+  function schedule(dem,ll,stamp,zone,fullDay) {
+    const {start,end} = dayBounds(stamp,zone);
+    const key = [start,end,...ll].join('/');
+    let data = schedules.get(dem);
+    if (data?.key!==key) {
+      const rays = [];
+      for (let t=start+interval/2; t<end; t+=interval) rays.push(ray(dem,direction(t,ll)));
+      data = {key,rays};
+      schedules.set(dem,data);
+    }
+    return {data,limit:fullDay ? data.rays.length : Math.floor((stamp-start)/interval)};
+  }
+  function exposureAt({dem,x,y,ll,stamp,zone,fullDay}) {
+    x = Math.floor(x);
+    y = Math.floor(y);
+    if (!Number.isFinite(height(dem,x,y))) return null;
+    const {data,limit} = schedule(dem,ll,stamp,zone,fullDay);
+    let count = 0;
+    for (let t=0; t<limit; t++) {
+      const code = trace(dem,x,y,data.rays[t]);
+      if (code==null) return null;
+      if (code===1) count++;
+    }
+    return count/4;
+  }
+  function cells(dem,bounds,positions,cols,rows) {
+    // Negative indices distinguish sky in 3D (-1) and terrain gaps (-2).
+    const indices = new Int32Array(cols*rows);
+    for (let i=0; i<indices.length; i++) {
+      const p = positions?.[i];
+      if (positions && !p) { indices[i] = -1; continue; }
+      const u = p ? p[0] : bounds[0]+(i%cols)/(cols-1)*(bounds[2]-bounds[0]);
+      const v = p ? p[1] : bounds[1]+Math.floor(i/cols)/(rows-1)*(bounds[3]-bounds[1]);
+      const x = Math.floor(u*dem.units-dem.left), y = Math.floor(v*dem.units-dem.top);
+      indices[i] = Number.isFinite(height(dem,x,y)) ? y*dem.size+x : -2;
+    }
+    return indices;
+  }
+  function exposureRaster(dem,ll,stamp,bounds,positions,{cols,rows,zone,fullDay,stops,palette}) {
+    const {data,limit} = schedule(dem,ll,stamp,zone,fullDay);
+    const pixels = cells(dem,bounds,positions,cols,rows);
+    const n = pixels.length;
+    // A changed 3D camera can project different cells onto the same bounds.
+    // Store cumulative counts only up to the latest hour requested so far.
+    if (data.pixels?.length!==n || pixels.some((p,i)=>p!==data.pixels[i])) {
+      data.pixels = pixels;
+      data.counts = [new Uint8Array(n)];
+    }
+    const {counts,rays} = data;
+    while (counts.length<=limit) {
+      const path = rays[counts.length-1], prev = counts.at(-1);
+      if (!path) { counts.push(prev); continue; }
+      const next = new Uint8Array(n);
+      for (let i=0; i<n; i++) {
+        const p = pixels[i];
+        if (p<0 || prev[i]===unknown) { next[i] = unknown; continue; }
+        const code = trace(dem,p%dem.size,Math.floor(p/dem.size),path);
+        next[i] = code==null ? unknown : prev[i]+code;
+      }
+      counts.push(next);
+    }
+    const colours = Array.from({length:limit+1},(_,i)=>[...color(i/4,stops,palette),255]);
+    const rgba = new Uint8ClampedArray(n*4);
     let gaps = 0, painted = 0;
-    for (let i=0; i<cols*rows; i++) {
-      const p = positions ? positions[i] : [
-        bounds[0]+(i%cols)/(cols-1)*(bounds[2]-bounds[0]),
-        bounds[1]+Math.floor(i/cols)/(rows-1)*(bounds[3]-bounds[1]),
-      ];
-      if (!p) continue;
-      const code = light(dem,p[0]*dem.units-dem.left,p[1]*dem.units-dem.top,sun);
+    for (let i=0; i<n; i++) {
+      if (pixels[i]===-1) continue;
+      const value = counts[limit][i];
+      if (pixels[i]===-2 || value===unknown) gaps++;
+      else { rgba.set(colours[value],4*i); painted++; }
+    }
+    return {rgba,cols,rows,gaps,painted};
+  }
+  function raster({dem,stamp,ll,bounds,cols,rows,positions,shade=true,exposure}) {
+    const result = {};
+    if (exposure) result.exposure = exposureRaster(dem,ll,stamp,bounds,positions,exposure);
+    if (!shade) return result;
+    const rgba = new Uint8ClampedArray(cols*rows*4);
+    const path = ray(dem,direction(stamp,ll));
+    const colours = [[22,44,89,255],[0,0,0,0],[12,22,47,96]];
+    const pixels = cells(dem,bounds,positions,cols,rows);
+    let gaps = 0, painted = 0;
+    for (let i=0; i<pixels.length; i++) {
+      const p = pixels[i];
+      if (p===-1) continue;
+      const code = !path ? 2 : p<0 ? null : trace(dem,p%dem.size,Math.floor(p/dem.size),path);
       if (code == null) gaps++;
       else { rgba.set(colours[code],4*i); painted++; }
     }
-    return {rgba,gaps,painted};
+    return {...result,rgba,cols,rows,gaps,painted,night:!path};
   }
-  return {day,direction,light,raster,height};
+  return {day,direction,light,raster,height,exposureAt};
 })();

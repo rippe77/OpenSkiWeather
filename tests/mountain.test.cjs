@@ -140,6 +140,60 @@ test('Sun tracks ridges, unknown terrain, polar night and cloud weighting on the
     assert.equal(dst.end-dst.start,3600*hours);
   }
 });
+test('Only shadows tint the daylight map and night uses a lighter uniform tint', () => {
+  const sun = read(['mountain-sun'],'mountainSun');
+  const dem = {size:101,heights:new Float32Array(101*101),metres:10,range:400,units:100,left:0,top:0};
+  const stamp = Date.parse('2026-03-20T12:00Z')/1000;
+  const job = {ll:[45,0],stamp,dem,cols:3,rows:3,bounds:[.48,.48,.52,.52]};
+  const clear = sun.raster(job);
+  assert.equal(clear.painted,9);
+  assert.ok(clear.rgba.every(v=>v===0));
+  assert.equal(clear.night,false);
+  dem.heights.fill(1000,60*101,61*101);
+  const shadow = sun.raster(job).rgba;
+  assert.equal(shadow[3],255);
+  assert.ok(shadow[2]>shadow[0]);
+  const night = sun.raster({...job,stamp:stamp-43200});
+  assert.equal(night.night,true);
+  assert.ok(night.rgba[3]>0 && night.rgba[3]<shadow[3]);
+  assert.ok(night.rgba.every((v,i)=>v===night.rgba[i%4]));
+});
+test('Exposure sums clear quarters in local time and keeps unknown terrain distinct from zero', () => {
+  const sun = read(['analysis-core','mountain-sun'],'mountainSun');
+  const dem = {size:101,heights:new Float32Array(101*101),metres:10,range:400,units:100,left:0,top:0};
+  const stamp = Date.parse('2026-03-20T12:00Z')/1000;
+  const job = {ll:[45,0],stamp,dem,x:50,y:50,zone:'UTC'};
+  const noon = sun.exposureAt(job);
+  const daily = sun.exposureAt({...job,fullDay:true});
+  assert.ok(Math.abs(noon-6)<0.5 && Math.abs(daily-12)<0.5);
+  assert.equal(sun.exposureAt({...job,stamp:stamp-43200}),0);
+  assert.equal(sun.exposureAt({...job,stamp:stamp-43200,fullDay:true}),daily);
+  const ridge = {...dem,heights:dem.heights.slice()};
+  ridge.heights.fill(1000,60*101,61*101);
+  assert.ok(sun.exposureAt({...job,dem:ridge})<noon);
+  const exposure = {zone:'UTC',cols:3,rows:1,stops:[0,24],palette:[[0,0,0],[240,0,0]]};
+  const view = {...job,positions:[[.5,.5],[.98,.5],null],exposure,cols:3,rows:1,shade:false};
+  const draw = opts=>sun.raster({...view,...opts}).exposure;
+  const result = draw();
+  assert.equal(result.painted,1);
+  assert.equal(result.gaps,1);
+  assert.equal(result.rgba[7],0);
+  assert.equal(result.rgba[11],0);
+  assert.equal(result.rgba[0],Math.round(noon*10));
+  assert.equal(draw({exposure:{...exposure,fullDay:true}}).rgba[0],Math.round(daily*10));
+  const midnight = draw({stamp:stamp-43200});
+  assert.equal(midnight.rgba[0],0);
+  assert.equal(midnight.rgba[3],255);
+  assert.equal(draw({positions:[null,null,[.5,.5]]}).rgba[11],255);
+  assert.equal(sun.exposureAt({...job,x:98}),null);
+  for (const [date,hours] of [['03-29',23],['10-25',25]]) {
+    // At the summer pole the full local day is lit, including the repeated hour.
+    const ll = [date==='03-29' ? 89 : -89,0];
+    const polar = {...job,ll,zone:'Europe/Paris',stamp:Date.parse('2026-'+date+'T12:00Z')/1000};
+    assert.equal(sun.exposureAt({...polar,fullDay:true}),hours);
+    assert.equal(sun.exposureAt(polar),hours===23 ? 13 : 14);
+  }
+});
 test('48 h model comparison matches timestamps, keeps dry runs and never sums gaps', () => {
   const compare=read(['analysis-core'],'compareSnow');
   const start=1700000000;
