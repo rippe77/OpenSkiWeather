@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { stageBuild } from './build-info.mjs';
+import { fingerprint } from './fingerprint.mjs';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const node = (...args) => execFileSync(process.execPath, args, { stdio: 'inherit' });
@@ -15,7 +16,7 @@ node('--test');
 // Keep editable dist/ intact. Only the staged copy includes the notices.
 const out = '.worker-assets';
 rmSync(out, { recursive: true, force: true });
-cpSync('dist', out, { recursive: true });
+cpSync('dist', out, { recursive: true, filter: path => !path.endsWith('alps-snapshot.json') });
 copyFileSync('LICENSE', out + '/LICENSE.txt');
 copyFileSync('DATA_SOURCES.md', out + '/DATA_SOURCES.txt');
 
@@ -28,7 +29,10 @@ function revision() {
     return ''; // Source archive without Git metadata.
   }
 }
-const build = stageBuild(readFileSync(out + '/index.html', 'utf8'), readFileSync(out + '/sw.js', 'utf8'), revision());
+const assets = fingerprint(readFileSync(out + '/index.html', 'utf8'), readFileSync(out + '/sw.js', 'utf8'),
+  file => readFileSync(out + '/' + file));
+for (const [file, bytes] of assets.files) writeFileSync(out + '/' + file, bytes);
+const build = stageBuild(assets.html, assets.sw, revision());
 writeFileSync(out + '/index.html', build.html);
 writeFileSync(out + '/sw.js', build.sw);
 writeFileSync(out + '/build.json', JSON.stringify(build.info));

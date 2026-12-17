@@ -12,7 +12,7 @@
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '34');
+      url.searchParams.set('reloadShell', '35');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -711,24 +711,5 @@ function init() {
   updatePlace(place, false);
   loadGrid();
   if (mapLink.initial?.camera) toggle3D(mapLink.initial.camera[1]);
-  fetch('alps-snapshot.json')
-    .then((r) => r.json())
-    .then((data) => {
-      if (!weatherCache.displayable('forecast-v1', data.at) || sampleAt(data.point, hour) < 0) return;
-      seed = data;
-      if (currentModel !== modelAtlas.best) return;
-      if (!point && locationKey(place) === locationKey(presets[0])) {
-        point = seed.point;
-        pointAt = seed.at;
-        pointNote = 'Saved forecast';
-        pointChanged();
-      }
-      if (!grid && covers(seed.grid, box())) {
-        grid = seed.grid;
-        gridAt = seed.at;
-        drawField();
-      }
-    })
-    .catch(() => {});
 }
 init();

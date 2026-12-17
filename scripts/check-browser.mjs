@@ -153,7 +153,7 @@ async function checkMap(page, context, width) {
     assert.equal(overflow, 0, group + ' layer list overflow in pixels at ' + width + 'px');
     if (group === 'snow') await checkWrappedLayer(page);
     if (group === 'live') {
-      // Use a local forecast grid even when the bundled snapshot is out of date.
+      // Use a local forecast grid while live provider requests are blocked.
       await page.evaluate(() => {
         cancelGrid();
         const plan = gridPlan(box());
@@ -502,7 +502,7 @@ async function checkAnalysis(page) {
   assert(before>0);
   assert.equal(tiles,before);
   assert.equal(requests,1);
-  const workers = page.workers().filter(w=>w.url().includes('/analysis-worker.js'));
+  const workers = page.workers().filter(w => /\/analysis-worker\.[a-f0-9]{20}\.js$/.test(new URL(w.url()).pathname));
   assert(workers.length>=2);
   for (const worker of workers) assert.equal(await worker.evaluate('typeof rasterField'),'function');
   await page.evaluate(() => {
@@ -550,6 +550,19 @@ async function check(browser, origin, width) {
   assert(cookies.some(c => c.name === '__Host-osw' && c.secure && c.httpOnly));
   assert(!JSON.stringify(cookies).includes(key));
   assert(!await page.evaluate(() => document.cookie.includes('__Host-osw')));
+  const script = await page.locator('script[src^="app."]').getAttribute('src');
+  assert.match(script, /^app\.[a-f0-9]{20}\.js$/);
+  const app = await context.request.get(origin + '/' + script);
+  assert.equal(app.status(), 200);
+  assert.match(app.headers()['cache-control'], /private.*immutable/);
+  const regions = await context.request.get(origin + '/regions.json');
+  assert.equal(regions.status(), 200);
+  assert(regions.headers().etag);
+  const check = await context.request.get(origin + '/regions.json', {
+    headers: {'If-None-Match': regions.headers().etag},
+  });
+  assert.equal(check.status(), 304);
+  assert.match(check.headers()['cache-control'], /private.*no-cache/);
   for (const path of ['/ski/index.json', '/LICENSE.txt', '/DATA_SOURCES.txt'])
     assert.equal(await page.evaluate(async p => (await fetch(p)).status, path), 200);
   console.log(width + 'px · Protected assets passed. Checking map controls.');
@@ -583,6 +596,11 @@ async function check(browser, origin, width) {
   assert(await page.locator('#checkBuild').isHidden());
   await context.setOffline(false);
   await context.clearCookies();
+  const denied = await context.request.get(origin + '/' + script, {
+    headers: {'If-None-Match': app.headers().etag},
+  });
+  assert.equal(denied.status(), 401);
+  assert.match(denied.headers()['cache-control'], /no-store/);
   assert.equal((await page.goto(origin + '/')).status(), 401);
   assert.equal(await page.locator('#title').innerText(), 'Invitation required');
   assert.deepEqual(errors, []);

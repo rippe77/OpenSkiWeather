@@ -240,8 +240,7 @@ let place = presets[0],
   hour = hourNow(),
   offset = 0,
   point = null,
-  grid = null,
-  seed = null;
+  grid = null;
 let pointAt = 0,
   pointNote = '',
   gridNote = '',
@@ -584,9 +583,6 @@ async function loadPoint(force = false) {
     k = pointKeyFor(place), ll = place.slice(2, 4);
   pointRequest?.abort();
   let older = cacheGet(k);
-  const savedLocally = Boolean(older);
-  if (!older && currentModel === modelAtlas.best && seed && k === locationKey(presets[0]))
-    older = { at: seed.at, row: seed.point };
   if (
     older &&
     (!weatherCache.displayable(forecastGroup(), older.at, Date.now(), ll) ||
@@ -605,7 +601,7 @@ async function loadPoint(force = false) {
     await checking;
     if (seq !== pointSeq) return;
   }
-  if (!force && older && savedLocally && weatherCache.freshAt(forecastGroup(), older.at, Date.now(), ll)) {
+  if (!force && older && weatherCache.freshAt(forecastGroup(), older.at, Date.now(), ll)) {
     rememberPoint(k, older);
     pointNote = 'Updated';
     pointChanged();
@@ -752,11 +748,6 @@ async function loadGrid(force = false) {
     activity();
     gridRequest = new AbortController();
     return gridDetail.refine(plan, b, gridRequest.signal);
-  }
-  if (!grid && currentModel === modelAtlas.best && seed && weatherCache.displayable(forecastGroup(), seed.at) &&
-      covers(seed.grid, b) && hasGridTime(seed.grid)) {
-    grid = seed.grid;
-    gridAt = seed.at;
   }
   gridNote = 'Updating weather…';
   activity();

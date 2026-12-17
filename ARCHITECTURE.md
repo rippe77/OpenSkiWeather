@@ -85,6 +85,8 @@ At each location, request only the missing columns for the selected layers, incl
 3. The app validates the shared forecast horizon, stores the pack and verifies its contents within the same transaction. The earliest applicable model expiry can shorten the seven-day window.
 4. An explicit `?offline=` request uses the cached shell. A failed navigation can redirect to `?offline=latest`. The app reads the saved record, renders local terrain and identifies expired weather. Browser storage may still be cleared.
 
+The hosted installer downloads a fresh entry page and compares each asset with the previous shell. It verifies the first 80 bits of SHA-256 against the new filename, including when migrating from query-versioned files. It copies matching bytes, downloads missing or changed files and removes the previous shell only after successful installation. A failed install discards the incomplete shell. The installer leaves saved areas and weather databases alone.
+
 Deployments must preserve relative URLs. Update the shell version for shell changes, keep the asset list and query versions aligned, and test upgrades with an existing pack. See [release checks](CONTRIBUTING.md#manual-checks).
 
 ## Hosted invitation flow
@@ -93,4 +95,6 @@ The map in `dist/` remains self-contained. Cloudflare serves the beta at the ori
 
 A guest follows `/invite#key=…`. The browser removes the fragment from its history entry and submits the 32-byte invitation as base64url in the body of a same-origin POST to `/session`. The Worker verifies the invitation with HMAC-SHA-256. It signs a host-bound, expiring session under a separate message prefix and sends a Secure, HttpOnly, SameSite=Lax cookie for up to 90 days. Separate per-group signing secrets allow selective revocation. No account database or per-user tracking is required.
 
-Network responses use private, no-store caching. The offline service worker still explicitly saves the authorised shell on demand. A denied online request returns 401. An authorised device can keep using previously downloaded files offline after access is withdrawn. The public source and independently hosted copies remain accessible.
+The entry page, invitation flow, service worker, build metadata, unversioned scripts and errors use `private, no-store`. After authorisation, the browser can cache content-addressed subresources and ski chunks privately for up to one year. Station inventories, region boundaries, the ski index and direct navigation to versioned assets require revalidation. The Worker forwards validators to the asset binding so an unchanged file can return 304. Cacheable responses vary by cookie and fetch mode.
+
+The offline service worker explicitly saves the authorised shell on demand. A denied online request returns 401. An authorised device can keep using previously downloaded files offline after access is withdrawn. The public source and independently hosted copies remain accessible.

@@ -236,6 +236,8 @@ For a home-screen shortcut, use your browser’s install or **Add to Home Screen
 
 ## Cache and API diagnostics
 
+**App updates.** When you open the hosted map online, it checks access and loads the current page. Your browser can reuse unchanged scripts, styles, icons and ski map files across releases. It checks for changes to station lists, regional boundaries and the ski index before reusing them. Offline updates reuse verified files and keep the previous version if a download fails. Leave site data in place to keep your saved areas and forecasts.
+
 Open **API** to inspect the last 24 hours in this browser.
 
 - **Requests** shows attempts, successes and errors. Select a source such as Open-Meteo, RainViewer or FMI. **Errors only** shows up to 20 recent failures for that source. The list includes weather images, station feeds, searches and bulletins. Basemap, terrain and ski tiles are excluded.

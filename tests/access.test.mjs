@@ -14,19 +14,19 @@ const signed = (s, expires) => {
   return '__Host-osw=' + expires + '.' + sig;
 };
 
-function service(secrets = first) {
+function service(secrets = first, status = 200) {
   const assets = [];
   const env = {
     INVITE_SECRETS: secrets,
     ASSETS: { async fetch(r) {
       assets.push(r);
-      return new Response(r.method === 'HEAD' ? null : 'protected', {
-        headers: { 'cache-control': 'public, max-age=3600', 'content-type': 'text/plain' },
+      return new Response(r.method === 'HEAD' || status === 304 ? null : 'protected', {
+        status, headers: { 'cache-control': 'public, max-age=3600', 'content-type': 'text/plain', etag: '"file"' },
       });
     } },
   };
-  const get = (path, cookie = '', method = 'GET') =>
-    worker.fetch(new Request(new URL(path, origin), { method, headers: { cookie } }), env);
+  const get = (path, cookie = '', method = 'GET', headers = {}) =>
+    worker.fetch(new Request(new URL(path, origin), { method, headers: { cookie, ...headers } }), env);
   const post = (body, extra = {}) => worker.fetch(new Request(origin + '/session', {
     method: 'POST', headers: { origin, 'content-type': 'text/plain', 'x-osw-invite': '1', ...extra }, body,
   }), env);
@@ -91,7 +91,7 @@ test('Exchange requires a same-origin POST and a valid key, never echoes credent
 test('Private assets work in an authorised browser without forwarding the session', async () => {
   const s = service();
   const cookie = await start(s);
-  for (const path of ['/', '/sw.js', '/ski/index.json', '/vendor/maplibre-gl.js', '/style.css?v=11']) {
+  for (const path of ['/', '/sw.js', '/build.json', '/vendor/maplibre-gl.js', '/style.css?v=11']) {
     const r = await s.get(path, 'unrelated=yes; ' + cookie);
     assert.equal(await r.text(), 'protected');
     assert.match(r.headers.get('cache-control'), /private.*no-store/);
@@ -100,6 +100,43 @@ test('Private assets work in an authorised browser without forwarding the sessio
   }
   assert.equal((await s.get('/invite', cookie)).status, 200);
   assert.equal(s.assets.length, 5);
+});
+
+test('Only authenticated fingerprinted assets get long-lived private caching', async () => {
+  const s = service(), cookie = await start(s);
+  const hash = 'abc0123456789def0123';
+  const fixed = ['/app.' + hash + '.js', '/vendor/maplibre-gl.' + hash + '.js', '/sun.' + hash + '.wasm',
+    '/style.' + hash + '.css', '/ski/0123456789abcd.json'];
+  const mutable = ['/ski/index.json','/regions.json','/sweden-snow.json','/swiss-stations.json','/snotel.json'];
+  for (const path of [...fixed, ...mutable]) {
+    const r = await s.get(path, cookie);
+    assert.equal(r.headers.get('cache-control'), fixed.includes(path)
+      ? 'private, max-age=31536000, immutable' : 'private, no-cache, must-revalidate');
+    assert.match(r.headers.get('vary'), /Cookie, Sec-Fetch-Mode/i);
+    const nav = await s.get(path, cookie, 'GET', {'Sec-Fetch-Mode':'navigate'});
+    assert.match(nav.headers.get('cache-control'), /no-cache/);
+    const denied = await s.get(path, '', 'GET', {'If-None-Match':'"known"'});
+    assert.equal(denied.status, 401);
+    assert.match(denied.headers.get('cache-control'), /no-store/);
+  }
+  for (const path of ['/invite', '/index.html', '/build.json?hash=' + hash, '/sw.js?v=' + hash,
+    '/app.js?v=' + hash, '/ski/not-a-hash.json', '/LICENSE.txt']) {
+    assert.equal((await s.get(path, cookie)).headers.get('cache-control'), 'private, no-store');
+  }
+});
+
+test('Authorised conditional reads keep validators and asset errors cannot persist', async () => {
+  for (const status of [304, 404, 500]) {
+    const s = service(first, status), cookie = await start(s);
+    for (const path of ['/regions.json', '/ski/0123456789abcd.json']) {
+      const r = await s.get(path, cookie, 'GET', {'If-None-Match':'"file"'});
+      assert.equal(r.status, status);
+      assert.equal(s.assets.at(-1).headers.get('if-none-match'), '"file"');
+      assert.equal(r.headers.get('etag'), '"file"');
+      assert.match(r.headers.get('cache-control'), status !== 304 ? /private.*no-store/
+        : path.startsWith('/ski/') ? /private.*immutable/ : /private.*must-revalidate/);
+    }
+  }
 });
 
 test('Tampering, stale sessions and other hostnames fail, rotation is per invitation', async () => {

@@ -14,6 +14,11 @@ function decode(value) {
   return encode(bytes) === value ? bytes : null;
 }
 
+const immutable = /^\/(?:vendor\/)?[\w-][\w.-]*\.[a-f0-9]{20}\.(?:js|css|wasm|webmanifest|png|svg)$/;
+const skiChunk = /^\/ski\/[a-f0-9]{14}\.json$/;
+const inventories = new Set(['/ski/index.json', '/regions.json', '/snotel.json',
+  '/sweden-snow.json', '/swiss-stations.json']);
+
 function reply(body, status, extra = {}) {
   const headers = new Headers(extra);
   headers.set('Cache-Control', 'private, no-store');
@@ -116,6 +121,20 @@ export default {
       if (request.headers.has(name)) headers.set(name, request.headers.get(name));
     }
     const asset = await env.ASSETS.fetch(new Request(request.url, { method: request.method, headers }));
-    return reply(asset.body, asset.status, asset.headers);
+    const response = reply(asset.body, asset.status, asset.headers);
+    // The entry page and all errors stay uncached. Only authorised static
+    // responses may enter this browser's private HTTP cache. Separate
+    // sessions and direct navigations from reusable subresource requests.
+    if (asset.status === 200 || asset.status === 304) {
+      const hashed = immutable.test(pathname) || skiChunk.test(pathname);
+      if (hashed || inventories.has(pathname)) {
+        response.headers.append('Vary', 'Cookie, Sec-Fetch-Mode');
+        const reusable = hashed && request.headers.get('Sec-Fetch-Mode') !== 'navigate';
+        response.headers.set('Cache-Control', reusable
+          ? 'private, max-age=31536000, immutable'
+          : 'private, no-cache, must-revalidate');
+      }
+    }
+    return response;
   },
 };

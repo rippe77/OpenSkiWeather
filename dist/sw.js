@@ -1,7 +1,7 @@
 'use strict';
 // This worker is installed on demand. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-34';
+const version = 'luode-shell-35';
 const assets = [
   './',
   'openskiweather.svg',
@@ -20,11 +20,11 @@ const assets = [
   'model-runs.js?v=34',
   'weather-cache.js?v=34',
   'api-monitor.js?v=33',
-  'weather.js?v=34',
+  'weather.js?v=35',
   'relief.js?v=12',
   'analysis-core.js?v=27',
-  'analysis-queue.js?v=34',
-  'analysis-worker.js?v=34',
+  'analysis-queue.js?v=35',
+  'analysis-worker.js?v=35',
   'performance.js?v=31',
   'sun-engines.js?v=30',
   'sun-gpu.js?v=30',
@@ -58,18 +58,57 @@ const assets = [
   'vendor/proj4.js?v=10',
   'imagery.js?v=26',
   'map-tools.js?v=19',
-  'app.js?v=34',
+  'app.js?v=35',
 ];
 const absolute = (path) => new URL(path, self.registration.scope).href;
 const urls = new Set(assets.map(absolute));
-async function cacheAssets(shell, urls) {
-  await shell.addAll(urls.map((url) => new Request(url, { cache: 'reload' })));
+const fingerprint = /\.([a-f0-9]{20})(?=\.[a-z]+$)/;
+const shellName = name => /^luode-shell-\d+(?:-\d+)?$/.test(name);
+// The offline shell contains identical static bytes for every authorised
+// user. Only these exact shell URLs can ignore the network cache's Vary.
+const match = (cache, url) => cache.match(url, { ignoreVary: true });
+
+async function reuse(previous, url, hash) {
+  // The first upgrade can also reuse the old filename?v=N format.
+  const cached = await match(previous, url) ||
+    await previous.match(url.replace(fingerprint, ''), { ignoreSearch: true, ignoreVary: true });
+  if (!cached?.ok) return;
+  const bytes = await cached.clone().arrayBuffer();
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const prefix = Array.from(digest.subarray(0, 10), b => b.toString(16).padStart(2, '0')).join('');
+  if (prefix === hash) return cached;
+}
+
+async function cacheAssets(shell, urls, previous) {
+  const requests = [];
+  await Promise.all(urls.map(async url => {
+    const hash = fingerprint.exec(url)?.[1];
+    if (previous && hash) {
+      const cached = await reuse(previous, url, hash);
+      if (cached) return shell.put(url, cached);
+    }
+    // Always check the entry page with the server, including on rebuilds
+    // of the same commit. Hashed assets may already be in the HTTP cache.
+    // Match the request mode of the page's tags. Otherwise Vary on the
+    // authorised response forces a second download during installation.
+    const mode = url.replace(fingerprint, '').endsWith('/vendor/icons.svg') ? 'same-origin'
+      : hash && /\.(?:js|css|png|svg)$/.test(url) ? 'no-cors' : 'cors';
+    requests.push(new Request(url, { mode, cache: hash ? 'default' : 'reload' }));
+  }));
+  if (requests.length) await shell.addAll(requests);
 }
 self.addEventListener('install', (event) =>
   event.waitUntil(
     (async () => {
+      const names = await caches.keys();
+      const old = names.findLast(name => shellName(name) && name !== version);
       const shell = await caches.open(version);
-      await cacheAssets(shell, [...urls]);
+      try {
+        await cacheAssets(shell, [...urls], old && await caches.open(old));
+      } catch (error) {
+        if (!names.includes(version)) await caches.delete(version);
+        throw error;
+      }
       await self.skipWaiting();
     })(),
   ),
@@ -78,7 +117,7 @@ self.addEventListener('activate', (event) =>
   event.waitUntil(
     (async () => {
       await self.clients.claim();
-      const old = (await caches.keys()).filter((k) => k.startsWith('luode-shell-') && k !== version);
+      const old = (await caches.keys()).filter((k) => shellName(k) && k !== version);
       await Promise.all(old.map((k) => caches.delete(k)));
     })(),
   ),
@@ -89,7 +128,7 @@ self.addEventListener('message', (event) => {
     (async () => {
       const shell = await caches.open(version);
       try {
-        const files = await Promise.all([...urls].map((u) => shell.match(u)));
+        const files = await Promise.all([...urls].map((u) => match(shell, u)));
         const missing = [...urls].filter((_, i) => !files[i]?.ok);
         if (missing.length) await cacheAssets(shell, missing);
         event.ports[0]?.postMessage(true);
@@ -112,7 +151,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const key = entry ? absolute('./') : u.href;
-      const cached = async () => (await (await caches.open(version)).match(key)) || Response.error();
+      const cached = async () => (await match(await caches.open(version), key)) || Response.error();
       // Opening a pack takes the same cache-only path even on a connected device.
       if (entry && u.searchParams.has('offline')) return cached();
       if (!entry && event.clientId) {

@@ -33,6 +33,7 @@ test('Offline installation covers every local page dependency and app icon', asy
     addEventListener: (type, fn) => { handlers[type] = fn; },
   };
   const caches = {
+    keys: async () => [],
     open: async () => ({
       addAll(requests) {
         for (const request of requests) {
