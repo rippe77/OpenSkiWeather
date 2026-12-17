@@ -4,6 +4,7 @@ import { chromium } from 'playwright-core';
 import { randomBytes, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { checkWrappedLayer } from '../tests/layer-layout.browser.mjs';
 
 const secret = randomBytes(32).toString('base64url');
 const key = createHmac('sha256', secret).update('OpenSkiWeather/invite/v1').digest('base64url');
@@ -148,7 +149,9 @@ async function checkMap(page, context, width) {
   for (const group of ['snow', 'live', 'terrain']) {
     await page.click('[data-group="' + group + '"]');
     assert.equal(await pane.evaluate(el => el.scrollTop), 0);
-    assert(await page.locator('#layerRows').evaluate(el => el.scrollHeight === el.clientHeight));
+    const overflow = await page.locator('#layerRows').evaluate(el => el.scrollHeight - el.clientHeight);
+    assert.equal(overflow, 0, group + ' layer list overflow in pixels at ' + width + 'px');
+    if (group === 'snow') await checkWrappedLayer(page);
     if (group === 'live') {
       // Use a local forecast grid even when the bundled snapshot is out of date.
       await page.evaluate(() => {

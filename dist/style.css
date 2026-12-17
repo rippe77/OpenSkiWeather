@@ -524,18 +524,20 @@ dl div,
   padding-right: 2px;
 }
 .layer-row {
-  height: 35px;
+  /* Long names can wrap with wider system fonts or larger text. */
+  min-height: 35px;
   border-radius: 8px;
   gap: 3px;
   padding-right: 5px;
 }
 .layer-row > button:first-child {
   flex: 1;
+  align-self: stretch;
   justify-content: flex-start;
   gap: 10px;
   text-align: left;
   padding-left: 9px;
-  height: 100%;
+  padding-block: 4px;
   font-size: 0.86rem;
 }
 .layer-row .ico {
@@ -1178,7 +1180,7 @@ dialog h3 {
     --right: 318px;
   }
   .layer-row {
-    height: 38px;
+    min-height: 38px;
   }
   #pointPane {
     padding-inline: 20px;
@@ -1202,7 +1204,7 @@ dialog h3 {
     gap: 8px;
   }
   .layer-row {
-    height: 32px;
+    min-height: 32px;
   }
   #pointPane {
     padding-block: 9px;
@@ -1445,7 +1447,7 @@ dialog h3 {
     font-size: 0.65rem;
   }
   .layer-row {
-    height: 39px;
+    min-height: 39px;
   }
   .add-layer {
     width: 32px;
@@ -3869,7 +3871,7 @@ body.disconnected .search,
 .layer-info {
   flex: none;
   width: 27px;
-  height: 100%;
+  align-self: stretch;
   border-radius: 7px;
 }
 .layer-row .layer-info .ico { width: 15px; height: 15px; color: #93aca5; }
