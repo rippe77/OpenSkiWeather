@@ -383,6 +383,9 @@ async function checkLongTimeline(page, origin) {
 }
 
 async function checkAnalysis(page) {
+  // The preceding radar test saves a view in Japan. Restore the Alpine
+  // default before using a European time zone and testing UTC noon/night.
+  await page.evaluate(() => sessionStorage.removeItem('luode-view-v1'));
   await page.reload();
   await page.waitForFunction(() => !!document.getElementById('pointAnalysis')?.onclick);
   const png = await page.evaluate(() => {
@@ -419,7 +422,8 @@ async function checkAnalysis(page) {
     cancelGrid();
     pointSeq++;
     pointRequest?.abort();
-    offset = 12-new Date(hour*1000).getUTCHours();
+    hour = Date.UTC(2026,2,20,12)/1000;
+    offset = 0;
     const time = Array.from({length:120},(_,i)=>stampTime()+(i-72)*3600);
     const hourly = {time};
     for (const [field,value] of Object.entries({temperature_2m:-5,wind_speed_10m:14,snowfall:0.5,
@@ -443,13 +447,17 @@ async function checkAnalysis(page) {
   await page.waitForSelector('.day-track span');
   await page.click('#analysisBody button');
   await page.waitForSelector('#sunCanvas:visible');
+  // A draw keeps the last image visible until the next worker reply.
+  // Verify daylight before waiting for a different frame at midnight.
+  const waitForLight = alpha => page.waitForFunction(expected => document.getElementById('sunCanvas')
+    .getContext('2d').getImageData(1,1,1,1).data[3]===expected, alpha);
+  await waitForLight(108);
   const before = tiles;
   await page.evaluate(() => {
     offset -= 12;
     drawField();
   });
-  await page.waitForFunction(() => document.getElementById('sunCanvas').getContext('2d')
-    .getImageData(1,1,1,1).data[3]===200);
+  await waitForLight(200);
   assert(before>0);
   assert.equal(tiles,before);
   assert.equal(requests,1);
