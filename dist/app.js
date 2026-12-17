@@ -12,7 +12,7 @@
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '32');
+      url.searchParams.set('reloadShell', '33');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -596,21 +596,31 @@ function refresh() {
   if (!$('historyPanel').hidden) loadHistory();
 }
 // A local wake-up handles the replication delay between ordinary refreshes.
-// The metadata request itself runs only when the selected model is due.
+// The metadata requests themselves run only when a relevant source is due.
 const seenRuns = new Map();
 async function checkActiveRun() {
-  if (offlineMode || document.hidden || !navigator.onLine || currentModel === modelAtlas.best) return;
-  const model = currentModel;
-  await modelRuns.check(model);
-  if (currentModel !== model || offlineMode || document.hidden || movingMap) return;
-  const release = modelRuns.release(model.id);
-  if (!release || release === seenRuns.get(model.id)) return;
-  seenRuns.set(model.id, release);
-  if ((pointAt && pointAt < release) || (!pastMap && gridAt && gridAt < release)) {
-    if (inspection && !inspection.pinned) closeInspection();
-    loadPoint();
-    if (!pastMap) loadGrid();
+  if (offlineMode || document.hidden || !navigator.onLine || movingMap) return;
+  const model = currentModel, selected = place;
+  const idsAt = ll => model === modelAtlas.best ? modelRuns.sources(ll) : [model.id];
+  const pointIds = idsAt(selected.slice(2, 4));
+  const mapTimes = !pastMap && gridAt ? gridDetail.sourceTimes() : new Map();
+  const hover = !pastMap && inspection?.fields?.length && !inspection.pinned ? inspection : null;
+  const pos = hover?.latlng.wrap();
+  const hoverIds = pos ? idsAt([pos.lat, pos.lng]) : [];
+  const ids = new Set([...pointIds, ...mapTimes.keys(), ...hoverIds]);
+  await modelRuns.checkSources(ids);
+  if (currentModel !== model || place !== selected || offlineMode || document.hidden || movingMap) return;
+  const changed = new Map();
+  for (const id of ids) {
+    const key = model.id + '/' + id, release = modelRuns.release(id);
+    if (!release || release === seenRuns.get(key)) continue;
+    seenRuns.set(key, release);
+    changed.set(id, release);
   }
+  if (!changed.size) return;
+  if (pointAt && pointIds.some(id => pointAt < changed.get(id))) loadPoint();
+  if (!pastMap && [...changed].some(([id, release]) => mapTimes.get(id) < release)) loadGrid();
+  if (hover && hover === inspection && hoverIds.some(id => hover.at < changed.get(id))) refreshHover(hover);
 }
 setInterval(checkActiveRun, 60000);
 document.addEventListener('visibilitychange', () => {
@@ -618,7 +628,7 @@ document.addEventListener('visibilitychange', () => {
     stopPastPlay();
     stop();
     cancelAnimationFrame(raf);
-  } else if (hour !== hourNow() || !weatherCache.freshAt(forecastGroup(), pointAt)) refresh();
+  } else if (hour !== hourNow() || !weatherCache.freshAt(forecastGroup(), pointAt, Date.now(), place.slice(2, 4))) refresh();
   else {
     checkActiveRun();
     drawField();
@@ -677,7 +687,9 @@ function init() {
   fetch('alps-snapshot.json')
     .then((r) => r.json())
     .then((data) => {
-      if (sampleAt(data.point, hour) < 0) return;
+      const now = Date.now();
+      if (!Number.isFinite(data.at) || data.at > now || data.at < weatherCache.displaySince('forecast-v1', now) ||
+          sampleAt(data.point, hour) < 0) return;
       seed = data;
       if (currentModel !== modelAtlas.best) return;
       if (!point && locationKey(place) === locationKey(presets[0])) {

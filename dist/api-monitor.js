@@ -285,7 +285,8 @@ const apiMonitor = (() => {
         number(weatherCache.maxPoints) +
         ' points · History grid 24 h'
       : 'Device storage unavailable · Memory only';
-    $('apiModelRun').innerText = offlineMode ? 'Saved area · Manual updates' : modelRuns.status(currentModel);
+    $('apiModelRun').innerText = offlineMode ? 'Saved area · Manual updates' :
+      modelRuns.status(currentModel, place.slice(2, 4));
     if (visibleRevision !== logRevision) {
       renderRows(errorOnly ? errors : filtered);
       visibleRevision = logRevision;

@@ -44,7 +44,7 @@ const gridDetail = (() => {
       retained.clear();
     }
     const now = Date.now(),
-      limit = weatherCache.since(group, now);
+      limit = weatherCache.displaySince(group, now);
     for (const [key, entry] of retained)
       if (entry.at > now || entry.at < limit || !inView(key, b)) retained.delete(key);
     weatherCache.nearby(
@@ -52,7 +52,7 @@ const gridDetail = (() => {
       (key) => inView(key, b),
       remember,
       () => true,
-      true,
+      { memoryOnly: true, includeSaved: true },
     );
   }
   // Interleave low coordinate bits first. Each short batch spreads across
@@ -213,6 +213,25 @@ const gridDetail = (() => {
     drawField();
     renderInspection();
   }
+  // A small forecast region can fall between base nodes. Include retained
+  // detail in the once-a-minute check, keeping one timestamp per source.
+  function sourceTimes() {
+    const times = new Map();
+    if (!grid || !weatherLayers().length) return times;
+    const named = currentModel !== modelAtlas.best;
+    function track(ll, at) {
+      for (const id of named ? [currentModel.id] : modelRuns.sources(ll))
+        if (at < (times.get(id) ?? Infinity)) times.set(id, at);
+    }
+    if (named) times.set(currentModel.id, gridAt);
+    else grid.points?.forEach((ll, i) => track(ll, grid.times?.[i] ?? gridAt));
+    if (retainedGroup === forecastGroup()) {
+      const fields = gridFields(null);
+      for (const [key, entry] of retained)
+        if (weatherCache.coversFields(entry.row, fields)) track(key.split(',').map(Number), entry.at);
+    }
+    return times;
+  }
   async function refine(plan, b, signal) {
     const state = pastMap,
       surface = state ? state.grid : grid,
@@ -225,10 +244,27 @@ const gridDetail = (() => {
       // Paint current RAM hits immediately, even when the viewport has
       // changed zoom. Fold in on-device samples before any new requests.
       repaint();
-      await weatherCache.nearby(group, visible, remember, valid, false, (key) => retained.has(key));
+      await weatherCache.nearby(group, visible, remember, valid, {
+        known: key => retained.has(key), includeSaved: true,
+      });
       if (!valid()) return;
-      const needed = ll => !weatherCache.coversFields(retained.get(keyOf(ll))?.row, fields);
+      const needed = ll => {
+        const entry = retained.get(keyOf(ll));
+        return !entry || !weatherCache.freshAt(group, entry.at, Date.now(), ll) ||
+          !weatherCache.coversFields(entry.row, fields);
+      };
       const targets = candidates(plan, b, mode, mode === 'base' ? null : contrasts(plan,surface,state));
+      // Revisit saved detail from earlier zooms after the regular pass.
+      // Preserve the Base opt-out, Auto budget and per-batch quota checks.
+      if (!state && mode !== 'base' && !surface.partial) {
+        const planned = new Set([...plan.points, ...targets].map(keyOf));
+        for (const [key, entry] of retained) {
+          if (mode === 'auto' && targets.length >= 64) break;
+          if (planned.has(key) || !weatherCache.coversFields(entry.row, fields) || !inView(key, b)) continue;
+          const ll = key.split(',').map(Number);
+          if (needed(ll)) targets.push(ll);
+        }
+      }
       const missing = targets.filter(needed);
       if (mode === 'fine' && targets.length && !surface.partial)
         progress = { total: targets.length, done: targets.length - missing.length };
@@ -322,7 +358,7 @@ const gridDetail = (() => {
       if (!row) continue;
       const ll = surface.points?.[i] || coords(west + (i % n) * dx, north + Math.floor(i / n) * dy);
       const { x, y } = project(ll, surface.bounds);
-      all.set(keyOf(ll), { x, y, ll: [ll[0], x * 360 - 180], row });
+      all.set(keyOf(ll), { x, y, ll: [ll[0], x * 360 - 180], row, at: surface.times?.[i] ?? surface.at });
     }
     if (!offline) {
       mergeMemory(group, surface.bounds);
@@ -331,10 +367,11 @@ const gridDetail = (() => {
         const p = location(key, surface.bounds);
         const existing = all.get(key);
         if (existing) {
+          if (existing.at > entry.at) continue;
           p.x = existing.x;
           p.y = existing.y;
         }
-        all.set(key, { ...p, row: entry.row });
+        all.set(key, { ...p, row: entry.row, at: entry.at });
       }
     }
     const items = [...all.values()];
@@ -485,7 +522,7 @@ const gridDetail = (() => {
       retainedGroup = group;
       retained.clear();
     }
-    if (!offlineMode && !pastMap && point && !point.estimated && weatherCache.freshAt(group, pointAt)) {
+    if (!offlineMode && !pastMap && point && !point.estimated && pointAt >= weatherCache.displaySince(group)) {
       remember(keyOf(place.slice(2, 4)), { at: pointAt, row: point });
     }
     const { items, visible, dx, dy } = collect(surface, b, readNode, offlineMode, group, gridFields(pastMap));
@@ -513,6 +550,11 @@ const gridDetail = (() => {
       .filter((p) => Number.isFinite(p.value) && (!(glReady || relief) || position(p)))
       .sort((a, b) => b.value - a.value);
     const total = ordered.length;
+    const now = Date.now();
+    const saved = offlineMode || pastMap ? 0 :
+      ordered.filter(p => !weatherCache.freshAt(group, p.at, now, p.ll)).length;
+    surface.saved = saved;
+    const savedLabel = saved ? ' · ' + saved + ' saved' : '';
     const count = total + ' sample' + (total === 1 ? '' : 's');
     const spacing = surface.km ? ' · ' + fmt(surface.km, 1) + ' km base' : '';
     $('modelGrid').textContent = image
@@ -534,11 +576,12 @@ const gridDetail = (() => {
       spacing +
       ' · ' +
       surface.nodes.filter(Boolean).length +
-      ' base points incl. edges';
+      ' base points incl. edges' + savedLabel;
     $('apiGrid').hidden = false;
     $('gridControls').hidden = false;
     $('gridModes').hidden = offlineMode;
-    $('gridCount').textContent = note === 'Quota pause' ? count : count + ' in view';
+    $('gridCount').textContent = saved ? total + ' pts' + savedLabel :
+      note === 'Quota pause' ? count : count + ' in view';
     renderStatus();
     $('gridProgress').hidden = offlineMode || !progress;
     if (progress) {
@@ -560,7 +603,7 @@ const gridDetail = (() => {
     if (!image && ordered.length) {
       const row = document.createElement('div');
       row.className = 'compact-grid';
-      row.textContent = total + ' pts · Max ' + val(ordered[0].value, style.unit, 1);
+      row.textContent = total + ' pts' + (savedLabel || ' · Max ' + val(ordered[0].value, style.unit, 1));
       $('smallLegend').append(row);
     }
     if ((historic ? pastMap.alpha : opacity[metric]) > 0)
@@ -607,16 +650,19 @@ const gridDetail = (() => {
       (key) => inView(key, plan.bounds),
       (key, entry) => { if (weatherCache.coversFields(entry.row, fields)) points.set(key, entry); },
       valid,
+      { includeSaved: true },
     );
     if (!valid() || !points.size) return null;
     retainedGroup = group;
     retained = points;
-    return surfaceFor(
+    const surface = surfaceFor(
       plan,
       plan.points.map((ll) => points.get(keyOf(ll))?.row || null),
       true,
       Math.min(...Array.from(points.values(), (p) => p.at)),
     );
+    surface.times = plan.points.map(ll => points.get(keyOf(ll))?.at);
+    return surface;
   }
-  return { setup, prepare, lookup, clear, cancel, refine, cachedSurface, triangulate };
+  return { setup, prepare, lookup, clear, cancel, refine, cachedSurface, triangulate, sourceTimes };
 })();

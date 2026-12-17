@@ -59,9 +59,9 @@ After a cacheable image is visible, `imagery.js` works outward through the selec
 | Store | Contents and lifetime |
 | --- | --- |
 | Memory in [weather-cache.js](dist/weather-cache.js) | Up to 600 recent sample entries plus in-flight request sharing |
-| IndexedDB `luode-weather` | Shared target of 24,000 entries across model namespaces. Named forecasts and elevations follow model availability. Best Match, point history and multi-model comparisons use one hour. History grid summaries use 24 hours |
+| IndexedDB `luode-weather` | Shared target of 24,000 entries across model namespaces. Forecasts and elevations follow model availability with up to 24 hours of display fallback. Point history and multi-model comparisons use one hour. History grid summaries use 24 hours |
 | IndexedDB `luode-weather/requests` | Rolling request records for diagnostics. Entries include labels, timings, estimated weights and status codes |
-| Session and local storage | View, manual model choice, last verified update per named model, basemap, ski preferences, recent point forecasts and radar budget, with different lifetimes |
+| Session and local storage | View, manual model choice, last verified update per source, basemap, ski preferences, recent point forecasts and radar budget, with different lifetimes |
 | IndexedDB `luode-live` | [Live cache](dist/live-cache.js) for selected public observations and dated weather images. At most 1,024 entries and 32 MiB of payloads. Prune expired records and evict oldest first on write |
 | IndexedDB `luode-offline` | Explicitly saved areas. Metadata and payload commit together. Routine weather eviction leaves them alone |
 | Cache Storage `luode-shell-*` | Versioned app assets for offline startup |
@@ -70,7 +70,9 @@ The `luode` prefix predates the OpenSkiWeather name. Storage is partitioned by b
 
 A sample key combines its group with coordinates rounded to four decimal places. Groups distinguish model, forecast, point history and map history. Map history adds the reference time zone and final local date. The time selector reuses the loaded series. Never refresh the timestamp of a whole grid using just the newest row.
 
-[model-runs.js](dist/model-runs.js) shares one in-flight metadata check per selected model in the tab. It schedules the next check from the last API availability plus the reported interval. A visible tab checks its local deadlines once a minute. Requests that began before the new run's ten-minute replication window ended cannot populate the new cache. Reads enforce the cutoff even before bulk pruning has reclaimed old entries. No model check runs for a saved offline area.
+[model-runs.js](dist/model-runs.js) shares one in-flight metadata check per source in the tab. It schedules the next check from the last API availability plus the reported interval. A visible tab checks its local deadlines once a minute. Best Match takes the latest cutoff across candidate sources for each coordinate. A mixed-region batch checks each reply separately so requests started before a switch cannot overwrite newer samples. No model check runs for a saved offline area.
+
+Display and reuse have separate deadlines. A compatible previous forecast can appear while a replacement loads or the provider is unavailable. The map tracks individual acquisition times, including finer samples retained across zooms. Saved rows keep their original timestamps. They cannot satisfy an update, supply columns for a newer run or complete an offline pack.
 
 At each location, request only the missing columns for the selected layers, including inputs for derived values and particle motion. Group points with matching gaps into one request. A hover requests its visible metrics independently. Full point forecasts and offline packs require all columns. Merge hourly columns only for the same model and identical UTC time arrays, keeping the oldest timestamp. History merges daily summaries within the same date window. An unrequested column conveys no information about model support.
 

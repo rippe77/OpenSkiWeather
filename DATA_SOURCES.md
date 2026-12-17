@@ -49,7 +49,9 @@ Use the published GeoJSON downloads for the [rebuild process](https://www.opensk
 
 Forecast data is provided under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). OpenSkiWeather converts units, samples at selected coordinates, interpolates fields, computes accumulations and local-day statistics, and estimates cloud base. Forecast history, radar, raw observations and previous forecast runs are distinct products.
 
-[Model updates](https://open-meteo.com/en/docs/model-updates) provides the initialisation time, API availability and usual update interval for each named model. The browser requests the selected domain's public metadata from `api.open-meteo.com` without coordinates. Open-Meteo exempts these requests from daily and monthly call limits. For GFS Global the app tracks the primary GFS 0.11° grid. Supplemental fields may update at different times. Best Match has no single run identifier.
+[Model updates](https://open-meteo.com/en/docs/model-updates) provides initialisation time, API availability and usual update interval. The browser requests each relevant domain's public metadata from `api.open-meteo.com` without coordinates. Open-Meteo exempts these requests from daily and monthly call limits. For GFS Global the app tracks the primary GFS 0.11° grid. Supplemental fields may update at different times.
+
+Best Match has no single run identifier. The browser estimates candidate hourly sources using the [Open-Meteo forecast controller](https://github.com/open-meteo/open-meteo/blob/main/Sources/App/Controllers/ForecastapiController.swift) and local model footprints. For example, the Nordic region uses MET Nordic and two IFS feeds. Some regions also track ICON-D2 RUC, ARPEGE Europe or GFS 0.25°. Actual coverage, fallback order and the contributing model for a particular variable or hour can differ. The app never sends extra point forecasts to identify a source.
 
 The [free API terms](https://open-meteo.com/en/terms) and [pricing and call accounting](https://open-meteo.com/en/pricing) apply separately from the data licence.
 

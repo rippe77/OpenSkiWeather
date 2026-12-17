@@ -204,11 +204,11 @@ function renderInspection() {
       return line;
     }),
   );
-  let source = get ? 'Map estimate' : 'Forecast unavailable';
+  let source = get ? (grid?.saved ? 'Saved map estimate' : 'Map estimate') : 'Forecast unavailable';
   if (index >= 0)
     source = row.estimated
       ? 'Map estimate'
-      : pinned && pointNote !== 'Updated'
+      : (pinned ? pointNote !== 'Updated' : inspection.saved)
         ? 'Saved forecast'
         : 'Point forecast';
   else if (!get && (pinned ? pointNote.startsWith('Loading') : !inspection.failed))
@@ -273,18 +273,33 @@ function leaveHover() {
   if (!inspection?.pinned) closeInspection();
 }
 
+function refreshHover(target) {
+  clearTimeout(hoverTimer);
+  if (target.forecast) target.saved = true;
+  target.failed = false;
+  const delay = Math.max(450, lastLookup + 1100 - Date.now());
+  hoverTimer = setTimeout(() => resolveHover(target), delay);
+  renderInspection();
+}
 async function resolveHover(target) {
   const { controller, close } = boundedRequest();
   hoverRequest = controller;
   lastLookup = Date.now();
   const ll = target.latlng.wrap();
   try {
-    const {
-      rows: [row],
-    } = await forecastSamples([[ll.lat, ll.lng]], controller.signal, 'Map hover',
-      false, currentModel, null, target.fields);
+    const checking = modelRuns.check(currentModel, [[ll.lat, ll.lng]]);
+    if (checking) await checking;
     if (inspection !== target) return;
-    target.forecast = row;
+    const {
+      rows: [row], at,
+    } = await forecastSamples([[ll.lat, ll.lng]], controller.signal, 'Map hover',
+      false, currentModel, ([saved], time) => {
+        if (inspection !== target || time <= target.at) return;
+        Object.assign(target, {forecast: saved, at: time, saved: true});
+        renderInspection();
+      }, target.fields);
+    if (inspection !== target) return;
+    Object.assign(target, {forecast: row, at, saved: false});
     // The full point forecast has its own cache. Hover data stays in weatherCache.
     if (!movingMap && !pastMap) drawField();
   } catch {
@@ -314,11 +329,14 @@ function inspectPointer(event, picked) {
   if (pastMap || offlineMode || !currentModel.covers([ll.lat, ll.lng])) return renderInspection();
   target.fields = metricFields(inspectionMetrics());
   const known = cache.get(key);
-  if (known && weatherCache.freshAt(forecastGroup(), known.at)) target.forecast = known.row;
-  else if (target.fields.length) {
-    const delay = Math.max(450, lastLookup + 1100 - Date.now());
-    hoverTimer = setTimeout(() => resolveHover(target), delay);
+  const now = Date.now();
+  if (known && known.at <= now && known.at >= weatherCache.displaySince(forecastGroup(), now) &&
+      sampleAt(known.row, stampTime()) >= 0) {
+    target.forecast = known.row;
+    target.at = known.at;
+    if (weatherCache.freshAt(forecastGroup(), known.at, now, [ll.lat, ll.lng])) return renderInspection();
   }
+  if (target.fields.length) return refreshHover(target);
   renderInspection();
 }
 

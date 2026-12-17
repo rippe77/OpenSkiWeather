@@ -23,10 +23,11 @@ function fixture(saved = new Map()) {
     localStorage: { getItem: k => saved.get(k), setItem: (k, v) => saved.set(k, v) },
     apiMonitor: {
       paused: () => clock.pause,
+      mapResult() {},
       async fetchJSON(url, signal, options, parse) {
         calls.push({url, options});
         if (clock.pause) throw Error('HTTP 429');
-        return parse({ json: async () => clock.data });
+        return parse({ json: async () => clock.feeds?.[url.split('/')[4]] ?? clock.data });
       },
     },
   };
@@ -35,7 +36,7 @@ function fixture(saved = new Map()) {
   return { ...api, ctx, clock, calls, saved };
 }
 
-test('Each named model has a fixed metadata domain. Best Match, unknown, hidden and offline skip checks', async () => {
+test('Named models have fixed feeds. Best Match without coordinates, unknown, hidden and offline skip checks', async () => {
   const { modelRuns, modelAtlas, calls } = fixture();
   for (const m of modelAtlas.catalog) await modelRuns.check(m);
   assert.equal(calls.length, modelAtlas.catalog.length - 1);
@@ -140,7 +141,7 @@ test('A request crossing the publication boundary cannot satisfy or overwrite th
   assert.equal((await read(async () => [3])).rows[0], 2);
 });
 
-test('A new run drops retained samples, including recent supplements, without invalidating another model', async () => {
+test('A new run ends fresh reuse of supplements without invalidating another model', async () => {
   const { clock, modelRuns, weatherCache } = fixture();
   const other = 'forecast-v1@ecmwf_ifs';
   await modelRuns.check(model);
@@ -150,7 +151,7 @@ test('A new run drops retained samples, including recent supplements, without in
   });
   const hits = key => {
     const seen = [];
-    weatherCache.nearby(key, () => true, k => seen.push(k), () => true, true);
+    weatherCache.nearby(key, () => true, k => seen.push(k), () => true, { memoryOnly: true });
     return seen.length;
   };
   const initial = await read(group, 'wind');
@@ -176,6 +177,8 @@ test('A visible model refreshes once at cutover and never repaints a superseded 
   const code = app.slice(app.indexOf('const seenRuns ='), app.indexOf('setInterval(checkActiveRun'));
   const world = {
     ...ctx, modelRuns, modelAtlas, currentModel: model, offlineMode: false, movingMap: false,
+    place: ['Test', '', 45, 7],
+    gridDetail: {sourceTimes: () => new Map([[model.id, start]])},
     pastMap: null, inspection: null, pointAt: start, gridAt: start,
     loadPoint: () => updates.push('point'), loadGrid: () => updates.push('map'),
   };
@@ -204,4 +207,158 @@ test('A visible model refreshes once at cutover and never repaints a superseded 
   await poll();
   assert.deepEqual(updates, ['point', 'map', 'point', 'map']);
   assert.equal(calls.length, 2);
+});
+
+const finland = [68.056, 24.039], alps = [45.9, 6.865];
+const blend = 'forecast-v1';
+
+test('Best Match checks a shared set of plausible feeds per region without sending coordinates', async () => {
+  const { modelRuns, modelAtlas, calls } = fixture();
+  const best = modelAtlas.best;
+  assert.deepEqual([...modelRuns.sources(finland)], ['metno_nordic', 'ecmwf_ifs', 'ecmwf_ifs025']);
+  for (const [ll, id] of [[alps, 'icon_d2'], [[51,5], 'knmi_harmonie_arome_netherlands'],
+    [[51,-1], 'ukmo_uk_deterministic_2km'], [[40,-105], 'gfs_hrrr'], [[36,138], 'jma_msm'],
+    [[0,0], 'gfs_global']]) assert.ok(modelRuns.sources(ll).includes(id));
+  await Promise.all([
+    modelRuns.check(best, [finland, finland, [61,24], alps]),
+    modelRuns.check(best, [alps]),
+    modelRuns.check(modelAtlas.byId.get('metno_nordic')),
+  ]);
+  assert.equal(calls.length, new Set([...modelRuns.sources(finland), ...modelRuns.sources(alps)]).size);
+  assert.equal(calls.length, new Set(calls.map(c => c.url)).size);
+  for (const {url} of calls) assert.match(url, /^https:\/\/api\.open-meteo\.com\/data\/[a-z0-9_]+\/static\/meta\.json$/);
+  assert.match(modelRuns.status(best, finland), /Possible sources at selected point.*Nordic/);
+  assert.deepEqual([...modelRuns.sources([NaN, 0])], []);
+});
+
+test('A Nordic update only refreshes affected Best Match points and elevations after replication', async () => {
+  const { modelRuns, modelAtlas, weatherCache, clock } = fixture();
+  const points = [finland, alps], calls = [];
+  clock.feeds = { metno_nordic_pp: meta(start, 1) };
+  const check = () => modelRuns.check(modelAtlas.best, points);
+  const read = () => weatherCache.read(points, {
+    group: blend, signal: new AbortController().signal, mapLabel: 'Forecast map',
+    load: async batch => {
+      calls.push(batch.map(ll => ll[0]).join(','));
+      return batch.map(() => calls.length);
+    },
+  });
+  await check();
+  const first = await read();
+  clock.now = start + hour;
+  clock.feeds.metno_nordic_pp = meta(clock.now, 1);
+  await check();
+  clock.now += 10 * minute - 1;
+  assert.equal((await read()).at, first.at);
+  clock.now++;
+  const changed = await read();
+  assert.deepEqual(calls, ['68.056,45.9', '68.056']);
+  assert.deepEqual([...changed.rows], [2, 1]);
+  assert.deepEqual([...changed.times], [clock.now, first.at]);
+  const key = 'elevation-v1/500,700,900/';
+  assert(!weatherCache.freshAt(key + '68.0560,24.0390/700', first.at));
+  assert(weatherCache.freshAt(key + '45.9000,6.8650/700', first.at));
+  clock.now += hour;
+  await read();
+  assert.equal(calls.length, 2, 'unchanged runs can be reused beyond one hour');
+});
+
+test('Best Match uses the one-hour fallback for missing feeds and still observes known releases', async () => {
+  const { modelRuns, modelAtlas, clock, weatherCache } = fixture();
+  clock.feeds = { metno_nordic_pp: {} };
+  await modelRuns.check(modelAtlas.best, [finland, alps]);
+  const fresh = (at, ll) => weatherCache.freshAt(blend, at, clock.now, ll);
+  assert(!fresh(start, finland));
+  assert(fresh(clock.now, finland));
+  clock.now += hour;
+  assert(!fresh(clock.now - hour, finland));
+  assert(fresh(clock.now - hour + 1, finland));
+  assert(fresh(clock.now - hour, alps));
+});
+
+test('An in-flight Best Match batch retains unaffected replies when one regional run changes', async () => {
+  const { modelRuns, modelAtlas, clock, weatherCache } = fixture();
+  clock.feeds = { metno_nordic_pp: meta(clock.now) };
+  await modelRuns.check(modelAtlas.best, [finland, alps]);
+  const old = Promise.withResolvers(), sent = Promise.withResolvers();
+  const read = (points, load) => weatherCache.read(points, {
+    group: blend, mapLabel: 'Forecast map', signal: new AbortController().signal, load,
+  });
+  const slow = read([finland, alps], () => { sent.resolve(); return old.promise; });
+  await sent.promise;
+  clock.now += 10 * minute;
+  await read([finland], () => [3]);
+  old.resolve([1, 2]);
+  const late = await slow;
+  assert.match(late.error.message, /run changed/);
+  assert.deepEqual([...late.rows], [null, 2]);
+  const result = await read([finland, alps], () => [4, 5]);
+  assert.deepEqual([...result.rows], [3, 2]);
+});
+
+test('Every forecast model previews saved data while revalidating and keeps it through a quota pause', async () => {
+  const { modelAtlas, weatherCache, clock } = fixture();
+  for (const selected of modelAtlas.catalog) {
+    const group = selected === modelAtlas.best ? blend : blend + '@' + selected.id;
+    const run = (load, options = {}) => weatherCache.read([alps], {
+      group, signal: new AbortController().signal, load, ...options,
+    });
+    const row = { model: selected.id, hourly: {time: [0], wind: [0]} };
+    const first = await run(() => [row]);
+    clock.now += hour;
+    const previews = [], preview = ([r], at) => previews.push([r, at]);
+    const old = Promise.withResolvers(), sent = Promise.withResolvers();
+    const update = run(() => { sent.resolve(); return old.promise; }, {mapLabel: 'Forecast map', preview});
+    await sent.promise;
+    assert.deepEqual(previews, [[row, first.at]]);
+    old.reject(Error('HTTP 429'));
+    const result = await update;
+    assert.equal(result.stale, 1);
+    assert.equal(result.at, first.at);
+    assert.equal(result.rows[0], row);
+    assert.match(result.error.message, /429/);
+    const fail = () => { throw Error('offline'); };
+    await assert.rejects(run(fail, {preview}), /offline/);
+    assert.equal(previews.length, 2);
+    await assert.rejects(run(fail, {preview, force: true}), /offline/);
+    await assert.rejects(run(fail, {preview, fields: ['rain']}), /offline/);
+    await assert.rejects(run(fail, {preview, valid: () => false}), /offline/);
+    assert.equal(previews.length, 2);
+    assert.equal((await run(fail, {mapLabel:'Forecast detail'})).rows[0], null);
+    const next = await run(() => [2], {preview});
+    assert.equal(next.rows[0], 2);
+    assert.equal(next.at, clock.now);
+    assert.equal((await run(fail)).rows[0], 2);
+    clock.now += 24 * hour;
+    await assert.rejects(run(fail, {preview}), /offline/);
+    assert.equal(previews.length, 3);
+  }
+});
+
+test('Active Best Match polling refreshes only the views affected by a regional update', async () => {
+  const { modelRuns, modelAtlas, ctx, clock } = fixture();
+  const updates = [], selected = ['Test', '', ...alps];
+  const hover = {pinned: false, fields: ['wind'], at: clock.now,
+    latlng: {wrap: () => ({lat: finland[0], lng: finland[1]})}};
+  const world = {
+    ...ctx, modelRuns, modelAtlas, currentModel: modelAtlas.best, place: selected,
+    offlineMode: false, movingMap: false, pastMap: null, inspection: hover, pointAt: clock.now, gridAt: clock.now,
+    gridDetail: {sourceTimes: () => new Map(modelRuns.sources(finland).map(id => [id, world.gridAt]))},
+    loadPoint: () => updates.push('point'), loadGrid: () => updates.push('map'),
+    refreshHover: target => { assert.equal(target, hover); updates.push('hover'); },
+  };
+  const app = source('app');
+  const code = app.slice(app.indexOf('const seenRuns ='), app.indexOf('setInterval(checkActiveRun'));
+  const poll = vm.runInNewContext(code + 'checkActiveRun', world);
+  clock.feeds = { metno_nordic_pp: meta(start, 1) };
+  await poll();
+  assert.deepEqual(updates, []);
+  clock.now = start + hour;
+  clock.feeds.metno_nordic_pp = meta(clock.now, 1);
+  await poll();
+  assert.deepEqual(updates, []);
+  clock.now += 10 * minute;
+  await poll();
+  await poll();
+  assert.deepEqual(updates, ['map', 'hover']);
 });

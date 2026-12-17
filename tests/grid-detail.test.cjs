@@ -205,6 +205,15 @@ test('Zooming out preserves real extremes across all active weather layers and t
   assert.equal(estimate(interpolate(7200)(0.5, 0.5), 4), 3);
   assert.ok(estimate(interpolate(3600, true)(0.5, 0.5), 4) <= 9);
   a.clock.ms += a.weatherCache.lifetime;
+  assert.equal(estimate(interpolate(3600)(0.5, 0.5), 4), 30);
+  const replacement = Promise.withResolvers();
+  const pending = add(a, group, [[0, 0]], () => replacement.promise);
+  await next();
+  assert.equal(estimate(interpolate(3600)(0.5, 0.5), 4), 30);
+  replacement.resolve([row(15)]);
+  await pending;
+  assert.equal(estimate(interpolate(3600)(0.5, 0.5), 4), 15);
+  a.clock.ms += 24 * a.weatherCache.lifetime;
   assert.ok(estimate(interpolate(3600)(0.5, 0.5), 4) <= 9);
 });
 test('History fetches just the new metric, reusing one temperature series for all three reductions', async () => {
@@ -400,4 +409,27 @@ test('Auto keeps every eligible centre when a model spacing floor rules out edge
   const auto = a.gridDetail.candidates(plan, viewport, 'auto');
   assert.equal(auto.length, 18);
   assert.deepEqual(auto, a.gridDetail.candidates(plan, viewport, 'fine'));
+});
+
+test('Expired refinement samples remain visible at quota and are requested again when it clears', async () => {
+  const a = app(), d = a.gridDetail, plan = a.gridPlan(viewport);
+  const controller = new AbortController();
+  const targets = d.candidates(plan, viewport, 'auto');
+  await add(a, group, targets, points => points.map(() => row(30)));
+  a.clock.ms += a.weatherCache.lifetime;
+  const cached = await d.cachedSurface(plan, controller.signal, null);
+  const count = () => d.collect(cached, viewport, r => r, false, group).visible.length;
+  assert.equal(count(), targets.length);
+  let budget = 0;
+  a.context.apiMonitor.detailQuota = () => ({budget, blocked: ['24 h']});
+  const pending = d.refine(plan, viewport, controller.signal);
+  await next();
+  await a.advance(450);
+  assert.equal(a.hits.length, 0);
+  assert.equal(count(), targets.length);
+  budget = 12;
+  await a.advance(15000);
+  assert.deepEqual(a.hits[0], targets.slice(0,12));
+  controller.abort();
+  await pending;
 });

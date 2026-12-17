@@ -4,7 +4,7 @@
 const analysisQueue = (() => {
   const lanes = new Map();
   const metrics = {};
-  const workerURL = 'analysis-worker.js?v=32';
+  const workerURL = 'analysis-worker.js?v=33';
   function start(lane, task) {
     lane.running = true;
     const started = Date.now();

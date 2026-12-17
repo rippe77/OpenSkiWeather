@@ -307,18 +307,19 @@ async function loadLevels(force = false) {
   }
   const model = currentModel,
     k = pointKeyFor(place, model) + '/' + heights.join('/') + '/' + hour;
-  const checking = modelRuns.check(model);
+  const ll = place.slice(2, 4);
+  const checking = modelRuns.check(model, [ll]);
   if (checking) {
     await checking;
     if (seq !== levelSeq) return;
   }
-  if (!force && k === levelKey && levels.length && weatherCache.freshAt(forecastGroup(model), levelsAt)) {
+  if (!force && k === levelKey && levels.length && weatherCache.freshAt(forecastGroup(model), levelsAt, Date.now(), ll)) {
     renderLevels();
     return;
   }
+  if (levelKey !== k || levelsAt < weatherCache.displaySince(forecastGroup(model))) levels = [];
   levelKey = k;
-  levelNote = 'Loading forecasts…';
-  levels = [];
+  levelNote = levels.length ? 'Saved forecasts · Updating…' : 'Loading forecasts…';
   renderLevels();
   const { controller, close } = boundedRequest();
   levelRequest = controller;
@@ -331,6 +332,13 @@ async function loadLevels(force = false) {
         signal: controller.signal,
         force,
         valid: (r) => sampleAt(r, hour) >= 0,
+        preview(rows, at) {
+          if (seq !== levelSeq || (levels.length && levelsAt >= at)) return;
+          levels = rows;
+          levelsAt = at;
+          levelNote = 'Saved forecasts · Updating…';
+          renderLevels();
+        },
         load: (batch, inner, jobs) =>
           request(
             batch,
@@ -346,7 +354,8 @@ async function loadLevels(force = false) {
     levelsAt = at;
     levelNote = model.name + ' · ' + heights.map((z) => fmt(z) + ' m').join(' / ');
   } catch {
-    if (seq === levelSeq) levelNote = 'Elevation forecasts unavailable. Try updating again.';
+    if (seq === levelSeq) levelNote = levels.length ? 'Saved forecasts · Update failed' :
+      'Elevation forecasts unavailable. Try updating again.';
   } finally {
     close();
     if (seq === levelSeq) renderLevels();

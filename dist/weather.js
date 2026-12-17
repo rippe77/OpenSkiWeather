@@ -579,7 +579,7 @@ function useRegionalEstimate() {
 async function loadPoint(force = false) {
   if (offlineMode) return offlinePoint();
   const seq = ++pointSeq,
-    k = pointKeyFor(place);
+    k = pointKeyFor(place), ll = place.slice(2, 4);
   pointRequest?.abort();
   let older = cacheGet(k);
   const savedLocally = Boolean(older);
@@ -587,7 +587,8 @@ async function loadPoint(force = false) {
     older = { at: seed.at, row: seed.point };
   if (
     older &&
-    (sampleAt(older.row, hour) < 0 ||
+    (older.at > Date.now() || older.at < weatherCache.displaySince(forecastGroup()) ||
+      sampleAt(older.row, hour) < 0 ||
       (older.row.model || 'best_match') !== currentModel.id ||
       !Number.isFinite(older.row.hourly.temperature_2m[sampleAt(older.row, hour)]))
   )
@@ -595,14 +596,14 @@ async function loadPoint(force = false) {
   point = older?.row || null;
   pointAt = older?.at || 0;
   pointNote = older ? 'Saved forecast' : 'Loading point forecast…';
-  const checking = modelRuns.check(currentModel);
+  const checking = modelRuns.check(currentModel, [ll]);
   if (checking) {
     // Keep a saved point visible while checking the publication time.
     pointChanged();
     await checking;
     if (seq !== pointSeq) return;
   }
-  if (!force && older && savedLocally && weatherCache.freshAt(forecastGroup(), older.at)) {
+  if (!force && older && savedLocally && weatherCache.freshAt(forecastGroup(), older.at, Date.now(), ll)) {
     rememberPoint(k, older);
     pointNote = 'Updated';
     pointChanged();
@@ -615,7 +616,14 @@ async function loadPoint(force = false) {
     const {
       rows: [r],
       at,
-    } = await forecastSamples([[place[2], place[3]]], controller.signal, 'Point forecast', force);
+    } = await forecastSamples([ll], controller.signal, 'Point forecast', force, currentModel, ([row], at) => {
+      if (seq !== pointSeq || pointAt >= at) return;
+      point = row;
+      pointAt = at;
+      pointNote = 'Saved forecast';
+      rememberPoint(k, { at, row });
+      pointChanged();
+    });
     if (seq !== pointSeq) return;
     point = r;
     pointAt = at;
@@ -669,12 +677,14 @@ function gridPlan(b, m = currentModel) {
   return { bounds, n: east - west + 1, points, step, floorKm: km, km: step * circumference, model: m.id };
 }
 function gridPreview(plan, seq, state) {
-  return (nodes, at) => {
+  return (nodes, at, times) => {
     if (seq !== gridSeq || movingMap || pastMap !== state) return;
     const frame = surfaceFor(plan, nodes, true, at);
+    frame.times = times;
     frame.preview = true;
     if (state) state.grid = frame;
     else {
+      frame.points = plan.points;
       grid = frame;
       gridAt = at;
     }
@@ -696,14 +706,10 @@ async function loadGrid(force = false) {
     drawField();
     return;
   }
-  const checking = modelRuns.check(currentModel);
-  if (checking) {
-    await checking;
-    if (seq !== gridSeq || movingMap) return;
-  }
   const b = box(),
     plan = gridPlan(b), fields = gridFields(null);
-  if (grid && !gridIncludes(grid, fields)) grid = null;
+  const displaySince = weatherCache.displaySince(forecastGroup());
+  if (grid && (!gridIncludes(grid, fields) || gridAt < displaySince)) grid = null;
   if (!plan) {
     grid = null;
     gridNote = 'Outside ' + currentModel.name + ' coverage';
@@ -711,13 +717,34 @@ async function loadGrid(force = false) {
     activity();
     return;
   }
+  const checking = modelRuns.check(currentModel, plan.points);
+  // On reload show the on-device mesh, including finer samples, while
+  // publication times and the latest forecast are still in flight.
+  if (!grid && !force) {
+    gridRequest = new AbortController();
+    const saved = await gridDetail.cachedSurface(plan, gridRequest.signal, null);
+    if (seq !== gridSeq || movingMap) return;
+    if (saved) {
+      grid = saved;
+      grid.points = plan.points;
+      grid.preview = true;
+      gridAt = saved.at;
+      gridNote = 'Updating weather…';
+      drawField();
+    }
+  }
+  if (checking) {
+    await checking;
+    if (seq !== gridSeq || movingMap) return;
+  }
+  const now = Date.now();
   if (
     !force &&
     covers(grid, b) &&
     !grid.partial &&
     grid.step === plan.step &&
     hasGridTime(grid) &&
-    weatherCache.freshAt(forecastGroup(), gridAt)
+    grid.points?.every((ll, i) => weatherCache.freshAt(forecastGroup(), grid.times?.[i] ?? gridAt, now, ll))
   ) {
     gridNote = '';
     weatherCache.reuse('Forecast map', grid.nodes.length);
@@ -725,7 +752,8 @@ async function loadGrid(force = false) {
     gridRequest = new AbortController();
     return gridDetail.refine(plan, b, gridRequest.signal);
   }
-  if (!grid && currentModel === modelAtlas.best && seed && covers(seed.grid, b) && hasGridTime(seed.grid)) {
+  if (!grid && currentModel === modelAtlas.best && seed?.at >= displaySince &&
+      covers(seed.grid, b) && hasGridTime(seed.grid)) {
     grid = seed.grid;
     gridAt = seed.at;
   }
@@ -739,6 +767,8 @@ async function loadGrid(force = false) {
       rows: nodes,
       at,
       error,
+      times,
+      stale,
     } = await forecastSamples(plan.points, controller.signal, 'Forecast map', force, currentModel,
       covers(grid, b) && hasGridTime(grid) ? null : gridPreview(plan, seq, null), fields);
     if (seq !== gridSeq) return;
@@ -747,9 +777,12 @@ async function loadGrid(force = false) {
       throw error || Error('Grid incomplete');
     }
     grid = surfaceFor(plan, nodes, partial, at);
+    grid.points = plan.points;
+    grid.times = times;
     // A partial pan must never extend the lifetime of the reused rows.
     gridAt = at;
-    gridNote = partial ? 'Partial weather layer · Check API diagnostics' : '';
+    gridNote = partial ? 'Partial weather layer · Check API diagnostics' :
+      stale ? 'Saved weather · Update incomplete' : '';
   } catch {
     if (seq !== gridSeq) return;
     if (!covers(grid, b) || !hasGridTime(grid)) {
@@ -759,6 +792,7 @@ async function loadGrid(force = false) {
       if (grid) gridAt = grid.at;
     }
     controller.abort();
+    if (grid) grid.preview = false;
     gridNote = grid
       ? grid.partial
         ? 'Cached samples only · Check API diagnostics'
