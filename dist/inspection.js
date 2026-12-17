@@ -3,7 +3,7 @@
 let inspection = null;
 let hoverTimer;
 let hoverRequest;
-let paintInspection;
+let paintInspection, deferredPointer;
 let lastLookup = 0;
 const readoutKey = 'luode-readout', defaultReadings = ['temp', 'wind', 'fresh', 'depth'];
 let extraReadings = [...defaultReadings];
@@ -236,41 +236,40 @@ function renderInspection() {
 function cancelHover() {
   clearTimeout(hoverTimer);
   cancelAnimationFrame(paintInspection);
+  paintInspection = deferredPointer = null;
   hoverRequest?.abort();
   hoverRequest = null;
 }
 
 function closeInspection() {
-  clearTimeout(pointerTimer);
-  pointerTimer = deferredPointer = null;
   cancelHover();
   inspection = null;
   $('inspection').hidden = true;
   $('map').classList.remove('inspecting');
 }
 
-let deferredPointer,
-  pointerTimer,
-  lastPointer = -Infinity;
 function queueInspection(e) {
   if (!$('historyPanel').hidden) return;
-  if (!glReady && !relief) return inspectPointer(e);
   if (e.pointerType === 'touch' || e.buttons || movingMap || inspection?.pinned) return;
-  // Limit synchronous terrain picking. Keep the final point when motion stops.
-  deferredPointer = e;
-  if (pointerTimer) return;
-  const wait = Math.max(0, lastPointer + 75 - performance.now());
-  pointerTimer = setTimeout(() => {
-    pointerTimer = null;
-    lastPointer = performance.now();
-    const event = deferredPointer;
+  deferredPointer = { event: e };
+  if (paintInspection != null) return;
+  paintInspection = requestAnimationFrame(() => {
+    paintInspection = null;
+    const { event, latlng } = deferredPointer;
     deferredPointer = null;
-    if (event) inspectPointer(event);
-  }, wait);
+    if ($('historyPanel').hidden) inspectPointer(event, latlng);
+  });
+}
+// MapLibre has already picked the terrain for the mouse event following
+// pointermove. Reuse that result only for the same pixel in this frame.
+function terrainPointer({ originalEvent, lngLat }) {
+  const e = deferredPointer?.event;
+  // PointerEvent can carry subpixels where MouseEvent uses whole CSS pixels.
+  if (e && Math.floor(e.clientX) === Math.floor(originalEvent.clientX) &&
+      Math.floor(e.clientY) === Math.floor(originalEvent.clientY))
+    deferredPointer.latlng = L.latLng(lngLat.lat, lngLat.lng);
 }
 function leaveHover() {
-  clearTimeout(pointerTimer);
-  pointerTimer = deferredPointer = null;
   if (!inspection?.pinned) closeInspection();
 }
 
@@ -297,27 +296,22 @@ async function resolveHover(target) {
   }
 }
 
-function inspectPointer(event) {
+function inspectPointer(event, picked) {
   if (mapTools.measuring() || event.pointerType === 'touch' || event.buttons || movingMap || inspection?.pinned) return;
   if (event.target.closest('.leaflet-control,.maplibregl-ctrl')) return leaveHover();
-  const latlng = pointerLocation(event);
+  const latlng = picked || pointerLocation(event);
   if (!latlng) return leaveHover();
   const ll = latlng.wrap();
   const key = pointKeyFor([null, null, ll.lat, ll.lng]);
   if (inspection?.key === key) {
     // The terrain pixel can change within one rounded forecast coordinate.
     inspection.latlng = latlng;
-    cancelAnimationFrame(paintInspection);
-    paintInspection = requestAnimationFrame(renderInspection);
-    return;
+    return renderInspection();
   }
   cancelHover();
   const target = { latlng, key, pinned: false };
   inspection = target;
-  if (pastMap || offlineMode || !currentModel.covers([ll.lat, ll.lng])) {
-    paintInspection = requestAnimationFrame(renderInspection);
-    return;
-  }
+  if (pastMap || offlineMode || !currentModel.covers([ll.lat, ll.lng])) return renderInspection();
   target.fields = metricFields(inspectionMetrics());
   const known = cache.get(key);
   if (known && Date.now() - known.at < 20 * 60000) target.forecast = known.row;
@@ -325,7 +319,7 @@ function inspectPointer(event) {
     const delay = Math.max(450, lastLookup + 1100 - Date.now());
     hoverTimer = setTimeout(() => resolveHover(target), delay);
   }
-  paintInspection = requestAnimationFrame(renderInspection);
+  renderInspection();
 }
 
 function pinInspection(latlng) {

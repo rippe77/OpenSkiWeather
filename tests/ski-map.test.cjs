@@ -232,6 +232,7 @@ test('MapLibre 5 subscriptions keep ski labels aligned after moving the 3D camer
     },
     glReady: true,
     movingMap: false,
+    terrainMotion: null,
     weatherMesh: null,
     startMove() { world.movingMap = true; },
     cameraMoved() { world.movingMap = false; moves++; },

@@ -68,6 +68,7 @@ let marker,
   gl = null,
   glReady = false,
   glPin,
+  terrainMotion,
   glLoading = false,
   movingMap = false,
   tileNote = '',
@@ -177,8 +178,32 @@ function pin() {
     const dot = document.createElement('div');
     dot.className = 'pin gl-pin';
     dot.append(label.cloneNode(true));
-    glPin = new maplibregl.Marker({ element: dot }).setLngLat([ll[1], ll[0]]).addTo(gl);
+    glPin = terrainPin(gl, dot, ll[1], ll[0]);
   }
+}
+function terrainPin(view, dot, lng, lat) {
+  const marker = new maplibregl.Marker({ element: dot }).setLngLat([lng, lat]);
+  let attached = false;
+  // The native marker reads the GPU depth buffer to check for occlusion.
+  // Keep its last opacity and project the same element until the camera rests.
+  function follow() {
+    if (attached) {
+      marker.remove();
+      attached = false;
+    }
+    if (!dot.parentNode) view.getCanvasContainer().append(dot);
+    const wrap = Math.round((view.getCenter().lng - lng) / 360);
+    const p = view.project([lng + 360 * wrap, lat]);
+    dot.style.transform = 'translate(-50%, -50%) translate(' + p.x + 'px, ' + p.y + 'px)';
+  }
+  function settle() {
+    if (attached) return;
+    marker.addTo(view);
+    attached = true;
+  }
+  if (movingMap) follow();
+  else settle();
+  return { follow, settle, remove: () => marker.remove() };
 }
 function box() {
   if (relief?.scene) {
@@ -579,14 +604,19 @@ function syncTerrain() {
 }
 let reloadTimer, settleTimer;
 function cameraMoved() {
+  if (terrainMotion?.resizing) return;
   clearTimeout(settleTimer);
   settleTimer = setTimeout(() => {
     if (!glReady || gl.isMoving()) return;
+    terrainMotion.restore();
+    glPin?.settle();
     weatherMesh = null;
     viewportChange();
   }, 95);
 }
 function startMove() {
+  if (terrainMotion?.resizing) return;
+  glPin?.follow();
   sunOverlay.clear();
   skiMap.moving();
   imageryMap.moving();
@@ -666,6 +696,7 @@ function end3D() {
   glPin?.remove();
   glPin = null;
   gl?.remove();
+  terrainMotion = null;
   gl = null;
   glLoading = false;
   $('glmap').hidden = true;
@@ -692,12 +723,84 @@ function software3D(bearing) {
   syncTerrain();
   relief.load();
 }
+function watchTerrainMotion(view) {
+  let drag, last, slow = false, originalRatio, release, resizing = false;
+  function resize(ratio) {
+    // MapLibre emits a synchronous move/resize sequence for a pixel ratio
+    // change. It must not invalidate overlays or restart the weather grid.
+    resizing = true;
+    try {
+      view.setPixelRatio(ratio);
+    } finally {
+      resizing = false;
+    }
+  }
+  function restore() {
+    if (originalRatio == null) return;
+    release.abort();
+    resize(originalRatio);
+    originalRatio = null;
+    if (!movingMap) glPin?.settle();
+  }
+  // MapLibre 5 stops an active drag on resize. Use the previous drag to
+  // decide before mousedown, and never resize in the middle of a gesture.
+  view.getCanvas().addEventListener('pointerdown', (event) => {
+    if (!slow || light3D || event.pointerType !== 'mouse' || ![0, 2].includes(event.button) ||
+        originalRatio != null || movingMap || view.isMoving()) return;
+    originalRatio = view.getPixelRatio();
+    release = new AbortController();
+    const finish = () => {
+      if (!view.isMoving() && !movingMap) restore();
+    };
+    for (const type of ['pointerup', 'pointercancel', 'blur'])
+      window.addEventListener(type, finish, { signal: release.signal });
+    glPin?.follow();
+    resize(originalRatio * 0.72);
+  });
+  view.on('remove', () => release?.abort());
+  view.on('mousemove', terrainPointer);
+  view.on('movestart', ({ originalEvent }) => {
+    const type = originalEvent?.type;
+    if (!resizing && (type === 'mousemove' || type === 'touchmove'))
+      drag = { mouse: type === 'mousemove', count: 0, slow: 0, elapsed: 0, worst: 0 };
+  });
+  view.on('render', () => {
+    if (movingMap) glPin?.follow();
+    if (!drag) return;
+    const now = performance.now();
+    if (drag.previous != null) {
+      const gap = now - drag.previous;
+      drag.count++;
+      drag.elapsed += gap;
+      drag.worst = Math.max(drag.worst, gap);
+      if (gap > 32) drag.slow++;
+    }
+    drag.previous = now;
+  });
+  view.on('moveend', () => {
+    if (!drag || resizing) return;
+    if (drag.count >= 4) {
+      last = drag;
+      // Require sustained slow frames. Leave fast desktops at full quality.
+      if (drag.mouse)
+        slow = drag.slow > drag.count / 2 || (originalRatio != null && drag.elapsed / drag.count > 20);
+    }
+    drag = null;
+  });
+  return {
+    get resizing() { return resizing; },
+    get reduced() { return originalRatio != null; },
+    get sample() { return last; },
+    restore,
+  };
+}
 function bindTerrainEvents() {
   // MapLibre 5 returns a subscription from each on() call.
   gl.on('movestart', startMove);
   gl.on('moveend', cameraMoved);
   gl.on('resize', cameraMoved);
   gl.on('idle', () => {
+    if (terrainMotion?.reduced) return;
     if (glReady && !movingMap) {
       skiMap.labels();
       mapTools.draw();
@@ -810,6 +913,7 @@ async function toggle3D(bearing = -18) {
     $('camera3d').hidden = false;
     $('dimension').disabled = false;
     $('dimension').setAttribute('aria-pressed', 'true');
+    terrainMotion = watchTerrainMotion(gl);
     bindTerrainEvents();
     pin();
     syncTerrain();

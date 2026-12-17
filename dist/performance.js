@@ -26,6 +26,9 @@ const deviceSpeed = (() => {
     const {field,shade}=analysisQueue.metrics;
     const time=stat=>stat ? stat.ms+' ms' : '—';
     $('perfRenderer').textContent=glReady ? 'WebGL2 · 3D' : relief ? 'Canvas · 3D' : 'Canvas · 2D';
+    const drag=terrainMotion?.sample;
+    $('perfDrag').textContent=drag?.elapsed ?
+      Math.round(1000*drag.count/drag.elapsed)+' fps · '+Math.round(drag.worst)+' ms max' : '—';
     $('perfWorkers').textContent=analysisQueue.workerCount();
     const now=performance.now();
     const fps=paints.filter(t=>now-t<1000).length;

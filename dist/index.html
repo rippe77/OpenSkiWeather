@@ -610,12 +610,13 @@
             <h3>Map activity</h3>
             <div class="speed-list">
               <div><span>Renderer</span><strong id="perfRenderer"></strong></div>
+              <div><span>Last 3D drag</span><strong id="perfDrag"></strong></div>
               <div><span>Weather animation</span><strong id="perfFrames"></strong></div>
               <div><span>Analysis workers</span><strong id="perfWorkers"></strong></div>
               <div><span>Last weather grid</span><strong id="perfField"></strong></div>
               <div><span>Last sun map</span><strong id="perfSun"></strong></div>
             </div>
-            <p class="api-hint">Map times include worker communication. Unavailable engines fall back automatically.</p>
+            <p class="api-hint">The 3D drag shows the average map render rate and longest frame interval. Map times include worker communication.</p>
           </section>
           <section id="apiQuota" hidden>
             <div class="api-heading">
@@ -997,7 +998,7 @@
     </dialog>
     <script src="vendor/leaflet.js"></script>
     <script src="terrain.js?v=27"></script>
-    <script src="inspection.js?v=29"></script>
+    <script src="inspection.js?v=31"></script>
     <script src="weather-cache.js?v=30"></script>
     <script src="weather.js?v=29"></script>
     <script src="models.js?v=23"></script>
@@ -1006,9 +1007,9 @@
     <script src="analysis-core.js?v=27"></script>
     <script src="mountain-sun.js?v=30"></script>
     <script src="analysis-queue.js?v=30"></script>
-    <script src="performance.js?v=30"></script>
+    <script src="performance.js?v=31"></script>
     <script src="map-link.js?v=30"></script>
-    <script src="map.js?v=30"></script>
+    <script src="map.js?v=31"></script>
     <script src="forecast.js?v=27"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=23"></script>
@@ -1032,6 +1033,6 @@
     <script src="map-tools.js?v=19"></script>
     <script src="sun-overlay.js?v=30"></script>
     <script src="point-analysis.js?v=27"></script>
-    <script src="app.js?v=30"></script>
+    <script src="app.js?v=31"></script>
   </body>
 </html>

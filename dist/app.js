@@ -6,12 +6,12 @@
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       typeof pointAnalysis === 'undefined' || typeof sunOverlay === 'undefined' ||
-      typeof analysisQueue === 'undefined' || typeof deviceSpeed === 'undefined' || !document.getElementById('apiPerformance') ||
+      typeof analysisQueue === 'undefined' || typeof deviceSpeed === 'undefined' || !document.getElementById('perfDrag') ||
       !document.getElementById('analysisDialog') || typeof mapLink === 'undefined' || !document.getElementById('shareDialog') ||
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '30');
+      url.searchParams.set('reloadShell', '31');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
