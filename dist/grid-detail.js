@@ -63,13 +63,53 @@ const gridDetail = (() => {
       rank = rank * 4 + (i & bit ? 1 : 0) + (j & bit ? 2 : 0);
     return rank;
   }
-  function candidates(plan, b, detail) {
+  // One unit of contrast is enough to prioritise an interval. Read only
+  // the active columns, never fetch a new field just for the planner.
+  function contrasts(plan, surface, state) {
+    if (!surface.nodes || surface.partial) return null;
+    const scales = {temp:3, low:state ? 3 : 35, high:state ? 3 : 35, wet:3, wind:5, gust:6, snow:state ? 5 : 1,
+      fresh:5, future:5, sinceThaw:5, depth:20, precip:2, drift:4, cycles:1, freshRain:2};
+    const ids = (state ? [state.metric] : weatherLayers()).filter(id => scales[id]);
+    if (!ids.length) return null;
+    const rows = new Map(), stamp = stampTime();
+    const [west,north,east,south] = surface.bounds, n = surface.n;
+    for (const [i,row] of surface.nodes.entries()) {
+      if (!row) continue;
+      const ll = surface.points?.[i] || coords(west + i%n*(east-west)/(n-1),
+        north + Math.floor(i/n)*(south-north)/(surface.nodes.length/n-1));
+      const values = [];
+      for (const id of ids) {
+        const get = k => readValue(row.hourly, sampleAt(row,stamp), k);
+        const v = state ? pastValue(row,id) : get(defs[id][2]);
+        values.push(Number.isFinite(v) ? v/scales[id] : null);
+        if (id === 'wind') {
+          const angle = get('wind_direction_10m');
+          const speed = Number.isFinite(v) && Number.isFinite(angle) ? v/scales.wind : null;
+          for (const f of [Math.cos, Math.sin]) values.push(speed == null ? null : speed*f(angle*Math.PI/180));
+        }
+      }
+      rows.set(keyOf(ll),values);
+    }
+    return plan.points.map(ll => rows.get(keyOf(ll)));
+  }
+  function candidates(plan, b, detail, values) {
     if (detail === 'base') return [];
     const { bounds, step, n, points, layout } = plan;
     const seen = new Set(points.map(keyOf)), out = [];
     const domain = layout && modelAtlas.byId.get(plan.model).domain;
     const rows = points.length / n;
-    for (let scale = 2; scale <= (detail === 'fine' ? 8 : 2); scale *= 2) {
+    const contrast = (x,y) => {
+      if (!values) return 0;
+      const corners = [Math.floor(y),Math.ceil(y)].flatMap(j =>
+        [Math.floor(x),Math.ceil(x)].map(i => values[j*n+i])).filter(Boolean);
+      let score = 0;
+      for (let k = 0; k < (corners[0]?.length || 0); k++) {
+        const finite = corners.map(row => row[k]).filter(Number.isFinite);
+        if (finite.length > 1) score = Math.max(score, Math.max(...finite)-Math.min(...finite));
+      }
+      return score;
+    };
+    for (let scale = 2; scale <= (detail === 'fine' ? 8 : values ? 4 : 2); scale *= 2) {
       // Split native intervals at integer model nodes, including clipped edges.
       if (layout && step < scale) break;
       const axis = (values, k) => {
@@ -94,12 +134,37 @@ const gridDetail = (() => {
           const key = keyOf(ll);
           if (seen.has(key)) continue;
           seen.add(key);
-          pass.push({ll, centre, rank: order(i, j)});
+          pass.push({ll, centre, rank: order(i, j), score:contrast(i/scale,j/scale)});
         }
       pass.sort((a, b) => b.centre - a.centre || a.rank - b.rank);
+      // Keep the first view-wide pass. Spend spare Auto capacity on
+      // unresolved edges, then quarter-cell centres across strong gradients.
       if (detail === 'auto') {
-        const centres = pass.filter(p => p.centre).length;
-        return pass.slice(0, Math.min(64, Math.max(centres, Math.ceil(pass.length * 2 / 3)))).map(p => p.ll);
+        const count = scale === 2 ? Math.max(pass.filter(p=>p.centre).length, Math.ceil(pass.length*2/3)) : 0;
+        // Even when the baseline fills the budget, reserve up to 16
+        // places for the largest gradients after broad initial coverage.
+        const first = Math.min(48,count);
+        out.push(...pass.splice(0,first).map(p=>p.ll));
+        const extra = pass.filter(p => p.score >= 1 && (scale === 2 || p.centre));
+        extra.sort((a,b) => b.score - a.score);
+        const added = new Set(extra.slice(0,64-out.length));
+        for (const p of added) out.push(p.ll);
+        for (const p of pass) {
+          if (out.length>=Math.min(count,64)) break;
+          if (!added.has(p)) out.push(p.ll);
+        }
+        if (out.length === 64) break;
+        continue;
+      }
+      if (values) {
+        // Interleave high-contrast locations with the usual distributed order.
+        const hot = pass.filter(p => p.score >= 1).sort((a,b) => b.score-a.score);
+        const rest = pass.filter(p => p.score < 1);
+        for (let i=0; i<Math.max(rest.length,hot.length); i++) {
+          if (rest[i]) out.push(rest[i].ll);
+          if (hot[i]) out.push(hot[i].ll);
+        }
+        continue;
       }
       out.push(...pass.map(p => p.ll));
     }
@@ -163,7 +228,7 @@ const gridDetail = (() => {
       await weatherCache.nearby(group, visible, remember, valid, false, (key) => retained.has(key));
       if (!valid()) return;
       const needed = ll => !weatherCache.coversFields(retained.get(keyOf(ll))?.row, fields);
-      const targets = candidates(plan, b, mode);
+      const targets = candidates(plan, b, mode, mode === 'base' ? null : contrasts(plan,surface,state));
       const missing = targets.filter(needed);
       if (mode === 'fine' && targets.length && !surface.partial)
         progress = { total: targets.length, done: targets.length - missing.length };
@@ -422,12 +487,18 @@ const gridDetail = (() => {
       remember(keyOf(place.slice(2, 4)), { at: pointAt, row: point });
     }
     const { items, visible, dx, dy } = collect(surface, b, readNode, offlineMode, group, gridFields(pastMap));
-    field = triangulate(items, surface.bounds, dx, dy);
+    // The worker builds the render mesh. Build a local copy only if an
+    // inspector actually needs a neighbourhood for this frame.
+    field = (...args) => {
+      field = triangulate(items,surface.bounds,dx,dy);
+      return field?.(...args);
+    };
+    const samples = {items:items.map(({x,y,data}) => ({x,y,data})),dx,dy};
     // Imagery has its own scale and opacity. Sampling belongs to the
     // underlying forecast, never to the pixels in the image.
     const image = !pastMap && imageryMap.products[layer];
     const metric = pastMap ? pastMap.metric : image ? imageryMap.underlay(enabled) : layer;
-    if (!enabled.includes(metric)) return;
+    if (!enabled.includes(metric)) return samples;
     const style = historic || {
       unit: defs[metric][1],
       label: defs[metric][0],
@@ -492,6 +563,7 @@ const gridDetail = (() => {
     }
     if ((historic ? pastMap.alpha : opacity[metric]) > 0)
       paintMarks(ordered, style, metric === 'wind' || metric === 'gust', !image);
+    return samples;
   }
   function setup() {
     $('gridRetry').onclick = () => {
@@ -544,5 +616,5 @@ const gridDetail = (() => {
       Math.min(...Array.from(points.values(), (p) => p.at)),
     );
   }
-  return { setup, prepare, lookup, clear, cancel, refine, cachedSurface };
+  return { setup, prepare, lookup, clear, cancel, refine, cachedSurface, triangulate };
 })();

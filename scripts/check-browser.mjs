@@ -382,6 +382,84 @@ async function checkLongTimeline(page, origin) {
   assert.deepEqual(requests.sort(), expected.sort());
 }
 
+async function checkAnalysis(page) {
+  await page.reload();
+  await page.waitForFunction(() => !!document.getElementById('pointAnalysis')?.onclick);
+  const png = await page.evaluate(() => {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 256;
+    const ctx = tile.getContext('2d');
+    ctx.fillStyle = 'rgb(135,180,0)';
+    ctx.fillRect(0,0,256,256);
+    return tile.toDataURL().split(',')[1];
+  });
+  const headers = {'Access-Control-Allow-Origin':'*'};
+  let requests = 0, tiles = 0;
+  const terrain = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**';
+  const forecast = 'https://api.open-meteo.com/v1/forecast?**';
+  await page.route(terrain, route => {
+    tiles++;
+    return route.fulfill({headers,contentType:'image/png',body:Buffer.from(png,'base64')});
+  });
+  await page.route(forecast, route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (!query.has('start_hour')) return route.fallback();
+    requests++;
+    assert.equal(query.get('hourly'),'snowfall');
+    const start = Date.parse(query.get('start_hour')+'Z')/1000;
+    const time = Array.from({length:48},(_,i)=>start+i*3600);
+    assert.equal(time.at(-1),Date.parse(query.get('end_hour')+'Z')/1000);
+    const hourly = {time};
+    query.get('models').split(',').forEach((id,i)=>{
+      hourly['snowfall_'+id] = time.map(()=>i===2 ? null : i===1 ? 1 : 0);
+    });
+    return route.fulfill({headers,json:{hourly}});
+  });
+  await page.evaluate(() => {
+    cancelGrid();
+    pointSeq++;
+    pointRequest?.abort();
+    offset = 12-new Date(hour*1000).getUTCHours();
+    const time = Array.from({length:120},(_,i)=>stampTime()+(i-72)*3600);
+    const hourly = {time};
+    for (const [field,value] of Object.entries({temperature_2m:-5,wind_speed_10m:14,snowfall:0.5,
+      cloud_cover:25,sunshine_duration:600,rain:0,showers:0})) hourly[field] = time.map(()=>value);
+    point = {hourly,timezone:'Europe/Paris'};
+    setPane('point',true);
+  });
+  await page.click('#pointAnalysis');
+  const summary = page.locator('#analysisBody .analysis-summary strong');
+  assert.equal(await summary.innerText(),'36 cm');
+  assert.equal(requests,0);
+  for (let i=0; i<2; i++) {
+    await page.click('[data-analysis=models]');
+    await page.waitForSelector('.model-snow');
+    assert.equal(await summary.innerText(),'0–48 cm');
+    assert.equal(await page.locator('.model-snow tbody tr:last-child td:last-child').innerText(),'—');
+    await page.click('[data-analysis=snow]');
+  }
+  assert.equal(requests,1);
+  await page.click('[data-analysis=day]');
+  await page.waitForSelector('.day-track span');
+  await page.click('#analysisBody button');
+  await page.waitForSelector('#sunCanvas:visible');
+  const before = tiles;
+  await page.evaluate(() => {
+    offset -= 12;
+    drawField();
+  });
+  await page.waitForFunction(() => document.getElementById('sunCanvas').getContext('2d')
+    .getImageData(1,1,1,1).data[3]===200);
+  assert(before>0);
+  assert.equal(tiles,before);
+  assert.equal(requests,1);
+  const workers = page.workers().filter(w=>w.url().includes('/analysis-worker.js'));
+  assert(workers.length>=2);
+  for (const worker of workers) assert.equal(await worker.evaluate('typeof rasterField'),'function');
+  await page.unroute(terrain);
+  await page.unroute(forecast);
+}
+
 async function check(browser, origin, width) {
   const context = await browser.newContext({
     viewport: {width, height: 820}, hasTouch: width < 500, isMobile: width < 500,
@@ -421,7 +499,8 @@ async function check(browser, origin, width) {
   await checkLiveCache(page);
   await checkPlayback(page, origin);
   await checkLongTimeline(page, origin);
-  console.log(width + 'px · Cache, diagnostics and image playback passed. Checking offline startup.');
+  await checkAnalysis(page);
+  console.log(width + 'px · Cache, diagnostics, playback and mountain analysis passed. Checking offline startup.');
   await page.evaluate(async () => {
     await navigator.serviceWorker.register('./sw.js', {scope:'./'});
     await Promise.race([

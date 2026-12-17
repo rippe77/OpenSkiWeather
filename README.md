@@ -74,6 +74,27 @@ The point panel shows snowfall for the previous and next 24 hours relative to th
 
 Wind, gusts, precipitation and snowfall have animated overlays. Hourly gusts, precipitation and snowfall refer to the preceding hour. Hover over a layer or tap its information button for a definition. A dimmed option explains which field or time window is unavailable. A dash means a missing or incomplete value. Zero is a valid forecast.
 
+## Point analysis
+
+Pin a point or open **Forecast**, then choose **Snow · Models · Sun**. Set the time on the map first. The card uses the point’s local time zone when available. Elevation and downhill aspect come from the terrain model. Aspect is omitted on slopes below 5°.
+
+- **Snow · 72 h** looks back from the selected hour. It shows new snow, liquid rain after the last snowy hour, hours above freezing, hours with wind above 10 m/s and model sunshine. Expand **6-hour history** for totals and peaks. These are model values, including future hours if you move ahead. A dash means some inputs were missing.
+- **Models · 48 h** compares new snow after the selected hour. It loads only when opened and uses a single multi-model Open-Meteo request for snowfall. Each named model counts towards the provider quota. The range and median include only models with 48 complete hourly values. A short run gets a dash. The models may use different terrain heights and share inputs.
+- **Sun & shade** shows local intervals of direct sun for the selected date. The clear-sky estimate checks the sun every five minutes against terrain within 5 km. The cloud-weighted estimate multiplies each interval by the clear fraction of the sky from the existing forecast. Actual sunshine also depends on cloud position and thickness.
+
+The **Snow** menu includes four indicators for the same 72-hour window.
+
+| Layer | What it counts |
+| --- | --- |
+| Snow since last thaw | Snowfall since the last hour above 0 °C, or all 72 hours if there was no thaw |
+| Rain on fresh snow | Rain and showers within 24 hours after a snowy hour, counting each rainy hour once |
+| Freeze–thaw cycles | Returns below 0 °C after a period above 0 °C |
+| Wind transport potential | Hours above 10 m/s with snow in the current or previous 23 hours and no thaw since that snow |
+
+These are weather indicators. Air temperature can differ from snow temperature. Wind transport, snow stability and route safety require local assessment.
+
+Choose **Terrain → Sun & shade** and drag the timeline to move the shadows. Zoom in for finer terrain. Blue means shadow, gold means sun and dark blue means night. The map uses the clear-sky calculation at the view centre’s solar angle. It omits trees, buildings and ridges beyond 5 km. Missing terrain can leave gaps, especially near saved area edges. The browser may download elevation tiles online. Moving through time reuses them without requesting more weather.
+
 ## Terrain and ski maps
 
 Choose **Monochrome** (default) for roads, borders and place names under weather colours, **Topographic** for map detail, **Satellite** for ground imagery or **Shaded relief** for terrain with 100 m contours. Zoom, recenter on the pin, hide either side panel or use full screen. In **3D**, rotate the map, adjust **Tilt** and reset the bearing to north. Phones use a lighter 3D view. Switch back to 2D for faster panning on slower devices.
@@ -127,7 +148,7 @@ The map samples the current view at a spacing suited to the model. It aligns reg
 | Grid detail | What happens when the map stops moving |
 | --- | --- |
 | **Base** | Keeps the initial grid and any compatible cached samples. Useful on a slow connection. |
-| **Auto** | Adds centres and edge points across the view in small batches while the map is still. |
+| **Auto** | Spreads samples across the view and gives priority to sharp changes in the displayed weather, up to 64 additional locations. |
 | **Fine** | Progressively samples each base cell at 2 × 2, 4 × 4 and up to 8 × 8 where the model allows. The bar shows progress towards the additional sample locations. |
 
 Fine can use thousands of weighted API calls for a wide view. Choose **Base** to stop extra requests. A smaller field list lowers data transfer and can reduce weighted calls. Switching to a new field may still need another request.
@@ -202,7 +223,7 @@ Choose **Compare forecasts · 24 h lead** for temperature, wind or gusts. The ap
 
 1. Open the map in the browser or installed home-screen app you plan to use. Select a point and model while online. Choose **Offline → 10, 20 or 40 km → Save area** and keep the page open. The actual extent follows terrain tile boundaries.
 2. Check the saved size, timestamp and forecast expiry. Use **Open offline**, then reopen the app in airplane mode before leaving. The saved 2D map includes shaded terrain, 100 m contours, all available ski layers and route descriptions, and up to seven days of weather. Use **Update area** online to add descriptions to older downloads. Linked web pages require a connection. Shorter models expire earlier. Values away from the original point use the saved grid.
-3. Reconnect and use **Update area** to refresh the forecast or **Remove** to free space. Expired forecasts leave the terrain available. Live feeds, fresh avalanche reports, 3D and satellite imagery require a connection.
+3. Reconnect and choose **Update weather** to refresh the saved model forecast while keeping terrain and ski routes. **Update area** refreshes the weather and ski map. **Remove** frees space. Expired forecasts leave terrain available. Live feeds, multi-model comparisons, fresh avalanche reports, 3D and satellite imagery require a connection.
 
 For a home-screen shortcut, use your browser’s install or **Add to Home Screen** option where supported. Downloads belong to the browser profile and site address. A different hostname or app profile has separate storage. Browsers can evict data, so test downloads on the device you will carry.
 

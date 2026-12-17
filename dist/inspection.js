@@ -118,9 +118,11 @@ function inspectionValues(latlng, get) {
     if (id === 'wind' && value > 0) formatted += ' ' + compass(get('wind_direction_10m'));
     values[id] = [layerLabel(id), formatted];
   }
-  if (offlinePack || active.has('slope') || active.has('aspect')) {
-    const reading = readTerrain(latlng);
-    const missing = demNote ? 'Unavailable' : 'Loading…';
+  if (offlinePack || active.has('slope') || active.has('aspect') || active.has('sunlight')) {
+    const sun = active.has('sunlight') ? sunOverlay.reading(latlng,stampTime()) : {};
+    values.sunlight = ['Sun & shade', sun.label || '—'];
+    const reading = readTerrain(latlng) || sun.terrain;
+    const missing = active.has('sunlight') ? '—' : demNote ? 'Unavailable' : 'Loading…';
     values.elevation = ['Elevation', reading ? val(reading.elevation, 'm') : missing];
     values.slope = ['Slope angle', reading ? fmt(reading.angle, 1) + '°' : missing];
     let aspect = missing;
@@ -162,6 +164,7 @@ function renderInspection() {
     return;
   }
   const { latlng, pinned, forecast } = inspection;
+  $('readAnalysis').hidden = !pinned || !!pastMap;
   const size = map.getSize(),
     cursor = screenPoint(latlng);
   if (cursor.x < 0 || cursor.y < 0 || cursor.x > size.x || cursor.y > size.y) {

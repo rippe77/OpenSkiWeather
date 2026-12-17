@@ -54,7 +54,7 @@ function app() {
       history.slice(0, history.indexOf('function renderPastInspection')),
       read('grid-detail').replace(
         /return\s*\{\s*setup,/,
-        'return {collect,triangulate,candidates,location,setup,',
+        'return {collect,triangulate,candidates,contrasts,location,setup,',
       ),
       'grid={bounds:[0,0,1,1]};forecastSamples=capture;',
       '({weatherCache,gridDetail,gridPlan,weatherNode,world,coords,pastValue,blendPast,pastDaily,historySamples,setState(s){pastMap=s}})',
@@ -110,6 +110,45 @@ test('Fine spreads 2, 4 and 8 subdivisions across every visible cell before the 
   assert.equal(new Set(first.map(([x, y]) => (x >= nx / 2) + ',' + (y >= ny / 2))).size, 4);
 });
 
+test('Auto adds finer samples at sharp gradients without changing flat coverage or exceeding Fine', () => {
+  const a = app(), d = a.gridDetail, plan = a.gridPlan(viewport);
+  const base = d.candidates(plan, viewport, 'auto');
+  const flat = plan.points.map(() => [0]);
+  const hot = Math.floor(plan.points.length / 2) + 2;
+  const peak = flat.map((values,i) => i === hot ? [5] : values);
+  const original = new Set(base.map(String));
+  assert.deepEqual(d.candidates(plan,viewport,'auto',flat),base);
+  const auto = d.candidates(plan,viewport,'auto',peak);
+  assert.ok(auto.length > base.length && auto.length <= 64);
+  const fine = new Set(d.candidates(plan,viewport,'fine').map(String));
+  const xy = ([lat,lng]) => a.world({lat,lng});
+  const centre = xy(plan.points[hot]);
+  assert.ok(auto.every(p => fine.has(String(p))));
+  for (const p of auto.filter(q => !original.has(String(q))))
+    assert.ok(xy(p).every((x,k) => Math.abs(x-centre[k]) <= plan.step + 1e-10));
+});
+test('Contrast follows the selected hour and active weather, including wind across north', () => {
+  const a = app(), d = a.gridDetail, plan = a.gridPlan(viewport);
+  const nodes = plan.points.map(()=>row(9));
+  const get = () => d.candidates(plan,viewport,'auto',d.contrasts(plan,{...plan,nodes},null));
+  const count = d.candidates(plan,viewport,'auto').length;
+  const peak = nodes[Math.floor(nodes.length/2)+2].hourly;
+  vm.runInContext('hour=3600',a.context);
+  nodes.forEach(r=>r.hourly.wind_direction_10m[0]=359);
+  peak.wind_direction_10m[0]=1;
+  assert.equal(get().length,count);
+  peak.wind_direction_10m[0]=180;
+  assert.ok(get().length>count);
+  a.context.weatherLayers=()=>['temp'];
+  assert.equal(get().length,count);
+  peak.temperature_2m[0]=1;
+  assert.ok(get().length>count);
+  a.context.weatherLayers=()=>['snow'];
+  peak.snowfall[0]=0;
+  assert.ok(get().length>count);
+  vm.runInContext('hour=7200',a.context);
+  assert.equal(get().length,count);
+});
 test('World-aligned detail budgets, map-edge rounding, nested grids and all-direction pans', async () => {
   const a = app(),
     d = a.gridDetail;

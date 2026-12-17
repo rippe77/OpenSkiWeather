@@ -41,7 +41,17 @@ function getPack(id) {
 function writePack(meta, data) {
   return areaTransaction(true, (areas, store) => {
     store.put(data);
-    return areas.put(meta);
+    areas.put(meta);
+    // Verify inside the transaction so a failed read-back rolls back both stores.
+    const check = store.get(data.id);
+    check.onsuccess = () => {
+      const pack = check.result;
+      if (!pack || pack.at !== meta.at || pack.skiVersion !== data.skiVersion ||
+          pack.ski?.length !== data.ski?.length || pack.grid?.nodes?.length !== data.area.points.length ||
+          Object.keys(pack.tiles || {}).length !== data.area.tiles.length)
+        store.transaction.abort();
+    };
+    return check;
   });
 }
 function areaPlan(p, km, model = currentModel) {
@@ -162,7 +172,7 @@ function areaTime(at, zone) {
     timeZoneName: 'short',
   });
 }
-async function saveArea(previous = null) {
+async function saveArea(previous = null, weatherOnly = false) {
   if (downloadController || offlineMode || !navigator.onLine) return;
   const p = previous?.place || place.slice(),
     km = previous?.km || areaWidth,
@@ -172,13 +182,17 @@ async function saveArea(previous = null) {
     $('areaStatus').textContent = 'Model or area no longer available. Save another area.';
     return;
   }
+  if (previous && (previous.area.z !== area.z || area.tiles.some(t => !previous.tiles[t.x + '/' + t.y]))) {
+    $('areaStatus').textContent = 'Terrain coverage has changed. Save a new area to update this map.';
+    return;
+  }
   const controller = (downloadController = new AbortController());
   const { signal } = controller;
   const status = $('areaStatus'),
     progress = $('areaProgress');
   const timeout = setTimeout(() => controller.abort('timeout'), 120000);
   const needed = previous ? [] : area.tiles;
-  progress.max = needed.length + 2 + Math.ceil((area.points.length + 1) / 10);
+  progress.max = needed.length + (weatherOnly ? 1 : 2) + Math.ceil((area.points.length + 1) / 10);
   progress.value = 0;
   $('saveName').textContent = p[0];
   $('saveCoords').textContent = locationLabel(p);
@@ -207,7 +221,7 @@ async function saveArea(previous = null) {
     let ski = previous?.ski ?? null,
       skiVersion = previous?.skiVersion,
       skiFailed = false;
-    tasks.push(async () => {
+    if (!weatherOnly) tasks.push(async () => {
       try {
         const features = await skiData.load(area.bounds, () => !signal.aborted);
         ski = features.map((f) => f.record);
@@ -292,20 +306,10 @@ async function saveArea(previous = null) {
     $('stopArea').hidden = true;
     status.textContent = 'Verifying saved area…';
     await writePack(meta, data);
-    const check = await getPack(data.id);
-    if (
-      !check ||
-      check.at !== at ||
-      check.skiVersion !== skiVersion ||
-      check.ski?.length !== ski?.length ||
-      Object.keys(check.tiles).length !== area.tiles.length ||
-      check.grid.nodes.length !== area.points.length
-    )
-      throw Error('Storage verification failed. Please save this area again.');
     progress.value = progress.max;
     navigator.storage?.persist?.().catch(() => {});
     status.textContent = previous
-      ? 'Area updated for ' + p[0] + '.'
+      ? (weatherOnly ? 'Weather updated for ' : 'Area updated for ') + p[0] + '.'
       : 'Saved on this device. Choose Open offline to try the saved map.';
     if (skiFailed)
       status.textContent += ski
@@ -396,21 +400,25 @@ async function listAreas() {
       };
       actions.append(open);
       if (!offlineMode) {
-        const refresh = document.createElement('button');
-        refresh.textContent = 'Update area';
-        refresh.className = 'area-refresh';
-        refresh.onclick = async () => {
+        const update = async (weatherOnly) => {
           if (downloadController) return;
           try {
             const previous = await getPack(entry.id);
             if (!previous || previous.area.tiles.length !== Object.keys(previous.tiles).length)
               throw Error('Missing terrain');
-            await saveArea(previous);
+            await saveArea(previous, weatherOnly);
           } catch {
             $('areaStatus').textContent = 'Unable to read this map. Save the area again.';
           }
         };
-        actions.append(refresh);
+        for (const [label, weatherOnly] of [['Update weather', true], ['Update area', false]]) {
+          const refresh = document.createElement('button');
+          refresh.textContent = label;
+          refresh.className = 'area-refresh';
+          refresh.title = weatherOnly ? 'Keep saved terrain and ski routes' : 'Refresh weather and ski routes';
+          refresh.onclick = () => update(weatherOnly);
+          actions.append(refresh);
+        }
       }
       actions.append(remove);
       if (!entry.skiIncluded) coordsLine.textContent += ' · No ski map';

@@ -1,12 +1,6 @@
 'use strict';
 const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 const palettes = Object.fromEntries(Object.entries(defs).map(([k, v]) => [k, v[4].map(rgb)]));
-function color(v, st, p) {
-  let i = 1;
-  while (i < st.length - 1 && v > st[i]) i++;
-  let f = Math.max(0, Math.min(1, (v - st[i - 1]) / (st[i] - st[i - 1])));
-  return p[i].map((c, j) => c * f + p[i - 1][j] * (1 - f));
-}
 // Use a lighter terrain budget on phones, including landscape orientation.
 const light3D = matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1180px)').matches;
 // Restore the current tab's 2D viewport before starting any weather calls.
@@ -78,6 +72,7 @@ let marker,
   movingMap = false,
   tileNote = '',
   demNote = '',
+  sunNote = '',
   gpuNote = '',
   missingNote = '';
 const terrains = new Map(),
@@ -88,7 +83,7 @@ const baseUrl = (key) =>
     ? 'luodeterrain://relief/{z}/{x}/{y}'
     : 'https://server.arcgisonline.com/ArcGIS/rest/services/' + bases[key][0] + '/MapServer/tile/{z}/{y}/{x}';
 function activity() {
-  const msg = [gpuNote, tileNote, demNote, gridNote, missingNote].filter(Boolean).join(' · ');
+  const msg = [gpuNote, tileNote, demNote, sunNote, gridNote, missingNote].filter(Boolean).join(' · ');
   $('activity').textContent = msg;
 }
 function glBaseSource(key) {
@@ -214,7 +209,7 @@ const field = $('surface'),
   fctx = field.getContext('2d'),
   pctx = particles.getContext('2d');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-let trackKey;
+let trackKey, fieldRevision = 0, flowStride = 0;
 let motionOn = !reduce.matches,
   raf = 0,
   tracks = [],
@@ -225,6 +220,7 @@ let motionOn = !reduce.matches,
   H = 0,
   last = 0;
 function clearSurface() {
+  fieldRevision++;
   gridDetail.clear();
   cancelAnimationFrame(raf);
   fctx.clearRect(0, 0, field.width, field.height);
@@ -324,7 +320,7 @@ const patchy = new Set([
   'midCloud',
   'low',
   'sun',
-  'rainSnow',
+  'rainSnow', 'freshRain', 'drift', 'cycles', 'sinceThaw',
 ]);
 function drawField() {
   layerSupport.sync();
@@ -332,7 +328,11 @@ function drawField() {
   const surfaceGrid = pastMap ? pastMap.grid : grid;
   const enabled = pastMap ? [pastMap.metric] : weatherLayers();
   const size = map.getSize();
-  if (!surfaceGrid || movingMap || relief?.adjusting || !enabled.length || !size.x || !size.y) {
+  const hasSize = !movingMap && !relief?.adjusting && size.x && size.y;
+  const shade = active.has('sunlight') && !pastMap;
+  const weather = surfaceGrid && enabled.length;
+  if (!hasSize || (!weather && !shade)) {
+    sunOverlay.clear();
     clearSurface();
     activity();
     return;
@@ -345,71 +345,45 @@ function drawField() {
   const step = terrainView ? Math.max(12, Math.ceil(Math.max(W, H) / 145)) : 8;
   cols = Math.ceil(W / step) + 1;
   rows = Math.ceil(H / step) + 1;
+  const b = box(), stamp = stampTime();
+  let view = null;
+  if (glReady) view = screenWeather(b);
+  else if (relief?.scene) {
+    const {cb,sb,ct} = relief.scene;
+    view = {cb,sb,ct,positions:Array.from({length:cols*rows}, (_,i) =>
+      relief.lookup((i%cols)/(cols-1),Math.floor(i/cols)/(rows-1)))};
+  }
+  if (shade) sunOverlay.draw(b,stamp,view,cols,rows);
+  else sunOverlay.clear();
+  if (!weather) {
+    clearSurface();
+    activity();
+    return;
+  }
   const historic = pastMap && pastStyle();
-  const stamp = stampTime(),
-    readNode = historic ? (row) => pastValue(row, pastMap.metric) : (row) => weatherNode(row, stamp, enabled);
-  const nodes = surfaceGrid.nodes.map(readNode),
-    b = box(),
-    mesh = glReady ? screenWeather(b) : null,
-    view = mesh || relief?.scene,
-    g = surfaceGrid.bounds,
-    n = surfaceGrid.n,
-    img = fctx.createImageData(cols, rows);
-  gridDetail.prepare(surfaceGrid, b, enabled, readNode, historic);
-  const available = enabled.map(() => false);
-  flow = new Array(cols * rows);
-  for (let y = 0; y < rows; y++)
-    for (let x = 0; x < cols; x++) {
-      const pos = mesh
-        ? mesh.positions[y * cols + x]
-        : relief
-          ? relief.lookup(x / (cols - 1), y / (rows - 1))
-          : [b[0] + (x / (cols - 1)) * (b[2] - b[0]), b[1] + (y / (rows - 1)) * (b[3] - b[1])];
-      if (!pos) continue;
-      const gx = ((pos[0] - g[0]) / (g[2] - g[0])) * (n - 1);
-      const gy = ((pos[1] - g[1]) / (g[3] - g[1])) * (nodes.length / n - 1);
-      if (!inModelDomain(surfaceGrid, pos[0], pos[1])) continue;
-      const cell =
-        gridDetail.lookup(pos[0], pos[1]) ||
-        (surfaceGrid.layout ? surfaceCell(surfaceGrid, pos[0], pos[1], nodes) : gridCell(gx, gy, n, nodes));
-      if (!cell) continue;
-      if (historic) {
-        const value = blendPast(cell);
-        if (value == null) continue;
-        available[0] = true;
-        const { stops, palette, cumulative } = historic;
-        const alpha = pastMap.alpha * (cumulative ? Math.min(1, value / stops[1]) : 1);
-        if (alpha > 0) img.data.set([...color(value, stops, palette), 255 * alpha], 4 * (y * cols + x));
-        continue;
-      }
-      const { neighbors, weights } = cell;
-      const sample = neighbors[0].map((_, j) => {
-        if (neighbors.some((v, k) => weights[k] > 1e-10 && v[j] === null)) return null;
-        return neighbors.reduce((s, v, k) => s + v[j] * weights[k], 0);
-      });
-      const i = y * cols + x;
-      if (view) {
-        const { cb, sb, ct } = view,
-          [u, v] = sample;
-        sample[0] = cb * u + sb * v;
-        sample[1] = ct * (cb * v - sb * u);
-      }
-      flow[i] = sample;
-      let amount = 0;
-      const mix = [0, 0, 0];
-      enabled.forEach((id, j) => {
-        const v = sample[4 + j];
-        if (v == null) return;
-        available[j] = true;
-        const stops = defs[id][3],
-          c = color(v, stops, palettes[id]);
-        const a = opacity[id] * (patchy.has(id) ? Math.max(0, Math.min(1, v / stops[1])) : 1);
-        for (let ch = 0; ch < 3; ch++) mix[ch] = mix[ch] * (1 - a) + c[ch] * a;
-        amount = amount * (1 - a) + a;
-      });
-      if (amount) img.data.set([...mix.map((x) => x / amount), 255 * amount], i * 4);
-    }
-
+  const readNode = historic ? (row) => pastValue(row, pastMap.metric) : (row) => weatherNode(row,stamp,enabled);
+  const {bounds,n,model,layout,clip} = surfaceGrid;
+  const gridData = {bounds,n,model,layout,clip,nodes:surfaceGrid.nodes.map(readNode)};
+  const samples = gridDetail.prepare(surfaceGrid,b,enabled,readNode,historic);
+  const styles = historic
+    ? [{...historic,alpha:pastMap.alpha,fade:historic.cumulative}]
+    : enabled.map(id => ({stops:defs[id][3],palette:palettes[id],alpha:opacity[id],fade:patchy.has(id)}));
+  const revision = ++fieldRevision;
+  analysisQueue('field',{grid:gridData,bounds:b,cols,rows,...samples,styles,view,
+    history:!!historic,animated:!!animationLayer()}).then(result => {
+    if (!result || revision !== fieldRevision || movingMap) return;
+    presentField(result,enabled,historic,terrainView);
+  }).catch(() => {
+    if (revision !== fieldRevision) return;
+    clearSurface();
+    missingNote = 'Weather rendering unavailable';
+    activity();
+  });
+}
+function presentField({rgba,available,flow:nextFlow,stride},enabled,historic,terrainView) {
+  flow = nextFlow;
+  flowStride = stride;
+  const img = new ImageData(rgba,cols,rows);
   const unavailable = enabled.filter((_, i) => !available[i]);
   if (unavailable.length && !gridNote)
     missingNote = historic
@@ -467,12 +441,9 @@ function spawn(id) {
   };
 }
 function sample(p) {
-  return p.x < 0 || p.y < 0 || p.x >= W || p.y >= H
-    ? null
-    : flow[
-        Math.min(rows - 1, Math.floor((p.y / H) * (rows - 1))) * cols +
-          Math.min(cols - 1, Math.floor((p.x / W) * (cols - 1)))
-      ];
+  if (p.x < 0 || p.y < 0 || p.x >= W || p.y >= H) return null;
+  const i = (Math.floor((p.y / H) * (rows - 1)) * cols + Math.floor((p.x / W) * (cols - 1))) * flowStride;
+  return Number.isFinite(flow[i]) ? flow.subarray(i,i+flowStride) : null;
 }
 function advance(dt) {
   for (let i = 0; i < tracks.length; i++) {
@@ -514,7 +485,7 @@ function paint(stamp, still = false) {
   for (const p of tracks) {
     const s = sample(p),
       id = p.id;
-    if (!s || !p.trail.length || s[4 + layers.indexOf(id)] == null) continue;
+    if (!s || !p.trail.length || !Number.isFinite(s[4 + layers.indexOf(id)])) continue;
     pctx.globalAlpha = Math.min(0.93, 0.31 + p.age * 0.28) * Math.min(1, opacity[id] * 2.6);
     if (id === 'snow' || id === 'precip') {
       pctx.strokeStyle = mono ? '#234965' : '#b8e4ff';
@@ -613,6 +584,7 @@ function cameraMoved() {
   }, 95);
 }
 function startMove() {
+  sunOverlay.clear();
   skiMap.moving();
   imageryMap.moving();
   trackKey = null;

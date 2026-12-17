@@ -4244,3 +4244,76 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
   gap: 4px;
 }
 #liveHits strong { font-weight: 500; color: var(--lime); }
+
+/* Point analysis keeps the location and time in view as results scroll. */
+.analysis-link {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  pointer-events:auto;
+  width:100%;
+  margin:10px 0;
+  padding:9px 5px;
+  background:#263c35;
+  border:1px solid #475f50;
+  border-radius:8px;
+  color:var(--lime);
+  font-size:.8rem;
+  font-weight:650;
+}
+.analysis-link:hover {background:#334e42}
+#readAnalysis {margin:8px 0 0;padding:6px 0;font-size:.74rem}
+#analysisDialog[open] {
+  display:flex;
+  flex-direction:column;
+  width:440px;
+  max-height:90dvh;
+  font-variant-numeric:tabular-nums;
+  padding:17px 18px 12px;
+}
+#analysisTitle {font-size:1.13rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+#analysisDialog .pane-head {gap:8px;flex-shrink:0;margin:0}
+#analysisLocation,#analysisTime,#analysisCredit {
+  color:var(--muted);
+  font-size:.78rem;
+  margin-top:3px;
+  overflow-wrap:anywhere;
+}
+#analysisTime {color:var(--fg)}
+#analysisTabs {margin:12px 0 5px}
+#analysisTabs button {padding:9px 0}
+#analysisBody {min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 3px 4px 0}
+#analysisBody p {color:var(--muted);font-size:.78rem;line-height:1.45}
+#analysisBody h3 {margin:16px 0 4px;font-size:.88rem}
+#analysisCredit,#analysisCredit a {font-size:.71rem}
+#analysisBody summary {cursor:pointer;color:var(--lime);padding:7px 0;font-size:.82rem}
+.analysis-row,.analysis-summary {
+  display:flex;
+  align-items:center;
+  gap:9px;
+  font-size:.84rem;
+  padding:8px 0;
+  border-bottom:1px solid var(--line);
+}
+.analysis-row strong,.analysis-summary strong {margin-left:auto;text-align:right}
+.analysis-row .ico {color:var(--muted);width:16px;height:16px}
+.analysis-summary {font-weight:600;padding:11px 0}
+.analysis-summary strong {font-size:1.22rem;color:var(--lime)}
+#analysisBody table {width:100%;border-collapse:collapse;font-size:.8rem}
+#analysisBody th,#analysisBody td {padding:6px 3px;text-align:right;border-bottom:1px solid var(--line)}
+#analysisBody th {color:var(--muted);font-weight:500}
+#analysisBody tr > :first-child {text-align:left}
+#analysisBody .model-snow td:last-child {
+  width:47%;
+  font-weight:600;
+  background:linear-gradient(to right,#36554b var(--snow,0%),transparent var(--snow,0%));
+}
+.day-track {position:relative;margin:15px 0 7px;background:#374875;height:12px;border-radius:4px;overflow:hidden}
+.day-track span {position:absolute;background:#ffd66a;height:100%}
+@media (max-width:440px) {
+  #analysisDialog[open] {padding:12px}
+  #analysisTabs button,#analysisBody table {font-size:.74rem}
+  .analysis-row,.analysis-summary {font-size:.78rem;gap:6px}
+  .analysis-summary strong {font-size:1.05rem}
+}

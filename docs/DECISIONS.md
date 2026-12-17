@@ -40,6 +40,16 @@ The browser's rolling estimate can pause sampling for hours even when the provid
 
 Requesting 20 hourly variables at every map point used much of the available quota for hidden fields. Request the inputs for the visible layers and their animations, retaining the time series for scrubbing. Fill missing columns on demand without extending the life of earlier data. The configurable pointer readout is a single location. Its optional rows must never expand the entire map request. Test model isolation, supplements after a layer change, unknown fields and a return to a cached layer.
 
+Refine near strong changes only after preserving broad coverage. Use the already requested temperature, snow or wind values at the selected time. Compare wind components so directions either side of north stay close. Keep Auto within 64 additional points and preserve the native grid floor. The [grid tests](../tests/grid-detail.test.cjs) compare a flat field with an isolated peak.
+
+## Separate snow, sunlight and uncertainty
+
+The 72-hour snow indicators use model weather and a bounded lookback. Surface air above freezing is a proxy for thaw. Strong wind with recent cold snow suggests possible transport. Neither measures snow stability. Keep unavailable inputs distinct from dry or calm conditions. A missing wind value must leave a complete snowfall sum intact.
+
+Compare named models only when requested. A multi-model call can consume quota for each model. Match the same 48 hourly intervals in UTC and exclude incomplete totals from the median and range. The result describes disagreement among the available models.
+
+Calculate clear-sky sunlight in the browser. The point calculation checks each five-minute interval of the local calendar day. A 5 km horizon limits tile traffic and computation. Show incomplete terrain and label the cloud-weighted duration separately. In a saved area use only saved terrain and weather. Keep interpolation and analysis in workers and drop superseded frames during scrubbing. See [mountain tests](../tests/mountain.test.cjs) and [browser checks](../scripts/check-browser.mjs).
+
 ## Reuse live data without changing observation time
 
 Repeated pans and page reloads can download the same large radar scan. Cache timestamped weather images and selected station responses separately from offline packs. Use the full request identity and retain acquisition metadata for validation. A disk hit keeps its original deadline. Exclude warning feeds and personal nowcast queries from the live disk cache. Honour shorter provider cache rules, discard failed reads and keep the map working when device storage is unavailable. See [live cache tests](../tests/live-cache.test.cjs) and the [browser checks](../scripts/check-browser.mjs).

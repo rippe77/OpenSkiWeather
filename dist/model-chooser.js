@@ -186,7 +186,7 @@ const modelChooser = (() => {
     const metric =
       (historic
         ? { precip: 'precipitation', snow: 'snowfall', gust: 'wind_gusts_10m' }[key]
-        : aliases[key] || defs[key]?.[2]) || 'temperature_2m';
+        : snowInputs[key]?.[0] || aliases[key] || defs[key]?.[2]) || 'temperature_2m';
     if (!fields.includes(metric)) fields.push(metric);
     const label = historic ? pastMetrics[key][0] : defs[key]?.[2] ? defs[key][0] : 'Temperature';
     const stamp = historic ? hour : stampTime();
@@ -201,7 +201,8 @@ const modelChooser = (() => {
       const shift = metric === 'temperature_2m' ? 0 : 3600;
       start = hours?.length ? hours[0].t + shift : hour - 86400;
       end = hours?.length ? hours.at(-1).t + shift : hour - 3600;
-    } else if (key === 'fresh') start -= (periods.fresh - 1) * 3600;
+    } else if (snowInputs[key]) start -= 71 * 3600;
+    else if (key === 'fresh') start -= (periods.fresh - 1) * 3600;
     else if (key === 'future') {
       start += 3600;
       end += periods.future * 3600;
@@ -272,6 +273,7 @@ const modelChooser = (() => {
     const supports =
       due &&
       complete(metric) &&
+      (!snowInputs[key] || snowInputs[key].every(field => complete(field))) &&
       (key !== 'cloudBase' || complete('temperature_2m')) &&
       (historic ||
         key !== 'rainSnow' ||

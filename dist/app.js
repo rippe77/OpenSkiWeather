@@ -5,10 +5,12 @@
   const url = new URL(location.href);
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
+      typeof pointAnalysis === 'undefined' || typeof sunOverlay === 'undefined' ||
+      typeof analysisQueue === 'undefined' || !document.getElementById('analysisDialog') ||
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '19');
+      url.searchParams.set('reloadShell', '27');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -160,8 +162,9 @@ const groups = {
     'cloudBase',
     'sun',
   ],
-  snow: ['future', 'fresh', 'snow', 'depth', 'snowline', 'freeze', 'wet', 'rainSnow'],
-  terrain: ['slope', 'aspect'],
+  snow: ['future', 'fresh', 'snow', 'depth', 'snowline', 'freeze', 'wet', 'rainSnow',
+    'sinceThaw', 'freshRain', 'cycles', 'drift'],
+  terrain: ['slope', 'aspect', 'sunlight'],
   live: [...Object.keys(localMaps.products).filter(k=>localMaps.products[k].region), 'radar', 'satellite', 'snowCover', 'imerg'],
   japan: Object.keys(jmaData.products),
 };
@@ -187,6 +190,11 @@ const icons = {
   rainSnow: 'cloud-rain',
   slope: 'mountain',
   aspect: 'compass',
+  sunlight: 'sunrise',
+  sinceThaw: 'snowflake',
+  freshRain: 'cloud-rain',
+  cycles: 'refresh-cw',
+  drift: 'wind',
 };
 const notes = {
   fresh: 'Accumulation ending at the selected hour.',
@@ -197,6 +205,11 @@ const notes = {
   rainSnow: 'Rain and showers where the previous hour had snow cover.',
   slope: 'Terrain shaded from 30° in five-degree bands.',
   aspect: 'Downhill direction on slopes of 5° or more.',
+  sunlight: 'Clear sky · Terrain within 5 km at the selected time.',
+  sinceThaw: 'Last 72 h · Snow since air last rose above 0 °C.',
+  freshRain: 'Last 72 h · Rain within 24 h of snowfall.',
+  cycles: 'Last 72 h · Above 0 °C then below 0 °C.',
+  drift: 'Last 72 h · Wind above 10 m/s with recent cold snow.',
   sun: 'Minutes of sunshine in the preceding hour.',
 };
 for (const [id, p] of Object.entries(imageryMap.products)) {
@@ -358,7 +371,7 @@ function renderLegend() {
       colors
         .map((c, i) =>
           discrete
-            ? c + ' ' + i * 25 + '% ' + (i + 1) * 25 + '%'
+            ? c + ' ' + i * 100/colors.length + '% ' + (i + 1) * 100/colors.length + '%'
             : c + ' ' + ((st[i] - st[0]) / (st.at(-1) - st[0])) * 100 + '%',
         )
         .join(',') +
@@ -368,6 +381,7 @@ function renderLegend() {
         ? ['0', '10', '20', '30', '40+']
         : layer === 'slope'
           ? ['30°+', '35°+', '40°+', '45°+']
+          : layer === 'sunlight' ? ['Night', 'Shade', 'Sun']
           : layer === 'aspect'
             ? ['N', 'E', 'S', 'W']
             : [fmt(st[0]), fmt((st[0] + st.at(-1)) / 2, 1), fmt(st.at(-1))];
@@ -500,7 +514,7 @@ function enableLayer(id, replace = false) {
   active.delete(id);
   active.add(id);
   layer = id;
-  layersChanged({reuseGrid: image});
+  layersChanged({reuseGrid: image || (id === 'sunlight' && !replace)});
 }
 function layersChanged({reuseGrid = false} = {}) {
   imageryMap.sync();
@@ -520,6 +534,7 @@ $('opacity').oninput = (e) => {
   opacity[layer] = +e.target.value / 100;
   $('alpha').textContent = e.target.value + '%';
   if (imageryMap.products[layer]) imageryMap.alpha();
+  else if (layer === 'sunlight') $('sunCanvas').style.opacity = opacity[layer];
   else if (isTerrain()) syncTerrain();
   else drawField();
 };
@@ -583,6 +598,7 @@ function init() {
     $('links').append(a);
   }
   defaultPanes();
+  pointAnalysis.setup();
   setupInspection();
   mapTools.setup();
   setupAreas();

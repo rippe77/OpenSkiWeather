@@ -7,16 +7,16 @@ function pixelWidth(coords, row) {
 }
 
 // Use the very same height samples for the colour overlay and the cursor.
-function terrainAt(z, x, y, metres) {
+function terrainAt(z, x, y, metres, width = 256, height = width) {
   const left = Math.max(0, x - 1),
-    right = Math.min(255, x + 1);
+    right = Math.min(width - 1, x + 1);
   const top = Math.max(0, y - 1),
-    bottom = Math.min(255, y + 1);
-  const dx = (z[y * 256 + right] - z[y * 256 + left]) / ((right - left) * metres);
-  const dy = (z[bottom * 256 + x] - z[top * 256 + x]) / ((bottom - top) * metres);
+    bottom = Math.min(height - 1, y + 1);
+  const dx = (z[y * width + right] - z[y * width + left]) / ((right - left) * metres);
+  const dy = (z[bottom * width + x] - z[top * width + x]) / ((bottom - top) * metres);
   const angle = (Math.atan(Math.hypot(dx, dy)) * 180) / Math.PI;
   const aspect = angle >= 5 ? ((Math.atan2(-dx, dy) * 180) / Math.PI + 360) % 360 : null;
-  return { angle, aspect, elevation: z[y * 256 + x] };
+  return { angle, aspect, elevation: z[y * width + x] };
 }
 
 const TerrainSurface = L.GridLayer.extend({

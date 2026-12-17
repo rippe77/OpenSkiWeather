@@ -45,7 +45,7 @@ Use the published GeoJSON downloads for the [rebuild process](https://www.opensk
 
 ### Forecasts and places
 
-[Open-Meteo Forecast API](https://open-meteo.com/en/docs) provides point, elevation and map forecasts plus the recent hourly model estimates used by History. [Previous Runs](https://open-meteo.com/en/docs/previous-runs-api) supplies comparison forecasts. The [geocoder](https://open-meteo.com/en/docs/geocoding-api) resolves place names. Credit Open-Meteo and the underlying sources, including [GeoNames](https://www.geonames.org/) for place search.
+[Open-Meteo Forecast API](https://open-meteo.com/en/docs) provides point, elevation and map forecasts plus the recent hourly model estimates used by History and Snow. The point comparison requests 48 hours of snowfall across named models. [Previous Runs](https://open-meteo.com/en/docs/previous-runs-api) supplies comparison forecasts. The [geocoder](https://open-meteo.com/en/docs/geocoding-api) resolves place names. Credit Open-Meteo and the underlying sources, including [GeoNames](https://www.geonames.org/) for place search.
 
 Forecast data is provided under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). OpenSkiWeather converts units, samples at selected coordinates, interpolates fields, computes accumulations and local-day statistics, and estimates cloud base. Forecast history, radar, raw observations and previous forecast runs are distinct products.
 
@@ -58,7 +58,7 @@ The [free API terms](https://open-meteo.com/en/terms) and [pricing and call acco
 ### Maps and terrain
 
 - **Esri and contributors.** The app requests `World_Street_Map` for monochrome, `World_Topo_Map` for topography and `World_Imagery` for satellite imagery. Monochrome processing changes the displayed colours. Review [Esri service migration guidance](https://www.esri.com/arcgis-blog/products/developers/developers/open-source-developers-time-to-upgrade-to-the-new-arcgis-basemap-layer-service), [required credits](https://support.esri.com/en-us/knowledge-base/what-is-the-correct-way-to-cite-an-arcgis-online-basema-000012040) and [retirement dates](https://www.esri.com/arcgis-blog/products/arcgis-living-atlas/announcements/sunsetting-legacy-basemaps). A response from a public URL does not establish a right to use or redistribute its tiles. The current legacy calls have no project-specific entitlement recorded here.
-- **Mapzen Terrain Tiles.** [Terrarium elevation tiles](https://registry.opendata.aws/terrain-tiles/) drive relief, contours, elevation, slope and aspect. Elevation combines sources with different licences. Retain the [source-specific credits and conditions](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). Offline areas store selected terrain tiles. They do not download Esri imagery.
+- **Mapzen Terrain Tiles.** [Terrarium elevation tiles](https://registry.opendata.aws/terrain-tiles/) drive relief, contours, elevation, slope, aspect and mountain shadows. Elevation combines sources with different licences. Retain the [source-specific credits and conditions](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). Offline areas store selected terrain tiles. They do not download Esri imagery.
 
 ### Radar, snow, observations and regional services
 

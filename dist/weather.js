@@ -151,6 +151,15 @@ const defs = {
   ],
   slope: ['Slope angle', 'degrees', null, [30, 35, 40, 45], ['#f6d64e', '#f98f36', '#e6554d', '#c7457d']],
   aspect: ['Slope aspect', 'direction', null, [0, 1, 2, 3], ['#5884d6', '#60bfae', '#e0b65b', '#a478c7']],
+  sunlight: ['Sun & shade', 'terrain', null, [0, 1, 2], ['#151e42', '#2d3974', '#ffd66a']],
+  sinceThaw: ['Snow since last thaw', 'cm', 'sinceThaw', [0, 2, 10, 25, 60],
+    ['#374858', '#83bade', '#7ee4e2', '#a296ef', '#db76ca']],
+  freshRain: ['Rain on fresh snow', 'mm', 'freshRain', [0, 1, 5, 15, 30],
+    ['#364248', '#45a5b7', '#d2ca72', '#ec9b5b', '#dc5a68']],
+  cycles: ['Freeze–thaw cycles', 'cycles', 'cycles', [0, 1, 2, 3, 5],
+    ['#455262', '#72c3d6', '#c4e7a5', '#ecb568', '#cf706d']],
+  drift: ['Wind transport potential', 'h', 'drift', [0, 3, 12, 24, 48],
+    ['#344854', '#67b7b0', '#e3d282', '#efa058', '#bf5780']],
   future: [
     'Snow forecast',
     'cm',
@@ -285,8 +294,78 @@ function total(values, from, count) {
   }
   return sum;
 }
+const snowInputs = {
+  sinceThaw: ['snowfall', 'temperature_2m'],
+  freshRain: ['snowfall', 'rain', 'showers'],
+  cycles: ['temperature_2m'],
+  drift: ['snowfall', 'temperature_2m', 'wind_speed_10m'],
+};
+// All intervals end at i. A missing column invalidates only the metrics
+// that use it. These are weather indicators, not a snowpack simulation.
+function snowReport(h, i) {
+  const start = i - 71;
+  const result = {snow:null, warm:null, windy:null, sun:null, rainAfter:null, lastSnow:null,
+    sinceThaw:null, freshRain:null, cycles:null, drift:null};
+  if (!h || start < 0 || !Number.isInteger(i) || i >= h.time.length) return result;
+  for (let j = start; j <= i; j++)
+    if (h.time[j] !== h.time[i] - (i - j) * 3600) return result;
+  const complete = k => {
+    for (let j = start; j <= i; j++) if (!Number.isFinite(h[k]?.[j])) return false;
+    return true;
+  };
+  const snow = complete('snowfall'), temp = complete('temperature_2m'),
+    wind = complete('wind_speed_10m'), rain = complete('rain') && complete('showers');
+  if (snow) result.snow = total(h.snowfall, start, 72);
+  if (complete('sunshine_duration')) result.sun = total(h.sunshine_duration, start, 72) / 3600;
+  let last = -Infinity, loose = -Infinity, thaw = false;
+  let warm = 0, windy = 0, cycles = 0, freshRain = 0, sinceThaw = 0, drift = 0, rainAfter = 0;
+  for (let j = start; j <= i; j++) {
+    const t = h.temperature_2m?.[j], strong = h.wind_speed_10m?.[j] > 10;
+    if (strong) windy++;
+    // Count liquid precipitation only after a preceding snowy hour.
+    if (rain && last >= start) {
+      const mm = h.rain[j] + h.showers[j];
+      if (j - last <= 24) freshRain += mm;
+      rainAfter += mm;
+    }
+    if (h.snowfall?.[j] > 0) {
+      last = j;
+      rainAfter = 0;
+      loose = j;
+      sinceThaw += h.snowfall[j];
+    }
+    if (t > 0) {
+      warm++;
+      thaw = true;
+      sinceThaw = 0;
+      loose = -Infinity;
+    } else {
+      if (t < 0 && thaw) { cycles++; thaw = false; }
+      if (strong && j - loose < 24) drift++;
+    }
+  }
+  if (temp) Object.assign(result, {warm, cycles});
+  if (wind) result.windy = windy;
+  if (snow && temp) result.sinceThaw = sinceThaw;
+  if (snow && wind && temp) result.drift = drift;
+  if (snow && rain) result.freshRain = freshRain;
+  if (snow && last >= start) {
+    result.lastSnow = h.time[last];
+    if (rain && last < i) result.rainAfter = rainAfter;
+  }
+  return result;
+}
+const snowReadings = new WeakMap();
 function readValue(h, i, k) {
   if (!h || i < 0 || i >= h.time.length) return null;
+  if (snowInputs[k]) {
+    let hit = snowReadings.get(h);
+    if (hit?.i !== i) {
+      hit = {i, report:snowReport(h, i)};
+      snowReadings.set(h, hit);
+    }
+    return hit.report[k];
+  }
   if (k === 'fresh') return total(h.snowfall, i - periods.fresh + 1, periods.fresh);
   if (k === 'future') return total(h.snowfall, i + 1, periods.future);
   if (k === 'cloudBase') {
@@ -321,7 +400,8 @@ function metricFields(ids, animate = false) {
   for (const id of ids) {
     const key = defs[id]?.[2];
     if (!key) continue;
-    if (key === 'fresh' || key === 'future') fields.add('snowfall');
+    if (snowInputs[key]) snowInputs[key].forEach(field => fields.add(field));
+    else if (key === 'fresh' || key === 'future') fields.add('snowfall');
     else if (key === 'rainSnow') fields.add('snow_depth').add('rain').add('showers');
     else if (key === 'cloudBase') fields.add('temperature_2m').add('dew_point_2m');
     else fields.add(key);

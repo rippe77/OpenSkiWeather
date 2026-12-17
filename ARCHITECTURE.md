@@ -22,7 +22,7 @@ flowchart TD
 
 - **Model selection.** [models.js](dist/models.js) describes forecast domains, projections, nominal spacing and lead times. [model-chooser.js](dist/model-chooser.js) checks eligible models when the picker opens. Ranking favours usable coverage and local detail. It does not measure forecast skill. Best Match is the general default. Japan can select JMA MSM automatically until the user chooses a model.
 - **Base grid.** Regional grids map the viewport into reference-grid coordinates and choose a stride. Other models use a world-aligned grid with power-of-two spacing and an approximate model spacing floor. Panning reuses shared nodes. The number of points varies with view, model and latitude.
-- **Refinement.** [grid-detail.js](dist/grid-detail.js) incorporates compatible samples from earlier views even in Base mode. Auto spreads up to 64 centres and edge midpoints across the view. Fine progressively divides each base interval by 2, 4 and 8 up to the model spacing limit. The first idle delay is 450 ms. Subsequent batches wait 200 ms. Each batch has up to 12 forecast points or 10 history points, subject to estimated headroom. Sample markers and Min/Max describe available samples in the viewport. An unsampled local maximum can still be missed.
+- **Refinement.** [grid-detail.js](dist/grid-detail.js) incorporates compatible samples from earlier views even in Base mode. Auto uses up to 64 extra locations. A broad pass precedes extra points along strong temperature, snow and wind gradients. Contrast is measured in the displayed fields at the selected hour when refinement starts. Fine progressively divides each base interval by 2, 4 and 8 up to the model spacing limit. The first idle delay is 450 ms. Subsequent batches wait 200 ms. Each batch has up to 12 forecast points or 10 history points, subject to estimated headroom. Sample markers and Min/Max describe available samples in the viewport. An unsampled local maximum can still be missed.
 - **Surface.** A base grid cell supplies weighted neighbours. Delaunator triangulates retained and new points for the refined surface. Screen-space rendering and [point inspection](dist/inspection.js) share those samples. Values outside valid coverage and incomplete inputs remain missing. Point forecasts can replace a labelled map estimate.
 - **Time and units.** Match rows by Unix seconds even across time-zone boundaries. Wind direction wraps through north, so blend vector components. Keep snowfall in cm, snow depth distinct from fresh snow, liquid precipitation in mm, wind in m/s and temperature in °C. Field conversions and display units live in [weather.js](dist/weather.js).
 - **Availability.** [layer-support.js](dist/layer-support.js) checks actual fields and complete accumulation windows. Changing the model can disable a layer. Missing input and an unsuccessful request have different UI semantics.
@@ -34,6 +34,9 @@ flowchart TD
 | Responsibility | Files in `dist/` | Behaviour |
 | --- | --- | --- |
 | Forecast point | `weather.js`, `forecast.js`, `inspection.js` | Coordinate forecast, timelines, elevation comparison and hover or tap readouts |
+| Point analysis | `point-analysis.js`, `analysis-core.js` | Rolling snow indicators and six-hour blocks, hourly snowfall comparison by named model and local sun intervals |
+| Computation | `analysis-queue.js`, `analysis-worker.js`, `analysis-core.js` | Separate queues for the interpolated weather surface, shadow raster and point analyses. Each runs one job and keeps the latest waiting job. The same functions run locally if workers are unavailable |
+| Sun and shade | `sun-overlay.js`, `mountain-sun.js` | Reuse decoded Terrarium heights or a saved pack. Trace the solar direction up to 5 km against a bounded height field. Reuse the same field in the worker when only time changes |
 | History | `history.js`, `history-map.js` | Completed local days and map statistics for 7, 14 or 30 days |
 | Terrain | `map.js`, `terrain.js`, `relief.js` | Leaflet and canvas in 2D, lazy MapLibre GL JS for 3D, decoded elevation for slope and aspect |
 | Ski layers | `ski-data.js`, `ski-map.js` | A zoom-11 spatial index selects regional files for lifts, pistes, freeride and touring. The renderers filter shared geometry by use. Offline areas save every available use regardless of layer visibility |
@@ -72,8 +75,8 @@ At each location, request only the missing columns for the selected layers, incl
 ## Offline startup
 
 1. [offline.js](dist/offline.js) registers [sw.js](dist/sw.js) on demand, checks the shell and estimates device storage.
-2. The area planner aligns the chosen extent to terrain tiles, checks model coverage and requests forecast samples. A refresh can reuse saved terrain. The ski download is optional.
-3. The app validates the shared forecast horizon and stores the pack in a transaction. The earliest applicable model expiry can shorten the seven-day window.
+2. The area planner aligns the chosen extent to terrain tiles, checks model coverage and requests forecast samples. Refreshes reuse the saved terrain and model. Weather-only updates also retain the existing ski records and their format version.
+3. The app validates the shared forecast horizon, stores the pack and verifies its contents within the same transaction. The earliest applicable model expiry can shorten the seven-day window.
 4. An explicit `?offline=` request uses the cached shell. A failed navigation can redirect to `?offline=latest`. The app reads the saved record, renders local terrain and identifies expired weather. Browser storage may still be cleared.
 
 Deployments must preserve relative URLs. Update the shell version for shell changes, keep the asset list and query versions aligned, and test upgrades with an existing pack. See [release checks](CONTRIBUTING.md#manual-checks).

@@ -184,6 +184,7 @@ function pointChanged() {
     }),
   );
   renderWeek();
+  pointAnalysis.refresh();
   show();
 }
 function updatePlace(p, zoom = true) {

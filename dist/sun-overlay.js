@@ -1,0 +1,150 @@
+'use strict';
+// Terrarium heights stay local. Keep a small decoded tile pool for pans,
+// and reuse a single projected height field across all timeline frames.
+const sunOverlay = (() => {
+  const tiles = new Map(), range = 5000;
+  let frame, revision = 0;
+  async function tile(x,y,z,pack,signal) {
+    const n = 2 ** z;
+    if (y<0 || y>=n) return;
+    x = (x%n+n)%n;
+    const key = [x,y,z].join('/');
+    const blob = pack?.tiles[x+'/'+y];
+    if (pack && !blob) return;
+    const loaded = base?.loadedHeights?.get(key) || terrains.get('slope')?.loadedHeights.get(key) ||
+      terrains.get('aspect')?.loadedHeights.get(key);
+    if (loaded) return loaded;
+    if (!pack && heightTiles.has([z,x,y].join('/'))) return heightTiles.get([z,x,y].join('/'));
+    const id = blob || key;
+    if (tiles.has(id)) return tiles.get(id);
+    const bitmap = await createImageBitmap(blob || await fetchTerrain({x,y,z},signal));
+    try {
+      signal.throwIfAborted();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 256;
+      const ctx = canvas.getContext('2d',{willReadFrequently:true});
+      ctx.drawImage(bitmap,0,0);
+      const data = ctx.getImageData(0,0,256,256).data, heights = new Float32Array(65536);
+      for (let i=0; i<heights.length; i++) {
+        const k = i*4;
+        heights[i] = data[k+3] ? data[k]*256+data[k+1]+data[k+2]/256-32768 : NaN;
+      }
+      tiles.set(id,heights);
+      while (tiles.size>40) tiles.delete(tiles.keys().next().value);
+      return heights;
+    } finally { bitmap.close(); }
+  }
+  async function pointTerrain(ll,signal) {
+    const latlng = L.latLng(...ll), loaded = readTerrain(latlng);
+    if (loaded) return loaded;
+    const z = offlinePack?.area.z ?? 13, [px,py] = world(latlng).map(v=>Math.floor(v*256*2**z));
+    const x = Math.floor(px/256), y = Math.floor(py/256);
+    const data = await tile(x,y,z,offlinePack,signal);
+    return data && terrainAt(data,px-x*256,py-y*256,pixelWidth({y,z},py-y*256));
+  }
+  async function mosaic(bounds,ll,signal) {
+    const [w,n,e,s] = bounds, pack = offlinePack;
+    const circumference = 40075016.69*Math.cos(ll[0]*Math.PI/180);
+    const span = Math.max(e-w,s-n)*circumference;
+    if (span>150000 || e<w || Math.abs(ll[0])>85.0511) throw Error('Zoom in for mountain shadows.');
+    const z = pack?.area.z ?? Math.min(13,Math.floor(Math.log2(circumference/Math.max(4300,span/4))));
+    const units = 256*2**z, metres = circumference/units;
+    const margin = Math.ceil(range/metres)+2;
+    const [west,north,east,south] = pack?.area.bounds || [-Infinity,0,Infinity,1];
+    const x0 = Math.floor(Math.max(west*units,w*units-margin)/256);
+    const y0 = Math.floor(Math.max(north*units,n*units-margin)/256);
+    const x1 = Math.ceil(Math.min(east*units,e*units+margin)/256);
+    const y1 = Math.ceil(Math.min(south*units,s*units+margin)/256);
+    const size = (x1-x0)*256, rows = (y1-y0)*256;
+    if (size<=0 || rows<=0 || size*rows>64*65536) throw Error('Terrain outside the available area.');
+    const heights = new Float32Array(size*rows).fill(NaN), todo = [];
+    for (let y=y0; y<y1; y++) for (let x=x0; x<x1; x++) todo.push([x,y]);
+    async function load() {
+      while (todo.length) {
+        signal.throwIfAborted();
+        const [x,y] = todo.pop();
+        const data = await tile(x,y,z,pack,signal).catch(()=>null);
+        if (!data) continue;
+        let offset = (y-y0)*256*size + (x-x0)*256;
+        for (let j=0; j<256; j++,offset+=size) heights.set(data.subarray(j*256,(j+1)*256),offset);
+      }
+    }
+    await Promise.all(Array.from({length:4},load));
+    signal.throwIfAborted();
+    if (!heights.some(Number.isFinite)) throw Error('Terrain unavailable. Try again later.');
+    return {heights,size,rows,metres,range,units,left:x0*256,top:y0*256};
+  }
+  function pixel(dem,latlng) {
+    const [u,v] = world(latlng);
+    const x = u*dem.units-dem.left;
+    return [x+dem.units*Math.round((dem.size/2-x)/dem.units),v*dem.units-dem.top];
+  }
+  async function day(ll,stamp,zone,h,signal) {
+    const latlng = L.latLng(...ll), pos = world(latlng);
+    const dem = await mosaic([...pos,...pos],ll,signal);
+    const [x,y] = pixel(dem,latlng);
+    return analysisQueue('day',{dem,x,y,stamp,ll,zone,h});
+  }
+  function reading(latlng,stamp) {
+    const dem = frame?.dem;
+    if (!dem) return {};
+    const [x,y] = pixel(dem,latlng).map(Math.floor);
+    const elevation = mountainSun.height(dem,x,y);
+    if (!Number.isFinite(elevation)) return {};
+    const code = mountainSun.light(dem,x,y,mountainSun.direction(stamp,frame.ll));
+    const terrain = terrainAt(dem.heights,x,y,dem.metres,dem.size,dem.rows);
+    return {label:['Shade','Sun','Night'][code],terrain:Number.isFinite(terrain.angle) ? terrain : null};
+  }
+  function clear() {
+    if (!active.has('sunlight') || pastMap) analysisQueue.releaseShade();
+    if (!frame) return;
+    revision++;
+    frame.controller.abort();
+    frame = null;
+    $('sunCanvas').hidden = true;
+    sunNote = '';
+    activity();
+    map.attributionControl?.removeAttribution(demCredit);
+  }
+  async function draw(bounds,stamp,view,cols,rows) {
+    const canvas = $('sunCanvas');
+    canvas.style.opacity = opacity.sunlight;
+    if (!view) {
+      const size = map.getSize(), step = Math.max(3,Math.max(size.x,size.y)/520);
+      cols = Math.ceil(size.x/step)+1;
+      rows = Math.ceil(size.y/step)+1;
+    }
+    const key = [bounds,cols,rows].join('/');
+    if (!frame || frame.key!==key || frame.pack!==offlinePack) {
+      clear();
+      const controller = new AbortController();
+      const ll = coords((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2);
+      frame = {key,controller,ll,pack:offlinePack,promise:mosaic(bounds,ll,controller.signal)};
+      map.attributionControl?.addAttribution(demCredit);
+      sunNote = 'Loading terrain…';
+    }
+    if (frame.stamp===stamp && frame.view===view) return;
+    Object.assign(frame,{stamp,view});
+    const id = ++revision;
+    try {
+      const dem = await frame.promise;
+      if (id!==revision) return;
+      frame.dem = dem;
+      const result = await analysisQueue('shade',{dem,stamp,ll:frame.ll,bounds,cols,rows,positions:view?.positions});
+      if (id!==revision || !result) return;
+      canvas.width = cols;
+      canvas.height = rows;
+      canvas.getContext('2d').putImageData(new ImageData(result.rgba,cols,rows),0,0);
+      canvas.hidden = !result.painted;
+      sunNote = result.gaps ? 'Gaps in terrain · Unknown areas are unshaded.' : '';
+      activity();
+      renderInspection();
+    } catch (error) {
+      if (id!==revision) return;
+      canvas.hidden = true;
+      sunNote = error.message || 'Terrain unavailable.';
+      activity();
+    }
+  }
+  return {draw,clear,pointTerrain,day,reading};
+})();

@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=25" />
+    <link rel="stylesheet" href="style.css?v=27" />
   </head>
   <body>
     <header>
@@ -85,6 +85,7 @@
       <div class="frame">
         <div id="map" aria-label="Interactive world weather map"></div>
         <div id="glmap" aria-label="3D mountain map" hidden></div>
+        <canvas id="sunCanvas" hidden aria-hidden="true"></canvas>
         <canvas id="jmaCanvas" hidden aria-hidden="true"></canvas>
         <canvas id="surface" aria-hidden="true"></canvas><canvas id="particles" aria-hidden="true"></canvas>
         <canvas id="skiCanvas" aria-hidden="true" hidden></canvas>
@@ -119,6 +120,9 @@
           <div id="readJma" hidden></div>
           <div id="readMetrics"></div>
           <div id="readSource"></div>
+          <button id="readAnalysis" class="analysis-link" aria-haspopup="dialog" hidden>
+            Snow · Models · Sun <i data-icon="chevron-right"></i>
+          </button>
         </div>
       </div>
       <div class="map-tools">
@@ -263,7 +267,7 @@
                 >
                   Base
                 </button>
-                <button data-mode="auto" title="Refine while the map is still" aria-pressed="true">
+                <button data-mode="auto" title="Refine the view, then sample sharp weather changes" aria-pressed="true">
                   Auto
                 </button>
                 <button
@@ -318,6 +322,9 @@
           <div id="jmaPoint" hidden></div>
           <div id="modelThrough" hidden></div>
         </div>
+        <button id="pointAnalysis" class="analysis-link" aria-haspopup="dialog">
+          <i data-icon="mountain"></i>Snow · Models · Sun <i data-icon="chevron-right"></i>
+        </button>
         <div class="segments" id="detailTabs">
           <button id="overviewTab" aria-pressed="true">Overview</button
           ><button id="heightTab" aria-pressed="false">Elevations</button>
@@ -601,6 +608,21 @@
         </div>
       </aside>
     </main>
+    <dialog id="analysisDialog" aria-labelledby="analysisTitle">
+      <div class="pane-head">
+        <h2 id="analysisTitle"></h2>
+        <button id="analysisClose" class="icon" aria-label="Close point analysis"><i data-icon="x"></i></button>
+      </div>
+      <div id="analysisLocation"></div>
+      <div id="analysisTime"></div>
+      <div id="analysisTabs" class="segments" role="group" aria-label="Point analysis">
+        <button data-analysis="snow">Snow · 72 h</button>
+        <button data-analysis="models">Models · 48 h</button>
+        <button data-analysis="day">Sun &amp; shade</button>
+      </div>
+      <section id="analysisBody" aria-live="polite"></section>
+      <small id="analysisCredit">Terrain from <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen &amp; sources</a></small>
+    </dialog>
     <dialog id="readoutDialog" aria-labelledby="readoutTitle" aria-describedby="readoutHelp">
       <div class="pane-head">
         <h2 id="readoutTitle">Map readout</h2>
@@ -936,26 +958,29 @@
       <div id="localBody"></div>
     </dialog>
     <script src="vendor/leaflet.js"></script>
-    <script src="terrain.js?v=10"></script>
-    <script src="inspection.js?v=23"></script>
+    <script src="terrain.js?v=27"></script>
+    <script src="inspection.js?v=27"></script>
     <script src="weather-cache.js?v=23"></script>
-    <script src="weather.js?v=23"></script>
+    <script src="weather.js?v=27"></script>
     <script src="models.js?v=23"></script>
     <script src="api-monitor.js?v=24"></script>
     <script src="relief.js?v=12"></script>
-    <script src="map.js?v=20"></script>
-    <script src="forecast.js?v=21"></script>
+    <script src="analysis-core.js?v=27"></script>
+    <script src="mountain-sun.js?v=27"></script>
+    <script src="analysis-queue.js?v=27"></script>
+    <script src="map.js?v=27"></script>
+    <script src="forecast.js?v=27"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=23"></script>
-    <script src="offline.js?v=16"></script>
+    <script src="offline.js?v=27"></script>
     <script src="vendor/delaunator.min.js"></script>
-    <script src="grid-detail.js?v=26"></script>
+    <script src="grid-detail.js?v=27"></script>
     <script src="ski-data.js?v=19"></script>
     <script src="ski-map.js?v=19"></script>
-    <script src="model-chooser.js?v=16"></script>
+    <script src="model-chooser.js?v=27"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
-    <script src="layer-support.js?v=23"></script>
-    <script src="layer-help.js?v=18"></script>
+    <script src="layer-support.js?v=27"></script>
+    <script src="layer-help.js?v=27"></script>
     <script src="jma.js?v=10"></script>
     <script src="live-data.js?v=22"></script>
     <script src="live-cache.js?v=22"></script>
@@ -965,6 +990,8 @@
     <script src="live-panel.js?v=18"></script>
     <script src="imagery.js?v=26"></script>
     <script src="map-tools.js?v=19"></script>
-    <script src="app.js?v=26"></script>
+    <script src="sun-overlay.js?v=27"></script>
+    <script src="point-analysis.js?v=27"></script>
+    <script src="app.js?v=27"></script>
   </body>
 </html>

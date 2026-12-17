@@ -3,6 +3,7 @@
 // pending or failed request) says nothing about a model's capabilities.
 const layerSupport = (() => {
   const sources = {
+    ...snowInputs,
     fresh: ['snowfall'], future: ['snowfall'],
     rainSnow: ['snow_depth', 'rain', 'showers'],
     cloudBase: ['temperature_2m', 'dew_point_2m'],
