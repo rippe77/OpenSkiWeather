@@ -176,7 +176,7 @@ test('A visible model refreshes once at cutover and never repaints a superseded 
   const app = source('app');
   const code = app.slice(app.indexOf('const seenRuns ='), app.indexOf('setInterval(checkActiveRun'));
   const world = {
-    ...ctx, modelRuns, modelAtlas, currentModel: model, offlineMode: false, movingMap: false,
+    ...ctx, modelRuns, modelAtlas, expireForecasts() {}, currentModel: model, offlineMode: false, movingMap: false,
     place: ['Test', '', 45, 7],
     gridDetail: {sourceTimes: () => new Map([[model.id, start]])},
     pastMap: null, inspection: null, pointAt: start, gridAt: start,
@@ -341,7 +341,7 @@ test('Active Best Match polling refreshes only the views affected by a regional 
   const hover = {pinned: false, fields: ['wind'], at: clock.now,
     latlng: {wrap: () => ({lat: finland[0], lng: finland[1]})}};
   const world = {
-    ...ctx, modelRuns, modelAtlas, currentModel: modelAtlas.best, place: selected,
+    ...ctx, modelRuns, modelAtlas, expireForecasts() {}, currentModel: modelAtlas.best, place: selected,
     offlineMode: false, movingMap: false, pastMap: null, inspection: hover, pointAt: clock.now, gridAt: clock.now,
     gridDetail: {sourceTimes: () => new Map(modelRuns.sources(finland).map(id => [id, world.gridAt]))},
     loadPoint: () => updates.push('point'), loadGrid: () => updates.push('map'),
@@ -361,4 +361,88 @@ test('Active Best Match polling refreshes only the views affected by a regional 
   await poll();
   await poll();
   assert.deepEqual(updates, ['map', 'hover']);
+});
+
+test('Saved forecasts expire at twice the verified cadence from acquisition, including after reload', async () => {
+  for (const hours of [1, 3, 6, 12]) {
+    const first = fixture();
+    first.clock.data = meta(start, hours);
+    await first.modelRuns.check(model);
+    const { weatherCache, clock } = fixture(first.saved);
+    const at = clock.now, end = at + 2 * hours * hour;
+    for (const key of [group, group + '/45.0000,7.0000', 'elevation-v1@icon_global/500,700,900']) {
+      assert(weatherCache.displayable(key, at, end - 1));
+      assert(!weatherCache.displayable(key, at, end));
+      assert(!weatherCache.freshAt(key, at, end));
+    }
+  }
+  const {weatherCache} = fixture();
+  assert(weatherCache.displayable(group, start, start + 2 * hour - 1));
+  assert(!weatherCache.displayable(group, start, start + 2 * hour));
+  assert(!weatherCache.displayable(group, start + 1, start));
+  assert(!weatherCache.displayable(group, NaN, start));
+});
+
+test('Best Match limits each saved point and elevation to the fastest local source', async () => {
+  const { modelRuns, modelAtlas, weatherCache, clock } = fixture();
+  clock.feeds = { metno_nordic_pp: meta(start, 1) };
+  await modelRuns.check(modelAtlas.best, [finland, alps]);
+  const read = load => weatherCache.read([finland, alps], {
+    group: blend, mapLabel: 'Forecast map', signal: new AbortController().signal, load,
+  });
+  const first = await read(() => [10, 20]);
+  clock.now += 2 * hour;
+  assert(!weatherCache.displayable(blend, first.at, clock.now, finland));
+  assert(weatherCache.displayable(blend, first.at, clock.now, alps));
+  const key = 'elevation-v1/500,700,900/';
+  assert(!weatherCache.displayable(key + '68.0560,24.0390/700', first.at));
+  assert(weatherCache.displayable(key + '45.9000,6.8650/700', first.at));
+  const seen = [];
+  weatherCache.nearby(blend, () => true, k => seen.push(k), () => true, {memoryOnly: true, includeSaved: true});
+  assert.deepEqual(seen, ['45.9000,6.8650']);
+  const fail = () => { throw Error('HTTP 429'); };
+  assert.deepEqual([...(await read(fail)).rows], [null, 20]);
+  clock.now += 10 * hour;
+  assert.deepEqual([...(await read(fail)).rows], [null, null]);
+});
+
+test('A late failure cannot put an expired preview back on the map', async () => {
+  const { weatherCache, clock } = fixture();
+  const frames = [];
+  const read = load => weatherCache.read([alps], {
+    group, signal: new AbortController().signal, mapLabel: 'Forecast map', load,
+    preview: rows => frames.push(rows[0]),
+  });
+  await read(() => [1]);
+  clock.now += 2 * hour - 1;
+  const result = await read(() => { clock.now++; throw Error('timeout'); });
+  assert.deepEqual(frames, [1]);
+  assert.equal(result.stale, 0);
+  assert.equal(result.rows[0], null);
+});
+
+test('Visible point, hover and elevation values expire without network activity during an outage', async () => {
+  const { ctx, clock, weatherCache, calls } = fixture();
+  const app = source('app'), at = clock.now, draws = [];
+  const world = {
+    ...ctx, weatherCache, offlineMode: false, forecastGroup: () => group, place: ['Test', '', ...alps],
+    point: {}, pointAt: at, levels: [{}], levelsAt: at, pastMap: null,
+    inspection: {forecast: {}, at, latlng: {wrap: () => ({lat: alps[0], lng: alps[1]})}},
+    gridDetail: {expire: () => false},
+    renderLevels: () => draws.push('levels'), pointChanged: () => draws.push('point'),
+  };
+  world.navigator.onLine = false;
+  const poll = vm.runInNewContext(app.slice(app.indexOf('function expireForecasts()'),
+    app.indexOf('setInterval(checkActiveRun')) + 'checkActiveRun', world);
+  clock.now += 2 * hour - 1;
+  await poll();
+  assert.ok(world.point && world.inspection.forecast && world.levels.length);
+  clock.now++;
+  await poll();
+  assert.equal(world.point, null);
+  assert.equal(world.pointAt, 0);
+  assert.equal(world.inspection.forecast, null);
+  assert.equal(world.levels.length, 0);
+  assert.deepEqual(draws, ['levels', 'point']);
+  assert.equal(calls.length, 0);
 });

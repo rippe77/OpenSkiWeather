@@ -59,7 +59,7 @@ After a cacheable image is visible, `imagery.js` works outward through the selec
 | Store | Contents and lifetime |
 | --- | --- |
 | Memory in [weather-cache.js](dist/weather-cache.js) | Up to 600 recent sample entries plus in-flight request sharing |
-| IndexedDB `luode-weather` | Shared target of 24,000 entries across model namespaces. Forecasts and elevations follow model availability with up to 24 hours of display fallback. Point history and multi-model comparisons use one hour. History grid summaries use 24 hours |
+| IndexedDB `luode-weather` | Shared target of 24,000 entries across model namespaces. Forecasts and elevations follow model availability. Display ends after two update intervals. Routine storage pruning keeps a 24-hour ceiling. Point history and multi-model comparisons use one hour. History grid summaries use 24 hours |
 | IndexedDB `luode-weather/requests` | Rolling request records for diagnostics. Entries include labels, timings, estimated weights and status codes |
 | Session and local storage | View, manual model choice, last verified update per source, basemap, ski preferences, recent point forecasts and radar budget, with different lifetimes |
 | IndexedDB `luode-live` | [Live cache](dist/live-cache.js) for selected public observations and dated weather images. At most 1,024 entries and 32 MiB of payloads. Prune expired records and evict oldest first on write |

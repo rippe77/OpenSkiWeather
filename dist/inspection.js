@@ -330,7 +330,7 @@ function inspectPointer(event, picked) {
   target.fields = metricFields(inspectionMetrics());
   const known = cache.get(key);
   const now = Date.now();
-  if (known && known.at <= now && known.at >= weatherCache.displaySince(forecastGroup(), now) &&
+  if (known && weatherCache.displayable(forecastGroup(), known.at, now, [ll.lat, ll.lng]) &&
       sampleAt(known.row, stampTime()) >= 0) {
     target.forecast = known.row;
     target.at = known.at;

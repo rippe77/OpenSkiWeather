@@ -9,19 +9,28 @@ const weatherCache = (() => {
     day = 86400000;
   const ageLimit = (key) => (key.startsWith('history-grid-v1/') ? day : lifetime);
   const forecast = /^(?:forecast|elevation)-v1(?:@|\/|$)/;
+  const named = /^(?:forecast|elevation)-v1@([a-z0-9_]+)(?:\/|$)/;
+  // Best Match keeps its unqualified forecast and elevation keys.
+  function coordinates(key) {
+    return key.split('/')[key.startsWith('elevation-') ? 2 : 1]?.split(',').map(Number);
+  }
   // Retention is only for display. A saved value never satisfies a refresh,
   // a supplement, a new offline pack or an in-flight request after cutover.
-  function displaySince(key, now = Date.now()) {
-    return now - (forecast.test(key) ? day : ageLimit(key)) + 1;
+  function displayable(key, at, now = Date.now(), ll) {
+    if (!Number.isFinite(at) || at > now) return false;
+    const age = now - at;
+    if (!forecast.test(key)) return age < ageLimit(key);
+    // Verified intervals range from one to twelve hours. Skip coordinate
+    // parsing and model projections for the common case of recent samples.
+    if (age < 2 * lifetime) return true;
+    if (age >= day) return false;
+    const id = named.exec(key)?.[1];
+    return age < modelRuns.displayAge(id, id ? undefined : ll ?? coordinates(key));
   }
   function since(key, now = Date.now(), ll) {
-    const model = /^(?:forecast|elevation)-v1@([a-z0-9_]+)(?:\/|$)/.exec(key);
+    const model = named.exec(key);
     if (model) return modelRuns.since(model[1], now);
-    if (forecast.test(key)) {
-      // Best Match keeps its original unqualified storage keys.
-      if (!ll) ll = key.split('/')[key.startsWith('elevation-') ? 2 : 1]?.split(',').map(Number);
-      return modelRuns.bestSince(ll, now);
-    }
+    if (forecast.test(key)) return modelRuns.bestSince(ll ?? coordinates(key), now);
     return now - ageLimit(key) + 1;
   }
   function freshAt(key, at, now = Date.now(), ll) {
@@ -105,7 +114,9 @@ const weatherCache = (() => {
       count.onsuccess = () => {
         let remaining = count.result;
         const expired = new Set(old.result);
-        for (const key of hourly.result) if (displaySince(key, now) > now - lifetime) expired.add(key);
+        // Keep the 24 h physical cap. The shorter per-coordinate display
+        // deadlines are checked on read, without decoding rows during pruning.
+        for (const key of hourly.result) if (!forecast.test(key) && ageLimit(key) === lifetime) expired.add(key);
         remaining -= expired.size;
         if (remaining === 0 && count.result) {
           store.clear();
@@ -221,7 +232,8 @@ const weatherCache = (() => {
   // this map, in the same forecast or history time zone and date window.
   function nearby(group, wanted, accept, alive, { memoryOnly, known, includeSaved } = {}) {
     const prefix = group + '/',
-      now = Date.now(), limit = displaySince(group, now);
+      now = Date.now(), limit = now - (forecast.test(group) ? day : ageLimit(group)) + 1;
+    const eligible = includeSaved ? displayable : freshAt;
     const seen = new Set();
     function take(entry) {
       if (
@@ -233,7 +245,7 @@ const weatherCache = (() => {
       )
         return;
       const key = entry.key.slice(prefix.length);
-      if (!wanted(key) || (!includeSaved && !freshAt(entry.key, entry.at, now))) return;
+      if (!wanted(key) || !eligible(entry.key, entry.at, now)) return;
       seen.add(entry.key);
       accept(key, entry);
     }
@@ -344,9 +356,13 @@ const weatherCache = (() => {
     const keepSaved = !force && forecast.test(group) && (preview || mapLabel === 'Forecast map');
     function keep(job, entry) {
       if (!keepSaved || !entry || entry.at <= (saved[job.i]?.at ?? 0)) return;
-      const now = Date.now();
-      if (entry.at <= now && entry.at >= displaySince(group, now) &&
+      if (displayable(job.key, entry.at) &&
           valid(entry.row) && coversFields(entry.row, fields)) saved[job.i] = entry;
+    }
+    // A slow request can cross the display deadline after the first frame.
+    function fallback(i) {
+      const entry = saved[i];
+      return entry && displayable(entry.key, entry.at) ? entry : null;
     }
     for (const job of jobs) {
       const entry = memory.get(job.key);
@@ -386,7 +402,7 @@ const weatherCache = (() => {
     // batch. A partial frame can never satisfy a subsequent full load.
     function showAvailable() {
       if (!preview || signal.aborted) return;
-      const frame = entries.map((entry, i) => entry || saved[i]);
+      const frame = entries.map((entry, i) => entry || fallback(i));
       const available = frame.filter(Boolean);
       if (available.length < Math.min(4, frame.length) || entries.every(Boolean)) return;
       preview(frame.map(e => e?.row ?? null), Math.min(...available.map(e => e.at)), frame.map(e => e?.at));
@@ -500,7 +516,7 @@ const weatherCache = (() => {
     // queues still need the holes to retry, and point loads must reject.
     let stale = 0;
     if (mapLabel === 'Forecast map') {
-      for (const { i } of jobs) if (!entries[i] && saved[i]) {
+      for (const { i } of jobs) if (!entries[i] && fallback(i)) {
         entries[i] = saved[i];
         stale++;
       }
@@ -511,7 +527,7 @@ const weatherCache = (() => {
   return {
     read,
     since,
-    displaySince,
+    displayable,
     freshAt,
     coversFields,
     nearby,

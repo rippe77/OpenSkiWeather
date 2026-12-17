@@ -98,11 +98,21 @@ const modelRuns = (() => {
     const start = r.available + grace;
     return start <= now ? start : r.previous;
   }
+  // Two publication intervals from acquisition, even during a provider
+  // outage. A blend can change as soon as its fastest source updates.
+  function displayAge(id, ll) {
+    if (id) return 2 * (record(id)?.interval ?? hour);
+    const ids = sources(ll);
+    let interval = ids.length ? Infinity : hour;
+    for (const source of ids) interval = Math.min(interval, record(source)?.interval ?? hour);
+    return 2 * interval;
+  }
   // An unchanged run can be late. Bound the extension to one hour beyond
   // its expected replacement, including when a feed stops advancing.
   function since(id, now) {
     const r = record(id), start = ready(r, now);
-    if (start && now - start < 14 * hour && now < r.available + grace + r.interval + hour) return start;
+    if (start && now - start < 14 * hour && now < r.available + grace + r.interval + hour)
+      return Math.max(start, now - 2 * r.interval + 1);
     return Math.max(start, now - hour + 1);
   }
   function bestSince(ll, now) {
@@ -181,5 +191,6 @@ const modelRuns = (() => {
       model.name + ' · Run ' + stamp(r.init);
     return run + (again ? '\nRetry ' : '\nNext check ') + stamp(again || nextCheck(r));
   }
-  return { check, checkSources, since, bestSince, sources, status, release: id => ready(record(id), Date.now()) };
+  return { check, checkSources, since, bestSince, displayAge, sources, status,
+    release: id => ready(record(id), Date.now()) };
 })();

@@ -12,7 +12,7 @@
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '33');
+      url.searchParams.set('reloadShell', '34');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -584,8 +584,33 @@ document.querySelectorAll('[data-group]').forEach(
       $('layersPane').scrollTop = 0;
     }),
 );
+// Expire displayed values locally even when metadata checks are offline,
+// the provider is throttling requests, or the tab has just been restored.
+function expireForecasts() {
+  if (offlineMode) return;
+  const now = Date.now(), group = forecastGroup(), ll = place.slice(2, 4);
+  const redraw = gridDetail.expire(now);
+  const pos = inspection?.forecast && inspection.latlng.wrap();
+  const expiredHover = pos && !weatherCache.displayable(group, inspection.at, now, [pos.lat, pos.lng]);
+  if (expiredHover) Object.assign(inspection, { forecast: null, at: 0, saved: false, failed: true });
+  if (levels.length && !weatherCache.displayable(group, levelsAt, now, ll)) {
+    levels = [];
+    levelNote = 'Elevation forecasts expired';
+    renderLevels();
+  }
+  if (point && !weatherCache.displayable(group, pointAt, now, ll)) {
+    point = null;
+    pointAt = 0;
+    pointNote = 'Point forecast unavailable';
+    pointChanged();
+  } else {
+    if (redraw && !pastMap) drawField();
+    if (redraw || expiredHover) renderInspection();
+  }
+}
 function refresh() {
   if (offlineMode) return refreshOffline();
+  expireForecasts();
   const newHour = hourNow();
   if (hour !== newHour) {
     if (offset) offset -= (newHour - hour) / 3600;
@@ -599,7 +624,9 @@ function refresh() {
 // The metadata requests themselves run only when a relevant source is due.
 const seenRuns = new Map();
 async function checkActiveRun() {
-  if (offlineMode || document.hidden || !navigator.onLine || movingMap) return;
+  if (offlineMode || document.hidden) return;
+  expireForecasts();
+  if (!navigator.onLine || movingMap) return;
   const model = currentModel, selected = place;
   const idsAt = ll => model === modelAtlas.best ? modelRuns.sources(ll) : [model.id];
   const pointIds = idsAt(selected.slice(2, 4));
@@ -687,9 +714,7 @@ function init() {
   fetch('alps-snapshot.json')
     .then((r) => r.json())
     .then((data) => {
-      const now = Date.now();
-      if (!Number.isFinite(data.at) || data.at > now || data.at < weatherCache.displaySince('forecast-v1', now) ||
-          sampleAt(data.point, hour) < 0) return;
+      if (!weatherCache.displayable('forecast-v1', data.at) || sampleAt(data.point, hour) < 0) return;
       seed = data;
       if (currentModel !== modelAtlas.best) return;
       if (!point && locationKey(place) === locationKey(presets[0])) {

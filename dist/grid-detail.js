@@ -38,15 +38,51 @@ const gridDetail = (() => {
   function inView(key, b) {
     return inside(location(key, b), b);
   }
+  function trimRetained(group, now, bounds) {
+    const before = retained.size;
+    for (const [key, entry] of retained) {
+      if (!weatherCache.displayable(group + '/' + key, entry.at, now) || (bounds && !inView(key, bounds)))
+        retained.delete(key);
+    }
+    return retained.size !== before;
+  }
+  // The oldest timestamp on a mixed grid says nothing about adjacent
+  // points. Remove individual nodes and leave holes for the next refresh.
+  function expire(now = Date.now()) {
+    if (offlineMode || !grid) return false;
+    const group = forecastGroup();
+    const trimmed = retainedGroup === group && trimRetained(group, now);
+    let removed = false, oldest = Infinity;
+    for (const [i, row] of grid.nodes.entries()) {
+      if (!row) continue;
+      const at = grid.times?.[i] ?? gridAt;
+      if (weatherCache.displayable(group, at, now, grid.points?.[i])) {
+        oldest = Math.min(oldest, at);
+        continue;
+      }
+      grid.nodes[i] = null;
+      removed = true;
+    }
+    if (!removed && !trimmed) return false;
+    if (removed) grid.partial = true;
+    if (oldest === Infinity && retainedGroup === group) {
+      const fields = gridFields(null);
+      for (const entry of retained.values())
+        if (weatherCache.coversFields(entry.row, fields)) oldest = Math.min(oldest, entry.at);
+    }
+    if (oldest === Infinity) {
+      grid = null;
+      gridAt = 0;
+      if (!pastMap) gridNote = 'Forecast expired';
+    } else grid.at = gridAt = oldest;
+    return true;
+  }
   function mergeMemory(group, b) {
     if (retainedGroup !== group) {
       retainedGroup = group;
       retained.clear();
     }
-    const now = Date.now(),
-      limit = weatherCache.displaySince(group, now);
-    for (const [key, entry] of retained)
-      if (entry.at > now || entry.at < limit || !inView(key, b)) retained.delete(key);
+    trimRetained(group, Date.now(), b);
     weatherCache.nearby(
       group,
       (key) => inView(key, b),
@@ -522,7 +558,8 @@ const gridDetail = (() => {
       retainedGroup = group;
       retained.clear();
     }
-    if (!offlineMode && !pastMap && point && !point.estimated && pointAt >= weatherCache.displaySince(group)) {
+    if (!offlineMode && !pastMap && point && !point.estimated &&
+        weatherCache.displayable(group, pointAt, Date.now(), place.slice(2, 4))) {
       remember(keyOf(place.slice(2, 4)), { at: pointAt, row: point });
     }
     const { items, visible, dx, dy } = collect(surface, b, readNode, offlineMode, group, gridFields(pastMap));
@@ -662,7 +699,8 @@ const gridDetail = (() => {
       Math.min(...Array.from(points.values(), (p) => p.at)),
     );
     surface.times = plan.points.map(ll => points.get(keyOf(ll))?.at);
+    if (!state) surface.points = plan.points;
     return surface;
   }
-  return { setup, prepare, lookup, clear, cancel, refine, cachedSurface, triangulate, sourceTimes };
+  return { setup, prepare, lookup, clear, cancel, refine, cachedSurface, triangulate, sourceTimes, expire };
 })();

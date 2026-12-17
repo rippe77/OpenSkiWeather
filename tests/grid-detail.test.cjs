@@ -433,3 +433,30 @@ test('Expired refinement samples remain visible at quota and are requested again
   controller.abort();
   await pending;
 });
+
+test('Expiry removes individual base and retained samples without erasing younger neighbours', async () => {
+  const a = app(), d = a.gridDetail, plan = a.gridPlan(viewport);
+  const old = a.clock.ms, detail = d.candidates(plan, viewport, 'auto').slice(0, 1);
+  await add(a, group, detail, () => [row(30)]);
+  const base = {...plan, nodes: plan.points.map(() => row(8)), at: old, partial: false,
+    times: plan.points.map((_, i) => old + (i ? 1000 : 0))};
+  a.context.testGrid = base;
+  vm.runInContext('grid=testGrid;gridAt=grid.at', a.context);
+  const count = () => d.collect(base, viewport, r => r, false, group).items.length;
+  assert.equal(count(), plan.points.length + 1);
+  a.clock.ms += 2 * a.weatherCache.lifetime - 1;
+  assert.equal(d.expire(), false);
+  a.clock.ms++;
+  assert.equal(d.expire(), true);
+  assert.equal(base.nodes[0], null);
+  assert.equal(base.partial, true);
+  assert.equal(base.at, old + 1000);
+  assert.equal(count(), plan.points.length - 1);
+  a.clock.ms += 1000;
+  a.context.offlineMode = true;
+  assert.equal(d.expire(), false);
+  assert.ok(base.nodes[1]);
+  a.context.offlineMode = false;
+  assert.equal(d.expire(), true);
+  assert.equal(vm.runInContext('grid', a.context), null);
+});

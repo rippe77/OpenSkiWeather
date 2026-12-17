@@ -522,7 +522,9 @@ let pointRequest,
 // Only use a local, current and complete four-corner neighbourhood as fallback.
 // Rows may be in different time zones so match UTC instants before blending.
 function regionalEstimate() {
-  if (!grid || (!offlineMode && Date.now() - gridAt > 6 * 3600000) || !hasGridTime(grid)) return null;
+  if (!grid || !hasGridTime(grid)) return null;
+  if (!offlineMode && (Date.now() - gridAt > 6 * 3600000 ||
+      !weatherCache.displayable(forecastGroup(), gridAt, Date.now(), place.slice(2, 4)))) return null;
   const [x, y] = world(L.latLng(place[2], place[3]));
   const [west, north, east, south] = grid.bounds,
     dx = (east - west) / (grid.n - 1),
@@ -587,7 +589,7 @@ async function loadPoint(force = false) {
     older = { at: seed.at, row: seed.point };
   if (
     older &&
-    (older.at > Date.now() || older.at < weatherCache.displaySince(forecastGroup()) ||
+    (!weatherCache.displayable(forecastGroup(), older.at, Date.now(), ll) ||
       sampleAt(older.row, hour) < 0 ||
       (older.row.model || 'best_match') !== currentModel.id ||
       !Number.isFinite(older.row.hourly.temperature_2m[sampleAt(older.row, hour)]))
@@ -708,8 +710,8 @@ async function loadGrid(force = false) {
   }
   const b = box(),
     plan = gridPlan(b), fields = gridFields(null);
-  const displaySince = weatherCache.displaySince(forecastGroup());
-  if (grid && (!gridIncludes(grid, fields) || gridAt < displaySince)) grid = null;
+  gridDetail.expire();
+  if (grid && !gridIncludes(grid, fields)) grid = null;
   if (!plan) {
     grid = null;
     gridNote = 'Outside ' + currentModel.name + ' coverage';
@@ -726,7 +728,6 @@ async function loadGrid(force = false) {
     if (seq !== gridSeq || movingMap) return;
     if (saved) {
       grid = saved;
-      grid.points = plan.points;
       grid.preview = true;
       gridAt = saved.at;
       gridNote = 'Updating weather…';
@@ -752,7 +753,7 @@ async function loadGrid(force = false) {
     gridRequest = new AbortController();
     return gridDetail.refine(plan, b, gridRequest.signal);
   }
-  if (!grid && currentModel === modelAtlas.best && seed?.at >= displaySince &&
+  if (!grid && currentModel === modelAtlas.best && seed && weatherCache.displayable(forecastGroup(), seed.at) &&
       covers(seed.grid, b) && hasGridTime(seed.grid)) {
     grid = seed.grid;
     gridAt = seed.at;

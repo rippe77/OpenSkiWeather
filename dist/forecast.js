@@ -317,7 +317,7 @@ async function loadLevels(force = false) {
     renderLevels();
     return;
   }
-  if (levelKey !== k || levelsAt < weatherCache.displaySince(forecastGroup(model))) levels = [];
+  if (levelKey !== k || !weatherCache.displayable(forecastGroup(model), levelsAt, Date.now(), ll)) levels = [];
   levelKey = k;
   levelNote = levels.length ? 'Saved forecasts · Updating…' : 'Loading forecasts…';
   renderLevels();
