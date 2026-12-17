@@ -1,7 +1,7 @@
 'use strict';
 // This worker is installed on demand. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-31';
+const version = 'luode-shell-32';
 const assets = [
   './',
   'openskiweather.svg',
@@ -16,14 +16,15 @@ const assets = [
   'vendor/maplibre-gl.css',
   'vendor/icons.svg',
   'terrain.js?v=27',
-  'inspection.js?v=31',
-  'weather-cache.js?v=30',
-  'api-monitor.js?v=30',
-  'weather.js?v=29',
+  'inspection.js?v=32',
+  'model-runs.js?v=32',
+  'weather-cache.js?v=32',
+  'api-monitor.js?v=32',
+  'weather.js?v=32',
   'relief.js?v=12',
   'analysis-core.js?v=27',
-  'analysis-queue.js?v=30',
-  'analysis-worker.js?v=30',
+  'analysis-queue.js?v=32',
+  'analysis-worker.js?v=32',
   'performance.js?v=31',
   'sun-engines.js?v=30',
   'sun-gpu.js?v=30',
@@ -33,12 +34,12 @@ const assets = [
   'point-analysis.js?v=27',
   'map-link.js?v=30',
   'map.js?v=31',
-  'forecast.js?v=27',
+  'forecast.js?v=32',
   'history.js?v=10',
   'history-map.js?v=23',
   'offline.js?v=27',
   'vendor/delaunator.min.js',
-  'grid-detail.js?v=30',
+  'grid-detail.js?v=32',
   'ski-data.js?v=19',
   'ski-map.js?v=30',
   'models.js?v=23',
@@ -57,7 +58,7 @@ const assets = [
   'vendor/proj4.js?v=10',
   'imagery.js?v=26',
   'map-tools.js?v=19',
-  'app.js?v=31',
+  'app.js?v=32',
 ];
 const absolute = (path) => new URL(path, self.registration.scope).href;
 const urls = new Set(assets.map(absolute));

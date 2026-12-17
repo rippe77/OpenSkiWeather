@@ -314,7 +314,7 @@ function inspectPointer(event, picked) {
   if (pastMap || offlineMode || !currentModel.covers([ll.lat, ll.lng])) return renderInspection();
   target.fields = metricFields(inspectionMetrics());
   const known = cache.get(key);
-  if (known && Date.now() - known.at < 20 * 60000) target.forecast = known.row;
+  if (known && weatherCache.freshAt(forecastGroup(), known.at)) target.forecast = known.row;
   else if (target.fields.length) {
     const delay = Math.max(450, lastLookup + 1100 - Date.now());
     hoverTimer = setTimeout(() => resolveHover(target), delay);

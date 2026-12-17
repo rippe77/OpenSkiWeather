@@ -283,8 +283,9 @@ const apiMonitor = (() => {
     $('apiCacheNote').textContent = weatherCache.persistent()
       ? (cacheCount == null ? 'Up to ' : number(cacheCount) + ' / ') +
         number(weatherCache.maxPoints) +
-        ' points · Forecast 1 h · History grid 24 h'
+        ' points · History grid 24 h'
       : 'Device storage unavailable · Memory only';
+    $('apiModelRun').innerText = offlineMode ? 'Saved area · Manual updates' : modelRuns.status(currentModel);
     if (visibleRevision !== logRevision) {
       renderRows(errorOnly ? errors : filtered);
       visibleRevision = logRevision;

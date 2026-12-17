@@ -22,6 +22,7 @@ let days = [],
   levelRequest,
   levelSeq = 0,
   levelKey = '',
+  levelsAt = 0,
   levelPlace = '',
   levelNote = '';
 function weatherSymbol(c) {
@@ -306,7 +307,12 @@ async function loadLevels(force = false) {
   }
   const model = currentModel,
     k = pointKeyFor(place, model) + '/' + heights.join('/') + '/' + hour;
-  if (!force && k === levelKey && levels.length) {
+  const checking = modelRuns.check(model);
+  if (checking) {
+    await checking;
+    if (seq !== levelSeq) return;
+  }
+  if (!force && k === levelKey && levels.length && weatherCache.freshAt(forecastGroup(model), levelsAt)) {
     renderLevels();
     return;
   }
@@ -317,7 +323,7 @@ async function loadLevels(force = false) {
   const { controller, close } = boundedRequest();
   levelRequest = controller;
   try {
-    const { rows: result } = await weatherCache.read(
+    const { rows: result, at } = await weatherCache.read(
       heights.map(() => [place[2], place[3]]),
       {
         group: modelKey('elevation-v1', model) + '/' + heights.join(','),
@@ -337,6 +343,7 @@ async function loadLevels(force = false) {
     );
     if (seq !== levelSeq) return;
     levels = result;
+    levelsAt = at;
     levelNote = model.name + ' · ' + heights.map((z) => fmt(z) + ' m').join(' / ');
   } catch {
     if (seq === levelSeq) levelNote = 'Elevation forecasts unavailable. Try updating again.';

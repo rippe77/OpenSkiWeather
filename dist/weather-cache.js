@@ -8,6 +8,15 @@ const weatherCache = (() => {
     lifetime = 60 * 60000,
     day = 86400000;
   const ageLimit = (key) => (key.startsWith('history-grid-v1/') ? day : lifetime);
+  // The same inclusive cutoff governs RAM, IndexedDB, selected points,
+  // elevation forecasts and retained samples from a more detailed view.
+  function since(key, now = Date.now()) {
+    const model = /^(?:forecast|elevation)-v1@([a-z0-9_]+)(?:\/|$)/.exec(key);
+    return model ? modelRuns.since(model[1], now) : now - ageLimit(key) + 1;
+  }
+  function freshAt(key, at, now = Date.now()) {
+    return at <= now && at >= since(key, now);
+  }
   const memory = new Map(),
     pending = new Map();
   let db,
@@ -81,12 +90,17 @@ const weatherCache = (() => {
     transaction('points', 'readwrite', (store) => {
       const index = store.index('at');
       const old = index.getAllKeys(IDBKeyRange.upperBound(now - day));
-      const hourly = index.getAllKeys(IDBKeyRange.bound(now - day, now - lifetime, true, false));
+      // Reuse is checked exactly on read. Prune in bulk at the longest
+      // supported model window, without decoding thousands of rows.
+      const oldestRun = now - 14 * lifetime;
+      const older = index.getAllKeys(IDBKeyRange.bound(now - day, oldestRun, true, false));
+      const hourly = index.getAllKeys(IDBKeyRange.bound(oldestRun, now - lifetime, true, false));
       const count = store.count();
       count.onsuccess = () => {
         let remaining = count.result;
         const expired = new Set(old.result);
-        for (const key of hourly.result) if (ageLimit(key) === lifetime) expired.add(key);
+        for (const key of older.result) if (ageLimit(key) === lifetime) expired.add(key);
+        for (const key of hourly.result) if (since(key, now) > now - lifetime) expired.add(key);
         remaining -= expired.size;
         if (remaining === 0 && count.result) {
           store.clear();
@@ -202,7 +216,7 @@ const weatherCache = (() => {
   // this map, in the same forecast or history time zone and date window.
   function nearby(group, wanted, accept, alive, memoryOnly = false, known = () => false) {
     const prefix = group + '/',
-      now = Date.now();
+      now = Date.now(), limit = since(group, now);
     const seen = new Set();
     function take(entry) {
       if (
@@ -210,7 +224,7 @@ const weatherCache = (() => {
         !alive() ||
         !entry.key.startsWith(prefix) ||
         entry.at > now ||
-        now - entry.at >= ageLimit(entry.key)
+        entry.at < limit
       )
         return;
       const key = entry.key.slice(prefix.length);
@@ -221,7 +235,7 @@ const weatherCache = (() => {
     for (const entry of memory.values()) take(entry);
     if (memoryOnly) return;
     return transaction('points', 'readonly', (store) => {
-      const req = store.index('at').getAllKeys(IDBKeyRange.lowerBound(now - ageLimit(prefix)));
+      const req = store.index('at').getAllKeys(IDBKeyRange.lowerBound(limit));
       req.onsuccess = () => {
         if (!alive()) return;
         const keys = req.result.filter(
@@ -268,7 +282,7 @@ const weatherCache = (() => {
     return group + '/' + ll.map((c) => c.toFixed(4)).join(',');
   }
   function fresh(entry, valid) {
-    return entry && entry.at <= Date.now() && Date.now() - entry.at < ageLimit(entry.key) && valid(entry.row);
+    return entry && freshAt(entry.key, entry.at) && valid(entry.row);
   }
   // An explicitly empty column is a provider result. An absent column
   // hasn't been requested yet. Daily summaries share a date-window key.
@@ -372,7 +386,7 @@ const weatherCache = (() => {
         if (cached && coversFields(hit.row, fields)) {
           entries[job.i] = hit;
           stats.memory++;
-        } else if (task) joined.push({ job, task });
+        } else if (task && freshAt(job.key, task.started)) joined.push({ job, task });
         else {
           const need = cached && fields ? fields.filter(f => !hasField(hit.row, f)) : fields;
           if (requested && requested.join() !== need.join()) {
@@ -385,6 +399,7 @@ const weatherCache = (() => {
         }
       }
       if (own.length) {
+        const started = Date.now();
         const task = (async () => {
           const { controller, close } = boundedRequest();
           try {
@@ -394,7 +409,9 @@ const weatherCache = (() => {
               own,
               requested,
             );
-            const at = Date.now();
+            // A response started before cutover cannot overwrite the next run.
+            if (!freshAt(group, started)) throw Error('Forecast run changed');
+            const at = started;
             const result = new Map();
             for (const [i, job] of own.entries()) {
               if (rows[i] == null) continue;
@@ -416,11 +433,12 @@ const weatherCache = (() => {
             return { reason };
           } finally {
             close();
-            for (const job of own) pending.delete(job.key);
           }
         })();
+        task.started = started;
         for (const job of own) pending.set(job.key, task);
         const reply = await task;
+        for (const job of own) if (pending.get(job.key) === task) pending.delete(job.key);
         if (reply.reason) error = reply.reason;
       }
       for (const { job, task } of joined) {
@@ -459,6 +477,8 @@ const weatherCache = (() => {
   }
   return {
     read,
+    since,
+    freshAt,
     coversFields,
     nearby,
     ageLimit,

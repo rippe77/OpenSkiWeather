@@ -1,6 +1,6 @@
 'use strict';
-importScripts('vendor/delaunator.min.js', 'weather-cache.js?v=30', 'weather.js?v=29',
-  'models.js?v=23', 'grid-detail.js?v=30', 'analysis-core.js?v=27', 'mountain-sun.js?v=30');
+importScripts('vendor/delaunator.min.js', 'model-runs.js?v=32', 'weather-cache.js?v=32', 'weather.js?v=32',
+  'models.js?v=23', 'grid-detail.js?v=32', 'analysis-core.js?v=27', 'mountain-sun.js?v=30');
 let lastTerrain;
 self.onmessage = async ({data:{kind,job}}) => {
   try {

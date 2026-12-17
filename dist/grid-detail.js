@@ -44,9 +44,9 @@ const gridDetail = (() => {
       retained.clear();
     }
     const now = Date.now(),
-      ttl = weatherCache.ageLimit(group);
+      limit = weatherCache.since(group, now);
     for (const [key, entry] of retained)
-      if (entry.at > now || now - entry.at >= ttl || !inView(key, b)) retained.delete(key);
+      if (entry.at > now || entry.at < limit || !inView(key, b)) retained.delete(key);
     weatherCache.nearby(
       group,
       (key) => inView(key, b),
@@ -485,7 +485,7 @@ const gridDetail = (() => {
       retainedGroup = group;
       retained.clear();
     }
-    if (!offlineMode && !pastMap && point && !point.estimated && pointAt > Date.now() - ttl) {
+    if (!offlineMode && !pastMap && point && !point.estimated && weatherCache.freshAt(group, pointAt)) {
       remember(keyOf(place.slice(2, 4)), { at: pointAt, row: point });
     }
     const { items, visible, dx, dy } = collect(surface, b, readNode, offlineMode, group, gridFields(pastMap));

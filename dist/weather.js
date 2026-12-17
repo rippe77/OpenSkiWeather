@@ -595,13 +595,20 @@ async function loadPoint(force = false) {
   point = older?.row || null;
   pointAt = older?.at || 0;
   pointNote = older ? 'Saved forecast' : 'Loading point forecast…';
-  if (!force && older && savedLocally && Date.now() >= older.at && Date.now() - older.at < ttl) {
+  const checking = modelRuns.check(currentModel);
+  if (checking) {
+    // Keep a saved point visible while checking the publication time.
+    pointChanged();
+    await checking;
+    if (seq !== pointSeq) return;
+  }
+  if (!force && older && savedLocally && weatherCache.freshAt(forecastGroup(), older.at)) {
     rememberPoint(k, older);
     pointNote = 'Updated';
     pointChanged();
     return;
   }
-  pointChanged();
+  if (!checking) pointChanged();
   const { controller, close } = boundedRequest();
   pointRequest = controller;
   try {
@@ -689,6 +696,11 @@ async function loadGrid(force = false) {
     drawField();
     return;
   }
+  const checking = modelRuns.check(currentModel);
+  if (checking) {
+    await checking;
+    if (seq !== gridSeq || movingMap) return;
+  }
   const b = box(),
     plan = gridPlan(b), fields = gridFields(null);
   if (grid && !gridIncludes(grid, fields)) grid = null;
@@ -705,7 +717,7 @@ async function loadGrid(force = false) {
     !grid.partial &&
     grid.step === plan.step &&
     hasGridTime(grid) &&
-    Date.now() - gridAt < ttl
+    weatherCache.freshAt(forecastGroup(), gridAt)
   ) {
     gridNote = '';
     weatherCache.reuse('Forecast map', grid.nodes.length);

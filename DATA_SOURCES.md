@@ -49,6 +49,8 @@ Use the published GeoJSON downloads for the [rebuild process](https://www.opensk
 
 Forecast data is provided under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). OpenSkiWeather converts units, samples at selected coordinates, interpolates fields, computes accumulations and local-day statistics, and estimates cloud base. Forecast history, radar, raw observations and previous forecast runs are distinct products.
 
+[Model updates](https://open-meteo.com/en/docs/model-updates) provides the initialisation time, API availability and usual update interval for each named model. The browser requests the selected domain's public metadata from `api.open-meteo.com` without coordinates. Open-Meteo exempts these requests from daily and monthly call limits. For GFS Global the app tracks the primary GFS 0.11° grid. Supplemental fields may update at different times. Best Match has no single run identifier.
+
 The [free API terms](https://open-meteo.com/en/terms) and [pricing and call accounting](https://open-meteo.com/en/pricing) apply separately from the data licence.
 
 - Free access is for non-commercial use. Published ceilings are 600 calls per minute, 5,000 per hour, 10,000 per day and 300,000 per month. Leave headroom. Open-Meteo can limit by both application and IP.

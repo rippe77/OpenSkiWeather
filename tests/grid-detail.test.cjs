@@ -47,6 +47,7 @@ function app() {
   });
   const api = vm.runInContext(
     [
+      read('model-runs'),
       read('weather-cache'),
       read('weather'),
       read('models'),

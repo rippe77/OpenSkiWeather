@@ -56,6 +56,7 @@ function fixture() {
   });
   const api = vm.runInContext(
     [
+      read('model-runs'),
       read('weather-cache').replace(/return\s*\{\s*read,/, 'return {pack,unpack,read,'),
       read('weather'),
       read('models'),

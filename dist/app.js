@@ -6,12 +6,13 @@
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       typeof pointAnalysis === 'undefined' || typeof sunOverlay === 'undefined' ||
-      typeof analysisQueue === 'undefined' || typeof deviceSpeed === 'undefined' || !document.getElementById('perfDrag') ||
+      typeof analysisQueue === 'undefined' || typeof deviceSpeed === 'undefined' || typeof modelRuns === 'undefined' ||
+      !document.getElementById('perfDrag') || !document.getElementById('apiModelRun') ||
       !document.getElementById('analysisDialog') || typeof mapLink === 'undefined' || !document.getElementById('shareDialog') ||
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '31');
+      url.searchParams.set('reloadShell', '32');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -594,13 +595,34 @@ function refresh() {
   loadGrid();
   if (!$('historyPanel').hidden) loadHistory();
 }
+// A local wake-up handles the replication delay between ordinary refreshes.
+// The metadata request itself runs only when the selected model is due.
+const seenRuns = new Map();
+async function checkActiveRun() {
+  if (offlineMode || document.hidden || !navigator.onLine || currentModel === modelAtlas.best) return;
+  const model = currentModel;
+  await modelRuns.check(model);
+  if (currentModel !== model || offlineMode || document.hidden || movingMap) return;
+  const release = modelRuns.release(model.id);
+  if (!release || release === seenRuns.get(model.id)) return;
+  seenRuns.set(model.id, release);
+  if ((pointAt && pointAt < release) || (!pastMap && gridAt && gridAt < release)) {
+    if (inspection && !inspection.pinned) closeInspection();
+    loadPoint();
+    if (!pastMap) loadGrid();
+  }
+}
+setInterval(checkActiveRun, 60000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     stopPastPlay();
     stop();
     cancelAnimationFrame(raf);
-  } else if (hour !== hourNow() || Date.now() - pointAt > ttl) refresh();
-  else drawField();
+  } else if (hour !== hourNow() || !weatherCache.freshAt(forecastGroup(), pointAt)) refresh();
+  else {
+    checkActiveRun();
+    drawField();
+  }
 });
 window.addEventListener('online', refresh);
 window.addEventListener('resize', () => {

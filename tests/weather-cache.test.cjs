@@ -18,7 +18,7 @@ function cacheEnvironment() {
     apiMonitor: { mapResult: (v) => stats.push(v) },
   });
   const api = vm.runInContext(
-    read('weather-cache') +
+    read('model-runs') + '\n' + read('weather-cache') +
       '\n' +
       read('weather') +
       '\n' +
