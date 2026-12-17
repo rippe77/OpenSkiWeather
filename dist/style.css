@@ -4319,3 +4319,47 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
   .analysis-row,.analysis-summary {font-size:.78rem;gap:6px}
   .analysis-summary strong {font-size:1.05rem}
 }
+
+/* Device-local sun calculation benchmark */
+#apiViews button { flex: 1 1 auto; padding-inline: 5px; }
+#apiPerformance h3 { margin: 0; font-size: .9rem; }
+#speedChoice, .speed-list .fastest { color: var(--lime); }
+.speed-list { margin-top: 7px; font-size: .81rem; }
+.speed-list > div, .speed-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.speed-list > div { padding: 8px 0; border-top: 1px solid #ffffff19; }
+.speed-list strong { text-align: right; }
+#speedStatus { color: var(--muted); font-size: .78rem; margin: 5px 0 12px; }
+.speed-controls select, #runSpeed {
+  min-height: 36px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: .81rem;
+  background: #11201f;
+  border: 1px solid #59716a;
+}
+.speed-controls select { flex: 1; min-width: 0; width: 0; }
+#runSpeed { color: var(--lime); font-weight: 650; }
+#runSpeed:hover { background: #344a41; }
+@media (max-width: 380px) {
+  #apiViews button { font-size: .73rem; padding-inline: 1px; }
+}
+
+
+#shareDialog { width: min(420px, 94vw); }
+#mapLink {
+  width: 100%;
+  padding: 10px;
+  margin: 6px 0;
+  background: #0c1918;
+  color: var(--fg);
+  border: 1px solid #456159;
+  border-radius: 7px;
+  font: .8rem ui-monospace, monospace;
+}
+#copyLink { margin-top: 12px; width: 100%; padding: 10px; background: var(--lime); color: #11201f; border-radius: 8px; font-weight: 650; }
+.history-open #shareMap, .past-map #shareMap { display: none; }

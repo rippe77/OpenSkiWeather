@@ -27,7 +27,7 @@ function savedView() {
     return view;
   } catch {}
 }
-const previousView = savedView();
+const previousView = mapLink.initial || savedView();
 if (previousView)
   place = presets.find((p) => locationKey(p) === locationKey(previousView.pin)) || previousView.pin;
 function rememberView() {
@@ -473,7 +473,10 @@ function paint(stamp, still = false) {
     if (motionOn && !document.hidden) raf = requestAnimationFrame(paint);
     return;
   }
-  if (!still) advance(Math.min(0.06, (stamp - last) / 1000));
+  if (!still) {
+    advance(Math.min(0.06, (stamp - last) / 1000));
+    deviceSpeed.frame(stamp);
+  }
   last = stamp;
   pctx.clearRect(0, 0, W, H);
   const mono = offlinePack || $('basemap').value === 'mono';
@@ -677,9 +680,10 @@ function end3D() {
   syncTerrain();
   viewportChange();
 }
-function software3D() {
+function software3D(bearing) {
   $('atlas').classList.add('terrain-view');
   relief = new ReliefView();
+  if (Number.isFinite(bearing)) relief.bearing = bearing;
   glLoading = false;
   $('dimension').disabled = false;
   $('dimension').setAttribute('aria-pressed', 'true');
@@ -716,7 +720,7 @@ function bindTerrainEvents() {
     }
   });
 }
-async function toggle3D() {
+async function toggle3D(bearing = -18) {
   if (offlineMode) return;
   if (glReady || relief || glLoading) {
     end3D();
@@ -732,7 +736,7 @@ async function toggle3D() {
     const check = document
       .createElement('canvas')
       .getContext('webgl2', { failIfMajorPerformanceCaveat: true });
-    if (!check) return software3D();
+    if (!check) return software3D(bearing);
     check.getExtension('WEBGL_lose_context')?.loseContext();
     await load3D();
     if (boot !== bootGeneration) return;
@@ -752,7 +756,7 @@ async function toggle3D() {
       center: [c.lng, c.lat],
       zoom: map.getZoom() - 1,
       pitch: +$('tilt').value,
-      bearing: -18,
+      bearing,
       maxPitch: 70,
       minZoom: 1,
       maxZoom: 16,
@@ -813,7 +817,7 @@ async function toggle3D() {
   } catch (err) {
     if (boot !== bootGeneration) return;
     end3D();
-    software3D();
+    software3D(bearing);
   }
 }
 function rotateView(angle) {
@@ -822,7 +826,7 @@ function rotateView(angle) {
     relief.queue();
   } else if (glReady) gl.rotateTo(angle ? gl.getBearing() + angle : 0);
 }
-$('dimension').onclick = toggle3D;
+$('dimension').onclick = () => toggle3D();
 $('leftTurn').onclick = () => rotateView(-30);
 $('rightTurn').onclick = () => rotateView(30);
 $('north').onclick = () => rotateView(0);

@@ -6,11 +6,12 @@
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       typeof pointAnalysis === 'undefined' || typeof sunOverlay === 'undefined' ||
-      typeof analysisQueue === 'undefined' || !document.getElementById('analysisDialog') ||
+      typeof analysisQueue === 'undefined' || typeof deviceSpeed === 'undefined' || !document.getElementById('apiPerformance') ||
+      !document.getElementById('analysisDialog') || typeof mapLink === 'undefined' || !document.getElementById('shareDialog') ||
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '27');
+      url.searchParams.set('reloadShell', '30');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -626,26 +627,31 @@ function init() {
   pointAnalysis.setup();
   setupInspection();
   mapTools.setup();
+  mapLink.setup();
   setupAreas();
   apiMonitor.setup();
+  deviceSpeed.setup();
   gridDetail.setup();
-  skiMap.setup();
+  skiMap.setup(mapLink.skiSetting);
   layerHelp.setup();
   livePanel.setup();
   imageryMap.setup();
-  modelChooser.setup();
+  modelChooser.setup(mapLink.initial?.params.get('m'));
   $('basemap').value = 'mono';
   if (offlineMode) return startOffline();
   try {
     const saved = sessionStorage.getItem('luode-basemap');
     if (Object.hasOwn(bases, saved)) $('basemap').value = saved;
   } catch {}
+  mapLink.restore();
   baseLayer($('basemap').value);
+  if (mapLink.initial) syncTerrain();
   skiMap.refresh();
   imageryMap.sync();
   renderLayers();
   updatePlace(place, false);
   loadGrid();
+  if (mapLink.initial?.camera) toggle3D(mapLink.initial.camera[1]);
   fetch('alps-snapshot.json')
     .then((r) => r.json())
     .then((data) => {

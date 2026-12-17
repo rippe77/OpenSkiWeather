@@ -2,7 +2,7 @@
 
 **Mountain weather for freeriders, worldwide.** Track incoming snow, check the wind at lift opening and compare conditions from valley to summit. Explore terrain in 3D and save the map and forecast before you lose reception.
 
-**We recommend Google Chrome.** We've tested OpenSkiWeather only in Chrome and Chromium.
+**We recommend Google Chrome.** Full browser release checks run in Chromium. Separate performance and fallback checks cover both Chromium and Firefox.
 
 [Run locally](#run-locally) · [Snow and wind](#snow-and-wind) · [Terrain](#terrain-and-ski-maps) · [Models](#choosing-a-model) · [History](#weather-history) · [Live data](#live-data) · [Offline](#offline-on-a-phone) · [API](#cache-and-api-diagnostics) · [Development](#development)
 
@@ -28,6 +28,8 @@ Open [the local map](http://127.0.0.1:8000/). On Windows, replace `python3` with
 **Check your version.** Open **ⓘ** or tap the version in the **API** panel. The hosted app shows the first 12 characters of the Git commit and the build time in your device’s time zone. **Matches server version** means this tab matches the deployed app. If a release failed, both may still show an older commit. Use **Check again** after a deployment and **Reload app** if the versions differ. Saved maps show their cached app version without contacting the server.
 
 ## Map tools
+
+- **Share map** (chain icon) opens a link you can copy. Check the map centre and forecast pin before sharing. The link includes their coordinates, zoom, model, selected forecast hour, basemap, layers, opacity, ski overlays and 3D camera angles when active. The forecast window can change and live imagery opens at its latest available time. The link grants no access to the private beta. It excludes invitations, saved areas and measurements.
 
 - **My location** (arrow) asks the device for a single fix. Use HTTPS or localhost and allow location access in your browser. The map shows the reported accuracy. Online, the location becomes a forecast point and its coordinates go to weather providers. The browser remembers recent points. Tap again to update your position. The crosshair returns to the selected forecast point.
 - **Measure distance** (ruler) lets you tap two or more points without moving the forecast pin. Pan or zoom to continue, choose **Undo** to remove a point and close the tool to clear the path. The total is horizontal distance. It excludes elevation gain and trail bends between taps.
@@ -239,6 +241,9 @@ Open **API** to inspect the last 24 hours in this browser.
 - **Requests** shows attempts, successes and errors. Select a source such as Open-Meteo, RainViewer or FMI. **Errors only** shows up to 20 recent failures for that source. The list includes weather images, station feeds, searches and bulletins. Basemap, terrain and ski tiles are excluded.
 - **Cache** shows reuse on the last base grid, storage by model and live data reused from memory and disk during this page visit. The browser keeps up to 600 recent weather points in memory and targets 24,000 entries across models on disk. Forecasts are reused for one hour and daily history summaries for 24 hours.
 - **Quota** estimates Open-Meteo weather calls remaining over the last minute, hour and day. Other providers have their own limits.
+- **Performance** shows which engine calculates **Sun & shade** and **Sun exposure**. Shortly after startup the app runs a local test on synthetic terrain in the background. It checks JavaScript, WebAssembly, WebGPU and WebGL2 and selects the fastest matching implementation. The result lasts up to 24 hours in the same tab. Use **Run test** to repeat the comparison, or select a verified engine manually for this page. The panel also reports weather animation frames per second, active analysis workers and recent map computation times. The benchmark measures sunlight calculations only.
+
+The test makes no forecast requests. An unavailable GPU or blocked WebAssembly module leaves a JavaScript path. If workers are blocked, the map calculates locally without running the benchmark. Near the forecast quota, background detail requests slow down to protect capacity for navigation and point forecasts. Long hourly series use lossless delta compression when it reduces storage.
 
 Recent radar frames, satellite tiles and selected station feeds can use another 32 MiB on the device. Image reuse is limited to one hour, or six hours for daily products. Station data follows each feed’s refresh interval. A shorter provider expiry takes precedence. Live layers still need a connection to find new frames. Saved offline areas stay separate.
 

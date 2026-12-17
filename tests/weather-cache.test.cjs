@@ -277,3 +277,18 @@ test('A cached map preview preserves holes and never replaces the complete resul
   assert.deepEqual(frames, [[0,1,2,3,null,null,null,null]]);
   assert.deepEqual([...result.rows], [0,1,2,3,4,5,6,7]);
 });
+
+test('Detail pacing slows background batches near the reserve and recovers when the minute clears',async()=>{
+  let now=100000000;
+  const saved=[{key:'busy',at:now,provider:'Weather',weight:370}];
+  const api=vm.runInNewContext(read('api-monitor')+'\napiMonitor',{
+    Date:{now:()=>now},weatherCache:{requests:async()=>saved},
+  });
+  await next();
+  const busy=api.detailQuota(false,2,[],10);
+  assert.equal(busy.budget,50);
+  assert(busy.spacing>0);
+  assert(api.detailQuota(false,2).budget<busy.budget);
+  now+=61000;
+  assert.equal(api.detailQuota(false,2).spacing,0);
+});

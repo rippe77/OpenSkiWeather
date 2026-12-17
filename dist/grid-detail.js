@@ -241,7 +241,8 @@ const gridDetail = (() => {
       // One batch at a time. Recompute the headroom after every batch,
       // including foreground work in other tabs and server cooldowns.
       let wait = 450, partial = false, painted = Date.now(), retry = [], rateLimited = false;
-      const quota = () => apiMonitor.detailQuota(!!state, fields.length, retry);
+      const days = state ? 33 : Math.min(15,Math.ceil(currentModel.hours/24)+8);
+      const quota = () => apiMonitor.detailQuota(!!state, fields.length, retry, days);
       while (missing.length && valid()) {
         if (wait) await delay(wait, signal);
         wait = 200;
@@ -252,7 +253,7 @@ const gridDetail = (() => {
         }
         const cooldown = apiMonitor.paused('Weather');
         if (cooldown) retry = [];
-        let {budget, blocked} = quota();
+        let {budget, blocked, spacing} = quota();
         if (!budget || rateLimited) {
           const wasPaused = note === 'Quota pause';
           note = 'Quota pause';
@@ -277,6 +278,7 @@ const gridDetail = (() => {
         renderStatus();
         const batch = missing.splice(0, Math.min(state ? 10 : 12, budget)).filter(needed);
         if (!batch.length) continue;
+        if (spacing) wait = Math.max(wait,Math.ceil(spacing*batch.length));
         const result = state
           ? await historySamples(batch, signal, state, true, false, true)
           : await forecastSamples(batch, signal, 'Forecast detail', false, currentModel, null, fields);

@@ -24,6 +24,10 @@ The ruler handles map taps until closed so measuring a path leaves the forecast 
 
 ## Preserve detail across zoom levels
 
+Shared forecast views use validated URL fragments. Include only coordinates and display settings. Never include a saved pack, names of private places, access keys or the sender's query string. Opening a view does not change saved ski preferences. Live imagery follows current availability.
+
+Space background batches farther apart as any reserve approaches. Charge shorter forecasts according to the requested days. Store exact deltas of scaled integers when the resulting series and its metadata take less space. Keep the previous array decoder, null values, original precision and expiry dates.
+
 The original report was a patch of roughly **30 m/s wind** disappearing on zoom-out. A coarser grid can skip a known high value, leaving interpolation to smooth over the ridge. The same failure can hide a cold valley or a pocket of fresh snow.
 
 - Reuse fresh, compatible samples across pans, zooms and reloads for **every forecast and history field**. Base mode can reuse finer points. It only turns off new refinement requests.
@@ -43,6 +47,8 @@ Requesting 20 hourly variables at every map point used much of the available quo
 Refine near strong changes only after preserving broad coverage. Use the already requested temperature, snow or wind values at the selected time. Compare wind components so directions either side of north stay close. Keep Auto within 64 additional points and preserve the native grid floor. The [grid tests](../tests/grid-detail.test.cjs) compare a flat field with an isolated peak.
 
 ## Separate snow, sunlight and uncertainty
+
+GPU support alone does not predict speed. A separate worker runs a small synthetic horizon test after startup and compares every cell with the reference implementation. The median of three warm runs includes terrain uploads and readback. Reuse the ranking for at most a day in the current tab. The map can start without waiting. Skip mismatches, timeouts and lost devices and replay on the next verified engine. Preserve the original synchronous path when the worker cannot be started. The benchmark does not change how other layers render. See [engine tests](../tests/sun-engines.test.cjs) and [browser checks](../scripts/check-performance.mjs).
 
 The 72-hour snow indicators use model weather and a bounded lookback. Surface air above freezing is a proxy for thaw. Strong wind with recent cold snow suggests possible transport. Neither measures snow stability. Keep unavailable inputs distinct from dry or calm conditions. A missing wind value must leave a complete snowfall sum intact.
 

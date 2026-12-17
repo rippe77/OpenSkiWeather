@@ -461,7 +461,7 @@ const modelChooser = (() => {
       if (pending === ctl) pending = null;
     }
   }
-  function setup() {
+  function setup(sharedModel) {
     ready = true;
     smallScreen.addEventListener('change', sync);
     for (const id of ['modelButton', 'miniModel', 'historyModel']) $(id).onclick = () => open();
@@ -473,7 +473,7 @@ const modelChooser = (() => {
     });
     if (!offlineMode)
       try {
-        const prior = modelAtlas.byId.get(sessionStorage.getItem(scopedKey));
+        const prior = modelAtlas.byId.get(sharedModel ?? sessionStorage.getItem(scopedKey));
         if (prior?.covers(center()) && prior.covers(place.slice(2, 4))) {
           manual = true;
           set(prior);

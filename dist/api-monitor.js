@@ -243,6 +243,7 @@ const apiMonitor = (() => {
       ' estimated calls left this minute' +
       (last ? ' · Last error ' + providerName(last.provider) + ' · ' + codeText(last) : '');
     if ($('apiPanel').hidden) return;
+    if (!$('apiPerformance').hidden) deviceSpeed.report();
     if (visibleRevision !== logRevision) renderSources(rows);
     const provider = $('apiProvider').value;
     const filtered = provider ? rows.filter(row => row.provider === provider) : rows;
@@ -359,9 +360,9 @@ const apiMonitor = (() => {
   }
   // Keep the foreground reserve. Charge the worst case for the enabled
   // columns, even if a particular batch will only need a supplement.
-  function detailQuota(history, fields = 20, retry = []) {
+  function detailQuota(history, fields = 20, retry = [], days = 15) {
     const windows = usage(Date.now()).windows;
-    const weight = history ? 33 / 14 : Math.max(1, fields / 10) * 15 / 14;
+    const weight = history ? 33 / 14 : Math.max(1, fields / 10) * Math.max(1,days/14);
     const blocked = [];
     const headroom = windows.map((w, i) => {
       const period = ['1 min', '1 h', '24 h'][i];
@@ -373,7 +374,11 @@ const apiMonitor = (() => {
       return left;
     });
     const budget = paused('Weather') ? 0 : Math.max(0, Math.floor(Math.min(...headroom) / weight));
-    return {budget, blocked};
+    // Keep rapid initial coverage. As the reserve approaches, spread
+    // background batches out so navigation and taps can go first.
+    const pressure = Math.min(headroom[0]/140,headroom[1]/600,headroom[2]/1000);
+    const spacing = Math.max(0,1-Math.max(0,pressure))*weight*60000/420;
+    return {budget, blocked, spacing};
   }
   function detailComplete() {
     if (!$('apiPanel').hidden) updateOccupancy();

@@ -52,6 +52,37 @@ const mountainSun = (() => {
   function light(dem,x,y,sun) {
     return trace(dem,Math.floor(x),Math.floor(y),ray(dem,sun));
   }
+  // A point horizon is independent of forecast clouds and solar height.
+  // Reuse only identical sequences of DEM cells, with no angle rounding.
+  const horizons = new WeakMap();
+  function horizonLight(dem,x,y,sun) {
+    if (sun.slope<=0) return 2;
+    x=Math.floor(x);
+    y=Math.floor(y);
+    const here=height(dem,x,y);
+    if (!Number.isFinite(here)) return null;
+    let cache=horizons.get(dem);
+    if (cache?.x!==x || cache?.y!==y) {
+      cache={x,y,angles:new Map()};
+      horizons.set(dem,cache);
+    }
+    const path=ray(dem,{...sun,slope:1});
+    let key='';
+    for (let j=0;j<path.length;j+=3) key+=String.fromCharCode(path[j],path[j+1]);
+    let horizon=cache.angles.get(key);
+    if (!horizon) {
+      let slope=-Infinity, gap=false;
+      for (let j=0;j<path.length;j+=3) {
+        const z=height(dem,x+path[j],y+path[j+1]);
+        if (Number.isFinite(z)) slope=Math.max(slope,(z-here)/path[j+2]);
+        else gap=true;
+      }
+      horizon={slope,gap};
+      if (cache.angles.size>=768) cache.angles.delete(cache.angles.keys().next().value);
+      cache.angles.set(key,horizon);
+    }
+    return horizon.slope>sun.slope ? 0 : horizon.gap ? null : 1;
+  }
   let lastDay;
   function dayBounds(stamp,zone) {
     if (lastDay && lastDay.zone===zone && stamp>=lastDay.start && stamp<lastDay.end) return lastDay;
@@ -70,7 +101,7 @@ const mountainSun = (() => {
     const windows = [];
     for (let from=start; from<end; from+=300) {
       const t = from+150, sun = direction(t,ll);
-      const state = light(dem,x,y,sun);
+      const state = horizonLight(dem,x,y,sun);
       if (state === null) missing+=5;
       if (state === 1) {
         minutes+=5;
@@ -125,7 +156,7 @@ const mountainSun = (() => {
     }
     return indices;
   }
-  function exposureRaster(dem,ll,stamp,bounds,positions,{cols,rows,zone,fullDay,stops,palette}) {
+  function prepareExposure({dem,ll,stamp,bounds,positions,exposure:{cols,rows,zone,fullDay}}) {
     const {data,limit} = schedule(dem,ll,stamp,zone,fullDay);
     const pixels = cells(dem,bounds,positions,cols,rows);
     const n = pixels.length;
@@ -135,16 +166,34 @@ const mountainSun = (() => {
       data.pixels = pixels;
       data.counts = [new Uint8Array(n)];
     }
-    const {counts,rays} = data;
+    const paths = data.rays.slice(data.counts.length-1,limit).filter(Boolean);
+    return {pixels,paths,data,limit};
+  }
+  // The synchronous path and worker use the same projections, schedules
+  // and cumulative totals. Only daylight visibility is interchangeable.
+  function prepare(job) {
+    const {dem,stamp,ll,bounds,cols,rows,positions,shade=true,exposure} = job;
+    const plan = {};
+    if (exposure) plan.exposure = prepareExposure(job);
+    if (shade) {
+      const path = ray(dem,direction(stamp,ll));
+      plan.shade = {pixels:cells(dem,bounds,positions,cols,rows),paths:path ? [path] : []};
+    }
+    return plan;
+  }
+  function exposureRaster(dem,{cols,rows,stops,palette},{pixels,data,limit,codes}) {
+    const n = pixels.length, {counts,rays} = data;
+    let slice = 0;
     while (counts.length<=limit) {
       const path = rays[counts.length-1], prev = counts.at(-1);
       if (!path) { counts.push(prev); continue; }
       const next = new Uint8Array(n);
+      const states = codes?.[slice++];
       for (let i=0; i<n; i++) {
         const p = pixels[i];
         if (p<0 || prev[i]===unknown) { next[i] = unknown; continue; }
-        const code = trace(dem,p%dem.size,Math.floor(p/dem.size),path);
-        next[i] = code==null ? unknown : prev[i]+code;
+        const code = states ? states[i] : trace(dem,p%dem.size,Math.floor(p/dem.size),path);
+        next[i] = code==null || code===unknown ? unknown : prev[i]+code;
       }
       counts.push(next);
     }
@@ -159,23 +208,23 @@ const mountainSun = (() => {
     }
     return {rgba,cols,rows,gaps,painted};
   }
-  function raster({dem,stamp,ll,bounds,cols,rows,positions,shade=true,exposure}) {
+  function raster(job,plan=prepare(job)) {
+    const {dem,cols,rows,exposure} = job;
     const result = {};
-    if (exposure) result.exposure = exposureRaster(dem,ll,stamp,bounds,positions,exposure);
-    if (!shade) return result;
+    if (exposure) result.exposure = exposureRaster(dem,exposure,plan.exposure);
+    if (!plan.shade) return result;
     const rgba = new Uint8ClampedArray(cols*rows*4);
-    const path = ray(dem,direction(stamp,ll));
+    const {pixels,paths:[path],codes} = plan.shade;
     const colours = [[22,44,89,255],[0,0,0,0],[12,22,47,96]];
-    const pixels = cells(dem,bounds,positions,cols,rows);
     let gaps = 0, painted = 0;
     for (let i=0; i<pixels.length; i++) {
       const p = pixels[i];
       if (p===-1) continue;
-      const code = !path ? 2 : p<0 ? null : trace(dem,p%dem.size,Math.floor(p/dem.size),path);
-      if (code == null) gaps++;
+      const code = !path ? 2 : p<0 ? null : codes ? codes[0][i] : trace(dem,p%dem.size,Math.floor(p/dem.size),path);
+      if (code == null || code===unknown) gaps++;
       else { rgba.set(colours[code],4*i); painted++; }
     }
     return {...result,rgba,cols,rows,gaps,painted,night:!path};
   }
-  return {day,direction,light,raster,height,exposureAt};
+  return {day,direction,light,raster,height,exposureAt,prepare,trace,ray};
 })();

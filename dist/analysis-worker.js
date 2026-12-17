@@ -1,13 +1,26 @@
 'use strict';
-importScripts('vendor/delaunator.min.js', 'weather-cache.js?v=23', 'weather.js?v=29',
-  'models.js?v=23', 'grid-detail.js?v=27', 'analysis-core.js?v=27', 'mountain-sun.js?v=29');
+importScripts('vendor/delaunator.min.js', 'weather-cache.js?v=30', 'weather.js?v=29',
+  'models.js?v=23', 'grid-detail.js?v=30', 'analysis-core.js?v=27', 'mountain-sun.js?v=30');
 let lastTerrain;
-self.onmessage = ({data:{kind,job}}) => {
-  if (kind==='shade') {
-    if (job.dem) lastTerrain = job.dem;
-    else job.dem = lastTerrain;
+self.onmessage = async ({data:{kind,job}}) => {
+  try {
+    if (kind==='shade' || kind==='benchmark') {
+      if (typeof sunEngines==='undefined') importScripts('sun-gpu.js?v=30','sun-engines.js?v=30');
+      if (kind==='benchmark') {
+        const results=await sunEngines.benchmark(progress=>self.postMessage({progress}));
+        self.postMessage({results});
+        return;
+      }
+    }
+    if (kind==='shade' || kind==='day') {
+      if (job.dem) lastTerrain=job.dem;
+      else job.dem=lastTerrain;
+    }
+    const result=kind==='shade' ? await sunEngines.render(job) : analyseMountain(kind,job);
+    const buffers=[result.rgba, result.flow, result.exposure?.rgba].filter(Boolean).map(array=>array.buffer);
+    self.postMessage(result,buffers);
+  } catch {
+    // Surface asynchronous errors to the queue so it can replay locally.
+    self.postMessage({analysisFailed:true});
   }
-  const result = analyseMountain(kind,job);
-  const buffers = [result.rgba, result.flow, result.exposure?.rgba].filter(Boolean).map(array => array.buffer);
-  self.postMessage(result,buffers);
 };

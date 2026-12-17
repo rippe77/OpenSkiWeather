@@ -29,7 +29,7 @@ const skiMap = (() => {
     $('skiCredit').hidden = true;
     display = [];
   }
-  function setup() {
+  function setup(sharedSetting) {
     ready = true;
     for (const btn of Object.values(controls)) {
       const key = 'luode-' + btn.id;
@@ -46,6 +46,8 @@ const skiMap = (() => {
         const saved = localStorage.getItem(key);
         if (saved === 'on' || saved === 'off') btn.setAttribute('aria-pressed', String(saved === 'on'));
       } catch {}
+      const shared = sharedSetting?.(btn.id);
+      if (shared !== undefined) btn.setAttribute('aria-pressed',String(shared));
       sync();
       layerHelp.attachHelp(row, name, btn.dataset.help);
       btn.onclick = toggle.onclick = () => {

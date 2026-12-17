@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=28" />
+    <link rel="stylesheet" href="style.css?v=30" />
   </head>
   <body>
     <header>
@@ -142,6 +142,9 @@
             </button>
             <button id="measure" aria-label="Measure distance" title="Measure distance" aria-pressed="false">
               <i data-icon="ruler"></i>
+            </button>
+            <button id="shareMap" aria-label="Share map" title="Share map" aria-haspopup="dialog">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.8 1.8M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.8-1.8"/></svg>
             </button>
           </div>
           <button id="dimension" aria-pressed="false" title="Toggle 3D terrain">
@@ -547,6 +550,7 @@
             <button aria-controls="apiActivity" aria-pressed="true">Requests</button>
             <button aria-controls="apiCache" aria-pressed="false">Cache</button>
             <button aria-controls="apiQuota" aria-pressed="false">Quota</button>
+            <button aria-controls="apiPerformance" aria-pressed="false">Performance</button>
           </div>
         </div>
         <div class="api-content">
@@ -589,6 +593,30 @@
             <p class="api-hint">Images expire after up to 1 h, daily images after 6 h.
               Stations follow their source refresh interval. Saved offline areas stay separate.</p>
           </section>
+          <section id="apiPerformance" hidden>
+            <div class="api-cache">
+              <div class="api-heading">
+                <h3>Sun &amp; shade engine</h3>
+                <strong id="speedChoice"></strong>
+              </div>
+              <div id="speedScores" class="speed-list"></div>
+              <p id="speedStatus" role="status"></p>
+              <div class="speed-controls">
+                <select id="sunMode" aria-label="Sun calculation engine"><option value="auto">Automatic</option></select>
+                <button id="runSpeed">Run test</button>
+              </div>
+            </div>
+            <p class="api-hint">The startup test compares identical terrain on this device. Lower times are faster. Only matching results qualify. Reuse lasts up to 24 h in this tab.</p>
+            <h3>Map activity</h3>
+            <div class="speed-list">
+              <div><span>Renderer</span><strong id="perfRenderer"></strong></div>
+              <div><span>Weather animation</span><strong id="perfFrames"></strong></div>
+              <div><span>Analysis workers</span><strong id="perfWorkers"></strong></div>
+              <div><span>Last weather grid</span><strong id="perfField"></strong></div>
+              <div><span>Last sun map</span><strong id="perfSun"></strong></div>
+            </div>
+            <p class="api-hint">Map times include worker communication. Unavailable engines fall back automatically.</p>
+          </section>
           <section id="apiQuota" hidden>
             <div class="api-heading">
               <h3>Open-Meteo · estimated calls left</h3>
@@ -609,6 +637,15 @@
         </div>
       </aside>
     </main>
+    <dialog id="shareDialog" aria-labelledby="shareTitle">
+      <div class="pane-head"><h2 id="shareTitle">Share map</h2>
+        <button id="closeShare" class="icon" aria-label="Close share dialog"><i data-icon="x"></i></button>
+      </div>
+      <p>Opens the selected forecast hour, model and layers. Live images open at the latest available time.</p>
+      <input id="mapLink" readonly aria-label="Map link" />
+      <p id="shareMessage" role="status"></p>
+      <button id="copyLink" class="primary">Copy link</button>
+    </dialog>
     <dialog id="analysisDialog" aria-labelledby="analysisTitle">
       <div class="pane-head">
         <h2 id="analysisTitle"></h2>
@@ -961,24 +998,26 @@
     <script src="vendor/leaflet.js"></script>
     <script src="terrain.js?v=27"></script>
     <script src="inspection.js?v=29"></script>
-    <script src="weather-cache.js?v=23"></script>
+    <script src="weather-cache.js?v=30"></script>
     <script src="weather.js?v=29"></script>
     <script src="models.js?v=23"></script>
-    <script src="api-monitor.js?v=24"></script>
+    <script src="api-monitor.js?v=30"></script>
     <script src="relief.js?v=12"></script>
     <script src="analysis-core.js?v=27"></script>
-    <script src="mountain-sun.js?v=29"></script>
-    <script src="analysis-queue.js?v=29"></script>
-    <script src="map.js?v=29"></script>
+    <script src="mountain-sun.js?v=30"></script>
+    <script src="analysis-queue.js?v=30"></script>
+    <script src="performance.js?v=30"></script>
+    <script src="map-link.js?v=30"></script>
+    <script src="map.js?v=30"></script>
     <script src="forecast.js?v=27"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=23"></script>
     <script src="offline.js?v=27"></script>
     <script src="vendor/delaunator.min.js"></script>
-    <script src="grid-detail.js?v=27"></script>
+    <script src="grid-detail.js?v=30"></script>
     <script src="ski-data.js?v=19"></script>
-    <script src="ski-map.js?v=19"></script>
-    <script src="model-chooser.js?v=27"></script>
+    <script src="ski-map.js?v=30"></script>
+    <script src="model-chooser.js?v=30"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=27"></script>
     <script src="layer-help.js?v=29"></script>
@@ -991,8 +1030,8 @@
     <script src="live-panel.js?v=18"></script>
     <script src="imagery.js?v=26"></script>
     <script src="map-tools.js?v=19"></script>
-    <script src="sun-overlay.js?v=29"></script>
+    <script src="sun-overlay.js?v=30"></script>
     <script src="point-analysis.js?v=27"></script>
-    <script src="app.js?v=29"></script>
+    <script src="app.js?v=30"></script>
   </body>
 </html>

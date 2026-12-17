@@ -111,6 +111,44 @@ const weatherCache = (() => {
       return () => all.result;
     });
   }
+  // Zigzag deltas favour slowly varying weather series. Zero marks a gap
+  // and leaves the previous value intact. Keep the typed array when the
+  // extra metadata would outweigh the savings.
+  function encodeSeries(values,wide) {
+    const none = wide ? -2147483648 : -32768;
+    const Type = wide ? Int32Array : Int16Array;
+    const fixed = Type.from(values, v => v == null ? none : Math.round(v*100));
+    if (fixed.byteLength < 64) return fixed;
+    const bytes = [];
+    let prev = 0;
+    for (const v of fixed) {
+      if (v === none) { bytes.push(0); continue; }
+      const diff = v-prev;
+      prev = v;
+      let word = diff<0 ? -diff*2 : diff*2+1;
+      while (word>=128) {
+        bytes.push(128 | (word & 127));
+        word >>>= 7;
+      }
+      bytes.push(word);
+    }
+    return bytes.length+32 < fixed.byteLength ? {delta:Uint8Array.from(bytes),length:fixed.length} : fixed;
+  }
+  function decodeSeries(bytes) {
+    const values = [];
+    let prev = 0, word = 0, shift = 0;
+    for (const b of bytes) {
+      word |= (b & 127) << shift;
+      if (b & 128) { shift+=7; continue; }
+      if (!word) values.push(null);
+      else {
+        prev += word & 1 ? word>>>1 : -(word>>>1);
+        values.push(prev/100);
+      }
+      word = shift = 0;
+    }
+    return values;
+  }
   // Compact the large hourly series without changing precision or nulls.
   function pack(entry) {
     if (!entry.row?.hourly) return entry;
@@ -134,11 +172,7 @@ const weatherCache = (() => {
         arrays[field] = values;
         continue;
       }
-      const Wide = values.some((v) => Math.abs(v) > 327);
-      const Type = Wide ? Int32Array : Int16Array;
-      arrays[field] = Type.from(values, (v) =>
-        v == null ? (Wide ? -2147483648 : -32768) : Math.round(v * 100),
-      );
+      arrays[field] = encodeSeries(values,values.some(v=>Math.abs(v)>327));
     }
     return { ...entry, row, arrays };
   }
@@ -149,7 +183,10 @@ const weatherCache = (() => {
     for (const [field, a] of Object.entries(arrays)) {
       if (field === 'time' && Number.isInteger(a.hours))
         hourly.time = Array.from({ length: a.hours }, (_, i) => a.start + 3600 * i);
-      else if (ArrayBuffer.isView(a)) {
+      else if (ArrayBuffer.isView(a?.delta)) {
+        hourly[field] = decodeSeries(a.delta);
+        if (hourly[field].length !== a.length) return;
+      } else if (ArrayBuffer.isView(a)) {
         const none = a.BYTES_PER_ELEMENT === 4 ? -2147483648 : -32768;
         hourly[field] = Array.from(a, (v) => (v === none ? null : v / 100));
       } else hourly[field] = a;

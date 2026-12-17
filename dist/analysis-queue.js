@@ -3,11 +3,15 @@
 // Rapid scrubbing must never build up a long queue of obsolete hours.
 const analysisQueue = (() => {
   const lanes = new Map();
+  const metrics = {};
+  const workerURL = 'analysis-worker.js?v=30';
   function start(lane, task) {
     lane.running = true;
+    const started = Date.now();
     const finish = (result,error) => {
       if (lane.worker) lane.worker.onmessage = lane.worker.onerror = lane.worker.onmessageerror = null;
       lane.running = false;
+      if (!error) metrics[task.kind] = {ms: Date.now()-started, worker: !!lane.worker, engine: result?.engine};
       if (error) task.reject(error);
       else task.resolve(result);
       if (lane.release) return queue.releaseShade();
@@ -27,13 +31,14 @@ const analysisQueue = (() => {
     }
     if (lane.local) return fallback();
     try {
-      lane.worker ??= new Worker('analysis-worker.js?v=29');
-      lane.worker.onmessage = e => finish(e.data);
+      lane.worker ??= new Worker(workerURL);
+      lane.worker.onmessage = e => e.data?.analysisFailed ? fallback() : finish(e.data);
       lane.worker.onerror = e => { e.preventDefault(); fallback(); };
       lane.worker.onmessageerror = fallback;
       const {kind,job} = task;
-      lane.worker.postMessage({kind,job:kind==='shade' && lane.sent===job.dem ? {...job,dem:null} : job});
-      if (kind==='shade') lane.sent = job.dem;
+      const terrain=kind==='shade' || kind==='day';
+      lane.worker.postMessage({kind,job:terrain && lane.sent===job.dem ? {...job,dem:null} : job});
+      if (terrain) lane.sent = job.dem;
     } catch { fallback(); }
   }
   const queue = (kind,job) => new Promise((resolve,reject) => {
@@ -56,5 +61,8 @@ const analysisQueue = (() => {
       lanes.delete('shade');
     } else lane.release = true;
   };
+  queue.workerURL = workerURL;
+  queue.metrics = metrics;
+  queue.workerCount = () => [...lanes.values()].filter(lane=>lane.worker).length;
   return queue;
 })();

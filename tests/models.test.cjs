@@ -326,3 +326,14 @@ test('Boundary gaps keep the valid points of a batch and retry only the missing 
   assert.equal(second.rows[1].model, 'b');
   assert.deepEqual(requested, [2, 1]);
 });
+
+test('Delta packing saves space without losing gaps, zeros or large changes',()=>{
+  const {pack,unpack}=fixture().weatherCache;
+  const time=Array.from({length:360},(_,i)=>1800000000+i*3600);
+  const series=time.map((_,i)=>i===8 ? 28000 : i===9 ? -28000 : i%5 ? (i-180)/100 : null);
+  const entry={key:'series',at:10,row:{hourly:{time,series,zero:time.map(()=>0)}}};
+  const stored=pack(entry);
+  assert(stored.arrays.series.delta.byteLength<time.length*2);
+  assert.equal(stored.arrays.zero.delta.byteLength,time.length);
+  assert.equal(JSON.stringify(unpack(structuredClone(stored))),JSON.stringify(entry));
+});

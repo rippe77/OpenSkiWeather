@@ -277,6 +277,16 @@ async function checkLiveCache(page) {
   assert.equal(await page.locator('#apiCount').innerText(), '2');
   await page.click('[aria-controls="apiCache"]');
   assert.match(await page.locator('#liveHits').innerText(), /1 device/);
+  await page.click('[aria-controls="apiPerformance"]');
+  await page.waitForFunction(()=>!document.getElementById('sunMode').disabled,null,{timeout:21000});
+  const scores=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('luode-sun-speed-v1')).results);
+  assert(Number.isFinite(scores.js.ms) && Number.isFinite(scores.wasm.ms));
+  assert.equal(await page.evaluate(()=>deviceSpeed.engines()[0]),Object.keys(scores)
+    .filter(k=>Number.isFinite(scores[k].ms)).sort((a,b)=>scores[a].ms-scores[b].ms)[0]);
+  await page.selectOption('#sunMode','js');
+  assert.equal(await page.locator('#speedChoice').innerText(),'JavaScript');
+  await page.selectOption('#sunMode','auto');
+  assert(await page.locator('#apiPanel').evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.click('#apiClose');
 }
 
@@ -391,6 +401,7 @@ async function checkAnalysis(page) {
   await page.evaluate(() => sessionStorage.removeItem('luode-view-v1'));
   await page.reload();
   await page.waitForFunction(() => !!document.getElementById('pointAnalysis')?.onclick);
+  await page.waitForFunction(()=>document.getElementById('speedStatus').textContent.includes('this tab'));
   const png = await page.evaluate(() => {
     const tile = document.createElement('canvas');
     tile.width = tile.height = 256;

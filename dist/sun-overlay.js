@@ -3,7 +3,7 @@
 // and reuse a single projected height field across all timeline frames.
 const sunOverlay = (() => {
   const tiles = new Map(), range = 5000;
-  let frame, revision = 0;
+  let frame, pointMosaic, revision = 0;
   async function tile(x,y,z,pack,signal) {
     const n = 2 ** z;
     if (y<0 || y>=n) return;
@@ -81,7 +81,11 @@ const sunOverlay = (() => {
   }
   async function day(ll,stamp,zone,h,signal) {
     const latlng = L.latLng(...ll), pos = world(latlng);
-    const dem = await mosaic([...pos,...pos],ll,signal);
+    const key=ll.join('/');
+    const saved=pointMosaic?.key===key && pointMosaic.pack===offlinePack;
+    const dem = saved ? pointMosaic.dem : await mosaic([...pos,...pos],ll,signal);
+    signal.throwIfAborted();
+    if (!saved && dem.heights.every(Number.isFinite)) pointMosaic={key,dem,pack:offlinePack};
     const [x,y] = pixel(dem,latlng);
     return analysisQueue('day',{dem,x,y,stamp,ll,zone,h});
   }
@@ -145,7 +149,8 @@ const sunOverlay = (() => {
       map.attributionControl?.addAttribution(demCredit);
       sunNote = 'Loading terrain…';
     }
-    const selection = [stamp,shade,exposure?.zone,exposure?.fullDay].join('/');
+    const engines = deviceSpeed.engines();
+    const selection = [stamp,shade,exposure?.zone,exposure?.fullDay,engines].join('/');
     if (frame.selection===selection && frame.view===view) return;
     Object.assign(frame,{selection,view});
     const id = ++revision;
@@ -157,7 +162,7 @@ const sunOverlay = (() => {
         sunNote = 'Calculating sun exposure…';
         activity();
       }
-      const result = await analysisQueue('shade',{dem,stamp,ll:frame.ll,bounds,cols,rows,positions:view?.positions,shade,exposure});
+      const result = await analysisQueue('shade',{dem,stamp,ll:frame.ll,bounds,cols,rows,positions:view?.positions,shade,exposure,engines});
       if (id!==revision || !result) return;
       if (shade) paint(canvas,result);
       if (showExposure) paint(daily,result.exposure);
