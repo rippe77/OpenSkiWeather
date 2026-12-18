@@ -67,7 +67,7 @@ class ReliefView {
       if (!touches.has(e.pointerId)) return;
       if (touches.size === 2 && spread) {
         const d = Math.round(Math.log2(distance() / spread));
-        if (d && isFinite(d)) map.setZoom(Math.max(2, Math.min(17, map.getZoom() + d)), { animate: false });
+        if (d && isFinite(d)) map.setZoom(map.getZoom() + d, { animate: false });
         spread = null;
       }
       touches.delete(e.pointerId);
@@ -147,7 +147,7 @@ class ReliefView {
     const token = ++this.serial,
       key = displayedBase();
     const valid = () => token === this.serial && relief === this;
-    const z = Math.min(bases[key][1], 17, map.getZoom()),
+    const z = Math.min(bases[key][1], terrainData.maxZoom, map.getZoom()),
       tiles = 2 ** z;
     const center = map.project(map.getCenter(), z);
     const span = (light3D ? 440 : 640) / 2 ** (map.getZoom() - z);

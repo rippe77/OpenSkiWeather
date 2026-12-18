@@ -2,6 +2,7 @@
 // A fragment describes a view, never an invitation or a saved area.
 // Accept numeric coordinates and known controls only, no remote labels.
 const mapLink = (() => {
+  const maxZoom = 20;
   function pair(value,maxLat=85.0511,maxLon=180) {
     if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(value)) return;
     const [a,b]=value.split(',').map(Number);
@@ -12,7 +13,7 @@ const mapLink = (() => {
     const params=new URLSearchParams(hash.slice(1));
     const center=pair(params.get('map')), pin=pair(params.get('pin'));
     const zoom=Number(params.get('z'));
-    if (!center || !pin || !Number.isInteger(zoom) || zoom<2 || zoom>17) return;
+    if (!center || !pin || !Number.isInteger(zoom) || zoom<2 || zoom>maxZoom) return;
     const camera=pair(params.get('cam'),70,360);
     return {center,zoom,pin:['Map point','Shared view',...pin],params,
       camera:camera && camera[0]>=0 ? camera : null};
@@ -113,5 +114,5 @@ const mapLink = (() => {
       }
     };
   }
-  return {parse,initial,create,setup,restore,skiSetting};
+  return {parse,initial,create,setup,restore,skiSetting,maxZoom};
 })();

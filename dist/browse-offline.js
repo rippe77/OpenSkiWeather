@@ -155,7 +155,9 @@ const browseOffline = (() => {
       const cells = new Set();
       for (const key of keys) {
         const [type,level,x,y] = key.split('/');
-        if (type === 'ski' || +level < z-5 || +level > z) continue;
+        const detail = +level + (type === 'mapterhorn' ? 1 : 0);
+        const terrainZoom = Math.min(z, terrainData.maxZoom);
+        if (type === 'ski' || detail < terrainZoom-5 || detail > terrainZoom) continue;
         const cell = [level,x,y].join('/');
         if (cells.has(cell)) continue;
         cells.add(cell);
@@ -179,7 +181,7 @@ const browseOffline = (() => {
         if (!pastMap && sampleAt(entry.row,stampTime())<0) return;
         const [lat,lng] = key.split(',').map(Number);
         if (samples++ < 900) L.circleMarker([lat,lng+360*Math.round(centre-(lng+180)/360)],
-          {radius:3,color:'#112a32',weight:1,fillColor:'#85edff',fillOpacity:1,interactive:false}).addTo(overlay);
+          {radius:smallScreen.matches ? 2 : 3,color:'#112a32',weight:1,fillColor:'#85edff',fillOpacity:1,interactive:false}).addTo(overlay);
       },valid,{includeSaved:true,diskOnly:true});
       if (valid()) label.textContent = 'Zoom ' + z + ' · ' + samples + ' cached samples · ' + currentModel.name;
     } catch { if (valid()) label.textContent = 'Storage unavailable'; }

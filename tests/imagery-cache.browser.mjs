@@ -41,6 +41,8 @@ export async function checkImageryCache(page,fixture) {
   let requests=0;
   await page.route(route,r=>{
     requests++;
+    // Missing Esri imagery can give a 404 with no CORS headers.
+    if (r.request().url().includes('/tile/19/')) return r.abort('failed');
     return r.fulfill({...fixture,headers:{...fixture.headers,'Cache-Control':'public, max-age=86400'}});
   });
   await page.selectOption('#basemap','imagery',{force:true});
@@ -81,6 +83,14 @@ export async function checkImageryCache(page,fixture) {
   await ready();
   assert.equal(requests,count);
   await connection(true);
+  await ready();
+  await page.evaluate(()=>map.setZoom(20,{animate:false}));
+  await ready();
+  assert.deepEqual(await page.evaluate(()=>[
+    map.getZoom(),mapLink.parse(new URL(mapLink.create()).hash).zoom,
+    base.canvases().some(el=>el.coarse===true),
+  ]),[20,20,true]);
+  await page.evaluate(z=>map.setZoom(z,{animate:false}),zoom);
   await ready();
   await page.selectOption('#basemap','mono',{force:true});
   await page.unroute(route);

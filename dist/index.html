@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=40" />
+    <link rel="stylesheet" href="style.css?v=44" />
   </head>
   <body>
     <header>
@@ -709,7 +709,7 @@
         <button data-analysis="day">Sun &amp; shade</button>
       </div>
       <section id="analysisBody" aria-live="polite"></section>
-      <small id="analysisCredit">Terrain from <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen &amp; sources</a></small>
+      <small id="analysisCredit">Terrain from <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen &amp; sources</a> and <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn &amp; sources</a></small>
     </dialog>
     <dialog id="readoutDialog" aria-labelledby="readoutTitle" aria-describedby="readoutHelp">
       <div class="pane-head">
@@ -1032,6 +1032,16 @@
       <button id="aboutSki">Lifts, pistes, routes and map credits</button>
       <h3>Terrain</h3>
       <p>
+        Tap the map or hover to see the elevation source. At close zooms the app also uses
+        <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn &amp; sources</a>.
+        These include Finland’s 2 m elevation model (National Land Survey of Finland 2025, via GeoCubes,
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>),
+        Sweden, the Alps, Pyrenees and Tatras, and parts of North America and New Zealand.
+        Check <a href="https://mapterhorn.com/coverage" target="_blank" rel="noopener">regional coverage</a>.
+        Grid spacing describes horizontal sampling. It does not measure height accuracy.
+        Zoom 20 can enlarge the last available image or terrain grid.
+      </p>
+      <p>
         Shaded relief, elevation, slope and aspect use
         <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener"
           >Mapzen Terrain Tiles</a
@@ -1064,15 +1074,16 @@
     <script src="vendor/leaflet.js"></script>
     <script src="device-store.js?v=43"></script>
     <script src="terrain.js?v=37"></script>
-    <script src="terrain-cache.js?v=39"></script>
-    <script src="terrain-data.js?v=38"></script>
+    <script src="terrain-cache.js?v=44"></script>
+    <script src="terrain-coverage.js?v=44"></script>
+    <script src="terrain-data.js?v=44"></script>
     <script src="inspection.js?v=37"></script>
     <script src="model-runs.js?v=34"></script>
     <script src="weather-cache.js?v=38"></script>
     <script src="weather.js?v=38"></script>
     <script src="models.js?v=23"></script>
     <script src="api-monitor.js?v=39"></script>
-    <script src="relief.js?v=43"></script>
+    <script src="relief.js?v=44"></script>
     <script src="analysis-core.js?v=27"></script>
     <script src="mountain-sun.js?v=30"></script>
     <script src="analysis-queue.js?v=35"></script>
@@ -1080,13 +1091,13 @@
     <script src="satellite-data.js?v=40"></script>
     <script src="satellite-cache.js?v=42"></script>
     <script src="satellite.js?v=42"></script>
-    <script src="photo-tiles.js?v=43"></script>
-    <script src="map-link.js?v=40"></script>
-    <script src="map.js?v=43"></script>
+    <script src="photo-tiles.js?v=44"></script>
+    <script src="map-link.js?v=44"></script>
+    <script src="map.js?v=44"></script>
     <script src="forecast.js?v=34"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=23"></script>
-    <script src="offline.js?v=38"></script>
+    <script src="offline.js?v=44"></script>
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=38"></script>
     <script src="ski-data.js?v=38"></script>
@@ -1106,7 +1117,7 @@
     <script src="map-tools.js?v=40"></script>
     <script src="sun-overlay.js?v=37"></script>
     <script src="point-analysis.js?v=27"></script>
-    <script src="browse-offline.js?v=43"></script>
-    <script src="app.js?v=43"></script>
+    <script src="browse-offline.js?v=44"></script>
+    <script src="app.js?v=44"></script>
   </body>
 </html>

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const script = name => fs.readFileSync(__dirname + '/../dist/' + name + '.js', 'utf8');
-const layers = ['terrain', 'weather', 'terrain-data'].map(script).join('\n');
+const layers = ['terrain', 'weather', 'terrain-coverage','terrain-data'].map(script).join('\n');
 const point = (lat, lng) => ({lat, lng, wrap() { return this; }});
 const solid = value => ({heights: new Float32Array(65536).fill(value)});
 const signal = () => new AbortController().signal;
@@ -73,19 +73,103 @@ test('Sparse Japanese coverage falls through without converting NoData into sea 
 });
 
 test('Alpine and Norwegian tiles request bounded grids in metric Web Mercator', async () => {
-  const {data,calls} = fixture(() => solid(1000));
+  const {data,calls} = fixture(name => name==='mapterhorn' ? null : solid(1000));
   for (const location of [point(45.902,6.884),point(69.581,20.218),point(67.8,24.8)]) {
     const tile = data.point(location);
     await tile.load(signal());
   }
-  const [fr,no,fi] = calls.map(entry => new URL(entry.url));
+  const [fr,no] = calls.filter(r=>!r.key.startsWith('mapterhorn/')).map(entry => new URL(entry.url));
+  assert.equal(calls[0].key.split('/')[1],'17');
+  const fi = new URL(calls.find(r=>r.key.startsWith('mapterhorn/14/9320/')).url);
   assert.equal(fr.hostname,'data.geopf.fr');
   assert.equal(fr.searchParams.get('CRS'),'EPSG:3857');
   assert.equal(fr.searchParams.get('BBOX'),'766204.77153,5764574.92515,766816.26776,5765186.42138');
   assert.equal(no.hostname,'hoydedata.no');
   assert.equal(no.searchParams.get('size'),'256,256');
   assert.equal(no.searchParams.get('bboxSR'),'3857');
-  assert.equal(fi.hostname,'s3.amazonaws.com');
+  assert.equal(fi.hostname,'tiles.mapterhorn.com');
+  assert.match(fi.pathname,/^\/14\/\d+\/\d+\.webp$/);
+});
+
+const wide = value => ({heights:new Float32Array(512*512).fill(value)});
+
+test('Regional terrain is bounded by the camera and uses the same native WebP for all four quadrants',async()=>{
+  const tile = wide(0);
+  for (let i=0;i<tile.heights.length;i++) tile.heights[i] = Math.floor(i/512)*10+i%512;
+  const {data,calls}=fixture(name=>name==='mapterhorn' ? tile : solid(-4));
+  const x=9323,y=3947;
+  for (const z of [11,13,14,15,18,19]) {
+    const factor=2**(z-14);
+    await data.get({z,x:Math.floor(x*factor),y:Math.floor(y*factor)});
+  }
+  assert.deepEqual(calls.map(r=>r.key.split('/').slice(0,2).join('/')),[
+    'global/11','mapterhorn/12','mapterhorn/13','mapterhorn/14','mapterhorn/14','mapterhorn/14',
+  ]);
+  for (let j=0;j<2;j++) for(let i=0;i<2;i++) {
+    const part=await data.get({z:15,x:x*2+i,y:y*2+j});
+    assert.equal(part.heights.length,65536);
+    assert.equal(part.heights[0],256*(i+10*j));
+    assert.equal(part.heights.at(-1),256*(i+10*j)+255*11);
+    assert.equal(part.blob,undefined);
+    assert.equal(calls.at(-1).url,'https://tiles.mapterhorn.com/14/9323/3947.webp');
+  }
+  const zoomed=await data.get({z:16,x:x*4+2,y:y*4+1});
+  assert.equal(zoomed.heights[0],255.75+10*127.75);
+});
+
+test('A point straddling four WebPs uses the correct 512 pixel stride and native ground spacing',async()=>{
+  const x=9323, y=3947, n=2**14;
+  const lat=Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI;
+  const {data,calls}=fixture((name,z,i,j)=>{
+    assert.equal(name,'mapterhorn');
+    const values=wide(NaN);
+    values.heights[(j<y ? 511*512 : 0)+(i<x ? 511 : 0)]=(i-x)*10+(j-y)*20;
+    return values;
+  });
+  const tile=data.point(point(lat,x*360/n-180));
+  const reading=tile.sample(await tile.load(signal()));
+  assert.equal(calls.length,4);
+  assert.equal(reading.source,'Mapterhorn');
+  assert(Math.abs(reading.elevation+15)<1e-6);
+  assert.equal(Math.round(reading.metres*10),18);
+  assert.equal(Math.round(reading.aspect),333);
+});
+
+test('A lossy photo must not enter the elevation cache',async()=>{
+  const {data,calls}=fixture(()=>wide(0));
+  await data.point(point(67.7837,24.8594)).load(signal());
+  const lossy=new Blob(['RIFF0000WEBPVP8 '],{type:'image/webp'});
+  await assert.rejects(calls[0].decode(lossy),/lossless WebP/);
+  await assert.rejects(calls[0].restore(lossy),/lossless WebP/);
+});
+
+test('Missing fine tiles step down in the regional archive before Mapzen, including offline',async()=>{
+  for (const online of [true,false]) {
+    const {calls,data}=fixture((name,z)=>name==='mapterhorn' && +z===14 ? wide(681) : null,online);
+    const tile=data.point(point(47.133,10.26));
+    const reading=tile.sample(await tile.load(signal()));
+    assert.equal(reading.elevation,681);
+    assert.equal(reading.source,'Mapterhorn');
+    assert.deepEqual(calls.map(r=>r.key.split('/')[1]),['17','16','15','14']);
+  }
+  const {data}=fixture(name=>name==='global'?solid(350):wide(NaN));
+  const tile=data.point(point(67.7837,24.8594));
+  const reading=tile.sample(await tile.load(signal()));
+  assert.equal(reading.source,'Mapzen');
+  assert.equal(reading.elevation,350);
+});
+
+test('The regional archive index includes major ski ranges and leaves uncovered regions on Mapzen',async()=>{
+  for(const [lat,lon] of [[67.57,24.22],[66.16,29.153],[67.02,27.23],[68.43,27.43],[63.3,28.01],
+    [63.43,13.079],[46.015,7.743],[47.13,10.26],[46.54,12.13],[42.67,0.93],[49.25,19.93],[48.94,19.58],
+    [39.62,-106.373],[50.06,-122.96],[60.97,-149.1],[-43.49,171.55],[-36.5,148.3]]) {
+    const {data}=fixture(name=>name==='mapterhorn'?wide(848):null);
+    const sample=data.point(point(lat,lon));
+    assert.equal(sample.sample(await sample.load(signal())).source,'Mapterhorn',lat+','+lon);
+  }
+  const {calls,data}=fixture(()=>solid(890));
+  await data.point(point(-41.16,-71.44)).load(signal());
+  assert.equal(calls[0].key.split('/')[0],'global');
 });
 
 const fixtureSource = key => ({
@@ -152,6 +236,35 @@ test('A provider pause applies across tiles and no-store responses stay out of m
   assert.equal(await api.get(fixtureSource('b'),signal()),'ok');
   assert.equal(api.peek('b'),undefined);
   assert.equal(calls,2);
+});
+
+test('A regional outage skips repeated zoom requests but preserves cached tiles and other hosts',async()=>{
+  const src=key=>({...fixtureSource(key),optional:true,url:'https://tiles.mapterhorn.com/'+key});
+  let count=0;
+  const {api,advance}=cache(async()=>{
+    count++;
+    if (count===2) throw new TypeError('Network unavailable');
+    return new Response('ok');
+  });
+  assert.equal(await api.get(src('a'),signal()),'ok');
+  assert.equal(await api.get(src('b'),signal()),null);
+  assert.equal(await api.get(src('c'),signal()),null);
+  assert.equal(await api.get(src('a'),signal()),'ok');
+  assert.equal(count,2);
+  assert.equal(await api.get(fixtureSource('global'),signal()),'ok');
+  advance(31000);
+  assert.equal(await api.get(src('c'),signal()),'ok');
+  assert.equal(count,4);
+});
+
+test('Decoded WebP terrain stays within the former 48 small tiles of memory',async()=>{
+  const {api}=cache(async()=>new Response('ok'));
+  for (let i=0;i<13;i++) {
+    await api.get({...fixtureSource('m'+i),decode:async blob=>({blob,value:wide(i)})},signal());
+  }
+  assert.equal(api.peek('m0'),undefined);
+  assert.equal(api.peek('m1').heights[0],1);
+  assert.equal(api.peek('m12').heights[0],12);
 });
 
 test('An unloaded Leaflet tile stays silent while MapLibre cancellation settles its promise', async () => {

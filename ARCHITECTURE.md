@@ -58,6 +58,8 @@ After a cacheable image is visible, `imagery.js` works outward through the selec
 
 [Terrain data](dist/terrain-data.js) serves Leaflet, both 3D renderers, [sun analysis](dist/sun-overlay.js), inspections and offline downloads. Map requests use the display zoom capped by source. Large sun mosaics and offline areas have their own bounded, coarser grids. Source PNGs stay compressed on disk. IGN float grids and Kartverket GeoTIFFs are converted to Terrarium PNG. The decoder for Norwegian grids loads on demand. A fallback never replaces the missing provider's data in storage.
 
+One [Mapterhorn](https://mapterhorn.com/data-access) 512 px WebP at zoom n covers four 256 px display tiles at n + 1. Cache its original bytes once under the provider coordinates. The decoded height grid counts four times toward the 12 MiB memory limit. Leaflet, MapLibre and saved areas receive 256 px crops or resampled grids. The camera reaches zoom 20 while the terrain grid stops at 18. The [regional index](dist/terrain-coverage.js) records a search ceiling per zoom 6 archive. To refresh it, download [download_urls.json](https://download.mapterhorn.com/download_urls.json) outside the repository and run `node scripts/build-terrain-coverage.mjs /path/to/download_urls.json`. Bump the asset and shell versions after a change.
+
 The [point readout](dist/inspection.js) starts on tap or after a 200 ms hover. It samples a small neighbourhood at a fixed source zoom, even across tile edges. Bilinear interpolation uses pixel centres. The local gradient yields slope and downhill aspect. A missing corner triggers the next source for the whole neighbourhood. Offline reads use only saved blobs. Terrain adds no forecast fields or weather requests.
 
 | Store | Contents and lifetime |

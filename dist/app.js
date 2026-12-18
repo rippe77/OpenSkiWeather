@@ -6,7 +6,7 @@
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       typeof pointAnalysis === 'undefined' || typeof sunOverlay === 'undefined' ||
-      typeof terrainData === 'undefined' || typeof terrainCache === 'undefined' || typeof deviceStore === 'undefined' ||
+      typeof terrainCoverage === 'undefined' || typeof terrainData === 'undefined' || typeof terrainCache === 'undefined' || typeof deviceStore === 'undefined' ||
       typeof photoTiles === 'undefined' || typeof scenes === 'undefined' || typeof sentinel === 'undefined' ||
       typeof sceneCache === 'undefined' || !document.getElementById('sceneWinter') ||
       !sunOverlay.pointTile || !document.getElementById('readElevation') || !document.getElementById('readDem') ||
@@ -16,7 +16,7 @@
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '40');
+      url.searchParams.set('reloadShell', '44');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');

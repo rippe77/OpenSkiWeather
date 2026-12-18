@@ -121,12 +121,35 @@ Winter map saves space by compressing viewed Sentinel-2 colour blocks in the bac
 
 *Brévent–Flégère, France. Hover over a piste or tap it to pin the reading. Here the card identifies Nants, its mapped grade and the terrain and weather at that point.*
 
-- **Terrain detail** follows the map zoom. The app uses Mapzen worldwide, with regional data where covered in Japan, the French Alps and Pyrenees, and mainland Norway. In Japan the map starts using GSI at zoom 12 and requests finer GSI grids from zoom 15. IGN France and Kartverket start at zoom 14. A tap or settled hover looks up just the selected point at the finest supported grid. The slope and aspect in the card can therefore differ from a zoomed-out layer. Pixel spacing varies with latitude. The underlying survey may be coarser.
+- **Zoom** reaches level 20 in 2D and 3D. A feature appears eight times larger than at level 17. Each layer stops downloading at its native limit. Further zoom enlarges the available pixels. If a detailed Esri satellite image is missing, the map can crop a wider view of the same location.
+- **Terrain detail** follows the map zoom. Tap or hover to see the elevation and its source. Point readings use the finest available grid supported for that location, even on a zoomed-out map. The slope and aspect in the card can therefore differ from the visible layer. A temporary estimate from the map is marked with ≈.
 - **Slope angle** shades terrain from 30° in five-degree bands, with a final band at 45° and above. **Slope aspect** shows the downhill direction for slopes of at least 5°. The 3D view exaggerates height by 15%. Angle calculations use the original elevations. Short steep sections can disappear between samples.
 - Open **Layers → Terrain** and tap the name or the **+** beside **Lifts**, **Pistes**, **Freeride** or **Ski touring**. A check mark shows each active layer. Your choices stay visible on the map when you return to Weather or Snow. Zoom in for station markers, route names and smaller features. **Ski map legend** compares European, North American and Japanese piste grades. Grey indicates an unknown grade.
 - **Freeride** shows orange dashed routes and shaded areas. **Ski touring** uses purple, including on shared sections. Both start off and remember your selection. Touring routes may mark ascents only. Check local access, closures and avalanche bulletins before heading out.
 - Tap a route line or area and choose **Route description** to read the original text. Most features have no written description. **Route details** still shows available elevations and, for lines, the horizontal length of the selected section. A section may cover only part of a trip. Online, you can also open OpenSkiMap and any linked websites.
 - The [ski map snapshot](dist/ski/index.json) contains 30,778 lifts, 104,604 lines and 12,781 polygons. The app loads regional files as needed. Coverage varies and the data contains no live lift status.
+
+<details>
+<summary>Elevation sources and ski area coverage</summary>
+
+[Mapterhorn](https://mapterhorn.com/) combines public elevation surveys. The app uses its regional grids from zoom 13. It also reads national services directly in Japan (GSI from zoom 12), the French Alps and Pyrenees (IGN from zoom 14) and mainland Norway (Kartverket from zoom 14). [Mapzen](https://registry.opendata.aws/terrain-tiles/) supplies worldwide terrain. Where regional grids run out, global data may miss ridges, gullies and short steep sections.
+
+| Region | Nominal horizontal spacing of available sources |
+| --- | --- |
+| Finland | National Land Survey of Finland 2 m via GeoCubes and Mapterhorn, including Lapland and the eastern ski areas |
+| Sweden, Norway | Lantmäteriet and Kartverket 1 m where available on the mainland |
+| Iceland, Scotland | 10 m in Iceland, local 1 m surveys in Scotland |
+| Alps | Austria and Bavaria 1 m, Switzerland 0.5–2 m, France 0.5–5 m, northern Italy 2–10 m, Slovenia around 1 m |
+| Pyrenees | Spain 2 m with some 0.5 m surveys, France 0.5–5 m |
+| Central Europe and the Tatras | Slovakia 1 m, Poland 1–5 m, Czechia 5 m, parts of Romania 0.5 m |
+| USA, Canada | USGS 10 m and regional 1 m, Canadian HRDEM 2 m where available |
+| Japan | GSI 1, 5 or 10 m depending on survey coverage |
+| New Zealand, Australia | Regional 1 m in New Zealand, 5 m in Australia and 2 m in parts of Tasmania |
+| Elsewhere | Mapzen with variable source detail and a global Mapterhorn backup based on Copernicus GLO-30 |
+
+These are source grid spacings. The delivered pixel spacing depends on latitude, zoom and coverage. For example, a 512 px tile at provider zoom 14 near Levi samples the 2 m Finnish model about every 1.8 m. Interpolation adds no survey detail. Vertical error varies with source and terrain. Check the [coverage map](https://mapterhorn.com/coverage), [source licences](https://mapterhorn.com/attribution) and [provider register](DATA_SOURCES.md#maps-and-terrain).
+
+</details>
 
 <details>
 <summary>See which way the slopes above Les Praz face</summary>

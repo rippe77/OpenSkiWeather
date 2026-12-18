@@ -13,7 +13,7 @@ function savedView() {
       !view ||
       !Number.isInteger(view.zoom) ||
       view.zoom < 2 ||
-      view.zoom > 17 ||
+      view.zoom > mapLink.maxZoom ||
       !Array.isArray(view.center) ||
       !valid(...view.center) ||
       !Array.isArray(view.pin) ||
@@ -46,7 +46,7 @@ const map = L.map('map', {
   center: previousView?.center || [place[2], place[3]],
   zoom: previousView?.zoom ?? 11,
   minZoom: 2,
-  maxZoom: 17,
+  maxZoom: mapLink.maxZoom,
   zoomControl: false,
   worldCopyJump: true,
   preferCanvas: true,
@@ -57,13 +57,14 @@ const bases = {
   imagery: ['World_Imagery', 19],
   mono: ['World_Street_Map', 19],
   topo: ['World_Topo_Map', 19],
-  relief: [null, 17],
+  relief: [null, terrainData.maxZoom],
   sentinel: [null,14],
   swiss: ['swissimage',17],
   swissTopo: ['pixelkarte-farbe',17],
 };
 const demCredit =
   'DEM: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen</a>' +
+  ' · <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a>' +
   ' · <a href="https://maps.gsi.go.jp/development/ichiran.html#dem" target="_blank" rel="noopener">GSI Japan</a>' +
   ' · <a href="https://geoservices.ign.fr/rgealti" target="_blank" rel="noopener">IGN</a>' +
   ' · <a href="https://www.kartverket.no/en/api-and-data/terms-of-use" target="_blank" rel="noopener">Kartverket</a>';
@@ -148,14 +149,14 @@ function showBase(k) {
       ? new TerrainSurface({
           kind: 'relief',
           maxNativeZoom: bases[k][1],
-          maxZoom: 17,
+          maxZoom: mapLink.maxZoom,
           attribution: demCredit,
         })
       : photoTiles.layer({
           key:k, updateWhenIdle:true,
           className: k === 'mono' ? 'monochrome-map' : '',
           maxNativeZoom: bases[k][1],
-          maxZoom: 17,
+          maxZoom: mapLink.maxZoom,
           attribution: baseCredit(k),
         });
   if (!glReady && !relief) base.addTo(map);
@@ -580,7 +581,7 @@ function readTerrain(ll) {
   // The 3D renderer exaggerates height. Inspect only raw terrain samples.
   if (!heightTiles.size) return;
   const wrapped = ll.wrap();
-  for (let zoom = 17; zoom >= 0; zoom--) {
+  for (let zoom = terrainData.maxZoom; zoom >= 0; zoom--) {
     const p = map.project(wrapped, zoom).floor(),
       x = Math.floor(p.x / 256),
       y = Math.floor(p.y / 256);
@@ -607,7 +608,7 @@ function syncTerrain() {
           type: 'raster',
           tiles: ['luodeterrain://' + key + '/{z}/{x}/{y}'],
           tileSize: 256,
-          maxzoom: 17,
+          maxzoom: terrainData.maxZoom,
         });
         gl.addLayer(
           { id: key, type: 'raster', source: key },
@@ -620,9 +621,9 @@ function syncTerrain() {
         const surface = new TerrainSurface({
           kind: key,
           zIndex: 4,
-          maxNativeZoom: offlinePack?.area.z ?? 17,
+          maxNativeZoom: offlinePack?.area.z ?? terrainData.maxZoom,
           ...(offlinePack ? localTileOptions() : {}),
-          maxZoom: 17,
+          maxZoom: mapLink.maxZoom,
           attribution: demCredit,
         });
         surface
@@ -909,7 +910,7 @@ async function toggle3D(bearing = -18) {
       bearing,
       maxPitch: 70,
       minZoom: 1,
-      maxZoom: 16,
+      maxZoom: mapLink.maxZoom - 1,
       attributionControl: false,
       style: {
         version: 8,
@@ -919,7 +920,7 @@ async function toggle3D(bearing = -18) {
             type: 'raster-dem',
             tiles: ['luodeterrain://heights/{z}/{x}/{y}'],
             tileSize: 256,
-            maxzoom: 17,
+            maxzoom: terrainData.maxZoom,
             encoding: 'terrarium',
             attribution: demCredit,
           },

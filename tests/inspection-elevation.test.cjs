@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = ['terrain', 'terrain-data', 'weather', 'sun-overlay', 'inspection'].map(name =>
+const source = ['terrain', 'terrain-coverage', 'terrain-data', 'weather', 'sun-overlay', 'inspection'].map(name =>
   fs.readFileSync(__dirname + '/../dist/' + name + '.js', 'utf8')).join('\n');
 const step = 360 / (256 * 2 ** 14);
 const point = (lng, pinned = false, z = 14) => ({
@@ -68,7 +68,8 @@ test('Hover samples the latest pixel from one shared tile and preserves zero and
   assert.equal(f.read(point(0)), '0 m');
   assert.equal(f.read(point(step * 1.5)), '1,160 m');
   assert.equal(f.read(point(step * 2)), '2,350 m');
-  assert.equal(f.read(point(step * 3)), '—');
+  // The missing fourth pixel needs a coarser tile that has not been loaded.
+  assert.equal(f.read(point(step * 3)), 'Loading…');
   f.close();
   assert.equal(f.read(point(step * 2, true)), '2,350 m');
   assert.equal(f.downloads.length, 1);
@@ -104,8 +105,13 @@ test('Use visible terrain immediately and keep failed elevation independent of t
   f.read(pin);
   f.downloads[0].reject(Error('Tile unavailable'));
   await flush();
+  assert.match(f.downloads[1].request.key, /^mapterhorn\/12\//);
+  // This location straddles the western edge of the coarser grid.
+  assert.equal(f.downloads.length, 3);
+  for (const item of f.downloads.slice(1)) item.reject(Error('Backup unavailable'));
+  await flush();
   assert.equal(f.read(pin), '—');
-  assert.equal(f.downloads.length, 1);
+  assert.equal(f.downloads.length, 3);
   assert.equal(f.timers.size, 0);
 });
 

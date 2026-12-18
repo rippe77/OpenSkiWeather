@@ -5,15 +5,21 @@ const terrainCache = (() => {
   const day = 86400000;
   const retention = typeof deviceStore === 'undefined' ? 180 * day : deviceStore.retention;
   const recent = new Map(), pending = new Map(), pauses = new Map();
-  let hits = 0, misses = 0;
+  let hits = 0, misses = 0, decodedBytes = 0;
   const connect = async () => {
     try { await deviceStore.open(); return deviceStore; } catch { return null; }
   };
   const lookup = (store, key, touch) => store.terrain(key, touch);
-  function remember(key, entry) {
+  function forget(key) {
+    decodedBytes -= recent.get(key)?.value?.heights?.byteLength || 0;
     recent.delete(key);
+  }
+  function remember(key, entry) {
+    forget(key);
     recent.set(key, entry);
-    while (recent.size > 48) recent.delete(recent.keys().next().value);
+    decodedBytes += entry.value?.heights?.byteLength || 0;
+    // One decoded 512 px WebP costs as much RAM as four 256 px tiles.
+    while (recent.size > 48 || decodedBytes > 12 * 1048576) forget(recent.keys().next().value);
     return entry.value;
   }
   async function persist(conn, row) {
@@ -50,7 +56,8 @@ const terrainCache = (() => {
       const controller = new AbortController();
       const stop = () => controller.abort();
       signal.addEventListener('abort', stop, { once: true });
-      const timer = setTimeout(stop, 10000);
+      const regional = origin === 'https://tiles.mapterhorn.com';
+      const timer = setTimeout(stop, regional ? 4500 : 10000);
       try {
         // Use the browser HTTP cache's validators where CORS disallows
         // explicit headers. A conditional 304 keeps the original bytes.
@@ -98,6 +105,12 @@ const terrainCache = (() => {
         remember(key, { ...row, value: decoded.value });
         await persist(conn, row);
         return decoded.value;
+      } catch (error) {
+        // A missing zoom is normal. After a network failure avoid paying
+        // another timeout for every coarser level on the same host.
+        if (regional && !signal.aborted && (controller.signal.aborted || error.name === 'TypeError'))
+          pauses.set(origin, Math.max(pauses.get(origin) || 0, Date.now()+15000));
+        throw error;
       } finally {
         clearTimeout(timer);
         signal.removeEventListener('abort', stop);
@@ -145,7 +158,7 @@ const terrainCache = (() => {
     const row = recent.get(key);
     if (!row) return;
     if (row.retry <= Date.now() || row.keepUntil <= Date.now()) {
-      recent.delete(key);
+      forget(key);
       return;
     }
     // Keep hot tiles near the end of both LRUs without a write per frame.

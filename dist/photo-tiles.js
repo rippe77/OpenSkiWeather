@@ -2,7 +2,7 @@
 // Only viewed tiles enter this temporary browser cache. Reuse eligible local
 // images when disconnected, without fetching neighbours or creating packs.
 const photoTiles = (() => {
-  const memory = new Map(), pending = new Map(), cooldown = new Map();
+  const memory = new Map(), pending = new Map(), cooldown = new Map(), gaps = new Map();
   let bytes = 0, inventory, checkAt=0;
   function cached(key) {
     const record = memory.get(key);
@@ -45,7 +45,9 @@ const photoTiles = (() => {
         throw Error('Outside Switzerland');
       return 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.'+bases[key][0]+'/default/current/3857/'+z+'/'+x+'/'+y+'.jpeg';
     }
-    return 'https://server.arcgisonline.com/ArcGIS/rest/services/'+bases[key][0]+'/MapServer/tile/'+z+'/'+y+'/'+x;
+    // At close zooms Esri can otherwise return a successful grey placeholder.
+    const query=key==='imagery' && z>=18 ? '?blankTile=false' : '';
+    return 'https://server.arcgisonline.com/ArcGIS/rest/services/'+bases[key][0]+'/MapServer/tile/'+z+'/'+y+'/'+x+query;
   }
   // Check only visible, expired tiles. HTTP validators apply to the exact
   // URL and cannot establish the age of neighbouring tiles.
@@ -75,6 +77,7 @@ const photoTiles = (() => {
     }
     const key='map/'+url;
     const expires=lifetime(response,at);
+    job.gap=response.status===404 && url.endsWith('?blankTile=false');
     if ((!response.ok && response.status<500) || (response.ok && !expires)) {
       job.refused=true;
       job.previous=null;
@@ -121,7 +124,7 @@ const photoTiles = (() => {
     let covered=0;
     for (const n of [2,4]) {
       const level=z+Math.log2(n);
-      if (level>Math.min(17,bases[key][1]) || covered===16) break;
+      if (level>bases[key][1] || covered===16) break;
       signal?.throwIfAborted();
       const candidates=[], side=256/n;
       for (let row=0;row<n;row++) for (let col=0;col<n;col++) {
@@ -181,10 +184,19 @@ const photoTiles = (() => {
     for (const part of parts) await paint(part,ctx,signal);
     return status===true && parts.some(p=>p.stale) ? 'stale' : status;
   }
+  // Only for missing high-zoom imagery. Fetch the visible parent
+  // through the normal shared cache and never save a crop as an exact tile.
+  async function coarser(key,{z,x,y},signal) {
+    const hit=await read(key,{z:z-1,x:Math.floor(x/2),y:Math.floor(y/2)},signal,false);
+    if (!hit || hit.failure) return hit;
+    const size=(hit.size || 256)/2;
+    return {blob:hit.blob,stale:hit.stale,size,x:(hit.x || 0)*2+x%2,y:(hit.y || 0)*2+y%2};
+  }
   async function read(key,pos,signal,progressive) {
     signal?.throwIfAborted();
     const url = address(key,pos), hit=cached(url);
     if (hit) return hit;
+    if (gaps.get(url)>Date.now()) return coarser(key,pos,signal);
     let job=pending.get(url);
     if (!job) {
       const controller = new AbortController();
@@ -211,7 +223,16 @@ const photoTiles = (() => {
       }));
       return await Promise.race(waits);
     } catch (error) {
-      if (signal?.aborted || job.refused) throw error;
+      if (signal?.aborted) throw error;
+      // Some Esri 404 responses lack CORS headers. A browser reports them
+      // as network errors. Retry those sooner than a confirmed gap.
+      if (job.gap || (navigator.onLine && !job.refused && !job.previous &&
+          error.name==='TypeError' && url.endsWith('?blankTile=false'))) {
+        gaps.set(url,Date.now()+(job.gap ? 3600000 : 30000));
+        if (gaps.size>512) gaps.delete(gaps.keys().next().value);
+        return coarser(key,pos,signal);
+      }
+      if (job.refused) throw error;
       if (!navigator.onLine) return;
       return job.previous || {failure:error};
     } finally {

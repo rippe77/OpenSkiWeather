@@ -28,6 +28,7 @@ test('Shared links carry the view without an invitation, page query, place label
 test('Reject invalid view coordinates and zoom levels and ignore unrelated hashes',()=>{
   const {parse}=link();
   for (const hash of ['#key=abc','#map=0,0&z=2','#map=0,3&pin=8,190&z=9',
-    '#map=86,3&pin=8,0&z=8','#map=NaN,3&pin=8,0&z=2','#map=0,0&pin=1,2&z=19'])
+    '#map=86,3&pin=8,0&z=8','#map=NaN,3&pin=8,0&z=2','#map=0,0&pin=1,2&z=21'])
     assert.equal(parse(hash),undefined);
+  for (const z of [18,19,20]) assert.equal(parse('#map=67.8,24.8&pin=67.8,24.8&z='+z).zoom,z);
 });

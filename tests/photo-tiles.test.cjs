@@ -17,7 +17,7 @@ function setup(control='public, max-age=86400') {
   const navigator={onLine:true};
   const fetch=async (url,options)=>{
     requests.push({url,options});
-    if (typeof code==='function') await code();
+    if (typeof code==='function') await code(url);
     if (!code) throw Error('Disconnected');
     return new Response('image'+requests.length,{status:typeof code==='function'?200:code,
       headers:{'Content-Type':'image/png','Cache-Control':control}});
@@ -143,6 +143,43 @@ test('An offline zoom-out can be assembled entirely from cached children',async(
   ]);
   assert.equal(f.requests.length,4);
   assert.equal(f.saved.size,4);
+});
+
+test('Zoom 19 requests a real image or crops the closest covered parent, including offline',async()=>{
+  const f=setup(), draw=f.open(), pos={x:298349,y:126306,z:19};
+  await draw('imagery',{x:74587,y:31576,z:17});
+  f.respond(404);
+  assert.equal(await draw('imagery',pos),true);
+  assert.match(f.requests[1].url,/tile\/19\/126306\/298349\?blankTile=false$/);
+  assert.deepEqual(f.paints.at(-1),['image1',64,128,64,64,0,0,256,256]);
+  assert.equal(f.saved.size,1);
+  await draw('imagery',pos);
+  assert.equal(f.requests.length,3);
+  f.navigator.onLine=false;
+  assert.equal(await f.open()('imagery',pos),true);
+  assert.deepEqual(f.paints.at(-1),f.paints.at(-2));
+  assert.equal(f.requests.length,3);
+});
+
+test('Closer cached imagery can fill a zoom 17 map after a disconnect',async()=>{
+  const f=setup(), draw=f.open();
+  await draw('imagery',{x:298349,y:126306,z:19});
+  f.navigator.onLine=false;
+  assert.equal(await f.open()('imagery',{x:74587,y:31576,z:17}),'partial');
+  assert.deepEqual(f.paints.at(-1),['image1',64,128,64,64]);
+  assert.equal(f.requests.length,1);
+});
+
+test('A high zoom CORS error can fall back to a visible parent without hiding later recovery',async()=>{
+  const f=setup(), draw=f.open(), pos={x:298348,y:126306,z:19};
+  f.respond(url=>{ if (url.includes('/19/')) throw new TypeError('Failed to fetch'); });
+  assert.equal(await draw('imagery',pos),true);
+  assert.deepEqual(f.paints.at(-1),['image2',0,0,128,128,0,0,256,256]);
+  assert.equal(f.saved.size,1);
+  f.advance(30001);
+  f.respond(200);
+  assert.equal(await draw('imagery',pos),false);
+  assert.equal(f.requests.length,3);
 });
 
 test('A cached quadrant survives a broken connection and offline terrain fills just the gaps',async()=>{

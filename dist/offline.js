@@ -498,13 +498,13 @@ async function startOffline() {
     offlineBounds = L.latLngBounds(coords(west, south), coords(east, north));
     const z = pack.area.z;
     map.setMinZoom(z - 2);
-    map.setMaxZoom(Math.min(17, z + 3));
+    map.setMaxZoom(Math.min(mapLink.maxZoom, z + 6));
     map.setMaxBounds(offlineBounds);
     map.options.maxBoundsViscosity = 1;
     map.setView(pack.place.slice(2, 4), Math.max(z - 1, map.getBoundsZoom(offlineBounds, true)), {
       animate: false,
     });
-    base = new TerrainSurface({ kind: 'relief', ...localTileOptions(), maxZoom: 17, attribution: demCredit });
+    base = new TerrainSurface({ kind: 'relief', ...localTileOptions(), maxZoom: mapLink.maxZoom, attribution: demCredit });
     base
       .on('tileload load', renderInspection)
       .on('tileerror', () => {

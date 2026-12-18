@@ -3,11 +3,23 @@
 // Map layers request their display zoom. A point uses only the few native
 // tiles around its coordinates, regardless of the visible map scale.
 const terrainData = (() => {
-  const size = 256, length = size * size;
+  const size = 256, length = size * size, maxZoom = 18;
   const labels = {
     dem1a: 'GSI DEM1A', dem5a: 'GSI DEM5A', dem5b: 'GSI DEM5B', dem5c: 'GSI DEM5C',
     dem: 'GSI DEM10B', ign: 'IGN RGE ALTI', dtm: 'Kartverket DTM', global: 'Mapzen',
+    mapterhorn: 'Mapterhorn',
   };
+  // An archive covers many valleys. Its maximum only bounds the search.
+  // A 512 px tile at zoom n matches four 256 px tiles at zoom n+1.
+  function regionalZoom(lat, lng) {
+    const [x,y] = world({lat,lng}).map(t => Math.floor(t * 64));
+    const extra = Number(terrainCoverage[y]?.[x % 64]);
+    if (!extra) return 0;
+    // The 2 m Finnish grid in northern Lapland ends at provider zoom 14.
+    // Adjacent Norwegian and Swedish data can extend deeper in the same archive.
+    if (lat >= 65.5 && lat <= 69.5 && lng >= 24 && lng <= 29.5) return Math.min(15,13+extra);
+    return Math.min(maxZoom, 13 + extra);
+  }
   // Coarse request filters only. The provider's actual coverage and NoData
   // mask determine which samples can be used, including at national borders.
   function sources(lat, lng, zoom) {
@@ -27,10 +39,20 @@ const terrainData = (() => {
         list.push(['dtm', 16]);
       }
     }
+    if (zoom >= 13) {
+      const top = Math.min(zoom, regionalZoom(lat,lng));
+      for (let level = top; level >= 14; level--) list.push(['mapterhorn', level]);
+      if (top === 13) list.push(['mapterhorn', 13]);
+      // Finer regional surveys can exceed the direct WMS export grid.
+      // Prefer the national service at equal spacing. Japan retains GSI order.
+      if (list[0]?.[0] === 'ign' || list[0]?.[0] === 'dtm') list.sort((a,b) => b[1]-a[1]);
+    }
     list.push(['global', 14]);
+    if (zoom > 13) list.push(['mapterhorn', 13]);
     return list.map(([name, max]) => [name, Math.min(zoom, max)]);
   }
   function address(name, z, x, y) {
+    if (name === 'mapterhorn') return 'https://tiles.mapterhorn.com/' + [z,x,y].join('/') + '.webp';
     const path = [z, x, y].join('/') + '.png';
     if (name === 'global') return 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + path;
     if (name.startsWith('dem')) return 'https://cyberjapandata.gsi.go.jp/xyz/' + name + '_png/' + path;
@@ -54,18 +76,19 @@ const terrainData = (() => {
     }
     return heights;
   }
-  function canvas() {
+  function canvas(side = size) {
     const tile = document.createElement('canvas');
-    tile.width = tile.height = size;
+    tile.width = tile.height = side;
     return tile.getContext('2d', { willReadFrequently: true });
   }
-  async function decodeImage(blob, gsi) {
+  async function decodeImage(blob, gsi, side = size) {
     const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none' });
     try {
-      if (bitmap.width !== size || bitmap.height !== size) throw Error('Invalid terrain tile');
-      const ctx = canvas();
+      if (bitmap.width !== side || bitmap.height !== side) throw Error('Invalid terrain tile');
+      const ctx = canvas(side);
       ctx.drawImage(bitmap, 0, 0);
-      const rgba = ctx.getImageData(0, 0, size, size).data;
+      const rgba = ctx.getImageData(0, 0, side, side).data;
+      if (side !== size) return { heights: terrainHeights(rgba) };
       return { heights: gsi ? gsiHeights(rgba) : terrainHeights(rgba), blob: gsi ? null : blob, gsi: gsi ? blob : null };
     } finally { bitmap.close(); }
   }
@@ -119,7 +142,13 @@ const terrainData = (() => {
   }
   function source(name, z, x, y) {
     const gsi = name.startsWith('dem');
-    const restore = blob => decodeImage(blob, gsi);
+    const restore = async blob => {
+      if (name !== 'mapterhorn') return decodeImage(blob, gsi);
+      // Lossy recompression changes the height encoded in each RGB triplet.
+      const header = await blob.slice(0,16).text();
+      if (!header.startsWith('RIFF') || !header.endsWith('WEBPVP8L')) throw Error('Expected lossless WebP terrain');
+      return decodeImage(blob, false, 512);
+    };
     return {
       key: [name,z,x,y].join('/'), optional: name !== 'global', url: address(name,z,x,y), restore,
       async decode(blob) {
@@ -137,17 +166,21 @@ const terrainData = (() => {
 
   // Fill gaps from coarser sources only. Never persist an upscaled fallback
   // under the key of a failed or incomplete higher-resolution provider.
-  function fill(output, heights, factor, x, y) {
-    const startX = (x % factor) * size, startY = (y % factor) * size;
+  function fill(output, heights, factor, x, y, side) {
+    const span = factor * side / size;
+    const startX = (x % span) * size, startY = (y % span) * size;
     for (let i = 0; i < length; i++) {
       if (Number.isFinite(output[i])) continue;
-      if (factor === 1) { output[i] = heights[i]; continue; }
-      const u = Math.max(0, Math.min(255, (startX + i%size + 0.5)/factor - 0.5));
-      const v = Math.max(0, Math.min(255, (startY + Math.floor(i/size) + 0.5)/factor - 0.5));
-      const col = Math.min(254, Math.floor(u)), row = Math.min(254, Math.floor(v));
-      const k = row * size + col, dx = u-col, dy = v-row;
+      if (factor === 1) {
+        output[i] = heights[(startY+Math.floor(i/size))*side+startX+i%size];
+        continue;
+      }
+      const u = Math.max(0, Math.min(side-1, (startX + i%size + 0.5)/factor - 0.5));
+      const v = Math.max(0, Math.min(side-1, (startY + Math.floor(i/size) + 0.5)/factor - 0.5));
+      const col = Math.min(side-2, Math.floor(u)), row = Math.min(side-2, Math.floor(v));
+      const k = row * side + col, dx = u-col, dy = v-row;
       output[i] = (heights[k]*(1-dx) + heights[k+1]*dx)*(1-dy) +
-        (heights[k+size]*(1-dx) + heights[k+size+1]*dx)*dy;
+        (heights[k+side]*(1-dx) + heights[k+side+1]*dx)*dy;
     }
   }
   // Offline only: use a coarser tile that actually exists on this device.
@@ -165,20 +198,28 @@ const terrainData = (() => {
     return list;
   }
   async function get({ x, y, z }, signal = new AbortController().signal, pack = null) {
-    if (![x,y,z].every(Number.isInteger) || z < 0 || z > 17 || x < 0 || y < 0 || Math.max(x,y) >= 2**z)
+    if (![x,y,z].every(Number.isInteger) || z < 0 || z > 19 || x < 0 || y < 0 || Math.max(x,y) >= 2**z)
       throw Error('Invalid terrain address');
     if (pack) return offline(pack.tiles[x + '/' + y], pack.gsi?.includes(x + '/' + y));
     const [lat, lng] = coords((x+0.5)/2**z, (y+0.5)/2**z);
     let heights;
     for (const [name, level] of available(lat, lng, z)) {
       const factor = 2**(z-level);
-      const request = source(name, level, Math.floor(x/factor), Math.floor(y/factor));
+      const wide = name === 'mapterhorn', span = wide ? 2*factor : factor;
+      const request = source(name, wide ? level-1 : level, Math.floor(x/span), Math.floor(y/span));
       const result = await terrainCache.get(request, signal).catch(() => null);
       signal.throwIfAborted();
       if (!result) continue;
-      if (!heights && factor === 1 && result.heights.every(Number.isFinite)) return result;
+      if (!heights && factor === 1 && result.heights.every(Number.isFinite)) {
+        if (!wide) return result;
+        const quadrant = new Float32Array(length);
+        const start = (y%2)*size*512 + (x%2)*size;
+        for (let row=0, offset=start; row<size; row++,offset+=512)
+          quadrant.set(result.heights.subarray(offset,offset+size),row*size);
+        return { heights:quadrant };
+      }
       heights ??= new Float32Array(length).fill(NaN);
-      fill(heights, result.heights, factor, x, y);
+      fill(heights, result.heights, factor, x, y, wide ? 512 : size);
       if (heights.every(Number.isFinite)) break;
     }
     if (!heights?.some(Number.isFinite)) throw Error('Elevation tile unavailable');
@@ -187,14 +228,15 @@ const terrainData = (() => {
 
   function neighbourhood(pos, name, z, pack) {
     const scale = 2 ** z, width = scale * size;
+    const wide = name === 'mapterhorn', side = wide ? 512 : size;
     const gx = pos[0]*width - 0.5, gy = pos[1]*width - 0.5;
     const left = Math.floor(gx), top = Math.floor(gy), tiles = new Map();
     const corners = [];
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
       const px = (left+i+width)%width, py = Math.min(width-1, Math.max(0, top+j));
-      const x = Math.floor(px/size), y = Math.floor(py/size), key = x + '/' + y;
-      if (!tiles.has(key)) tiles.set(key, pack ? pack.tiles[key] : source(name, z, x, y));
-      corners.push([key, (py%size)*size + px%size]);
+      const x = Math.floor(px/side), y = Math.floor(py/side), key = x + '/' + y;
+      if (!tiles.has(key)) tiles.set(key, pack ? pack.tiles[key] : source(name, wide ? z-1 : z, x, y));
+      corners.push([key, (py%side)*side + px%side]);
     }
     const dx = gx-left, dy = gy-top;
     return {
@@ -233,27 +275,29 @@ const terrainData = (() => {
   function point(latlng, pack) {
     if (Math.abs(latlng.lat) > 85.051129) return;
     const ll = latlng.wrap(), pos = world(ll);
-    const levels = pack ? [['saved', pack.area.z]] : available(ll.lat, ll.lng, 17, 8);
+    const levels = pack ? [['saved', pack.area.z]] : available(ll.lat, ll.lng, maxZoom, 8);
     if (pack) {
       const [x,y] = pos.map(v => Math.floor(v * 2**pack.area.z));
       if (!pack.tiles[x + '/' + y]) return;
     }
     const groups = levels.map(([name,z]) => neighbourhood(pos, name, z, pack));
     return {
-      id: groups.map(group => group.id).join('|'),
+      // Crossing an unused backup's boundary must not cancel a fine tile
+      // that is still in flight. Match each backup by its own footprint.
+      id: groups[0].id,
       async load(signal) {
-        const result = [];
+        const result = new Map();
         for (const group of groups) {
           const data = await group.load(signal).catch(() => null);
           signal.throwIfAborted();
-          result.push(data);
+          result.set(group.id,data);
           if (group.read(data)) break;
         }
         return result;
       },
       sample(data) {
-        for (const [i,group] of groups.entries()) {
-          const values = data && i < data.length ? data[i] : group.warm();
+        for (const group of groups) {
+          const values = data?.has(group.id) ? data.get(group.id) : group.warm();
           if (!values) {
             if (values === undefined) return;
             continue;
@@ -265,5 +309,5 @@ const terrainData = (() => {
       },
     };
   }
-  return { get, png, point };
+  return { get, png, point, maxZoom };
 })();

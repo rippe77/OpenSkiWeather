@@ -2969,6 +2969,27 @@ body.disconnected .search,
   background: #fa6497;
   border-color: white;
 }
+@media (max-width: 860px), (pointer: coarse) and (max-width: 1180px) {
+  #gridMarks i {
+    width: 5px;
+    height: 5px;
+    border-width: 1px;
+    box-shadow: 0 0 0 1px #0e2225a6;
+  }
+  .sample-label {
+    width: 7px;
+    height: 7px;
+    border-width: 1px;
+    box-shadow: 0 0 0 1px #0e22259e;
+  }
+  .sample-label b {
+    bottom: 9px;
+    font-size: 0.67rem;
+    padding: 2px 4px;
+    border-radius: 4px;
+  }
+  .sample-label.below b { top: 9px; }
+}
 #gridControls {
   border-top: 1px solid var(--line);
   margin-top: 10px;

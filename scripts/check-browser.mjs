@@ -211,6 +211,10 @@ async function checkMap(page, context, width) {
       const detail = page.locator('#gridControls');
       const samples = await page.locator('#gridCount').innerText();
       assert.match(samples, /^[1-9]/);
+      await page.evaluate(() => $('gridDots').click());
+      assert.equal(await page.locator('#gridMarks i').first().evaluate(el=>el.offsetWidth),mobile ? 5 : 8);
+      assert.equal(await page.locator('.sample-label').first().evaluate(el=>el.offsetWidth),mobile ? 7 : 10);
+      await page.evaluate(() => $('gridDots').click());
       for (const button of ['button:first-child', '.add-layer']) {
         await radar.locator(button).click();
         assert.match(await page.locator('#legendName').innerText(), /Europe radar · dBZ/);
@@ -284,6 +288,25 @@ async function checkMap(page, context, width) {
 }
 
 async function checkLiveCache(page) {
+  const levi='https://tiles.mapterhorn.com/14/9323/3947.webp';
+  // Lossless 512 px WebP with solid RGB quadrants #800000 to #830000.
+  const webp='UklGRkYAAABXRUJQVlA4TDoAAAAv/8F/AB8QH/yP+Q8rGGQb6SVf8iUfYACN6P8EfP7y/Md//Md//Md//Mdwm588//Ef//Ef//Ef/zEc';
+  let regional=0;
+  await page.route(levi,route=>{
+    regional++;
+    return route.fulfill({contentType:'image/webp',headers:{'Access-Control-Allow-Origin':'*'},body:Buffer.from(webp,'base64')});
+  });
+  const heights=()=>page.evaluate(async()=>{
+    const reads=[0,1,2,3].map(async i=>{
+      const tile=await terrainData.get({z:15,x:9323*2+i%2,y:3947*2+Math.floor(i/2)});
+      return tile.heights[0];
+    });
+    const point=terrainData.point(L.latLng(67.7837,24.8594));
+    const sample=point.sample(await point.load(new AbortController().signal));
+    return [sample.source, ...await Promise.all(reads)];
+  });
+  assert.deepEqual(await heights(),['Mapterhorn',0,256,512,768]);
+  assert.equal(regional,1);
   const street = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/48224/116748';
   const streetTile = await terrainFixture(page);
   let streets = 0;
@@ -332,6 +355,9 @@ async function checkLiveCache(page) {
     return stats?.count >= 2 && rows?.some(row => row.provider === 'FMI' && row.outcome === 'OK');
   });
   assert.equal((await page.reload()).status(), 200);
+  assert.deepEqual(await heights(),['Mapterhorn',0,256,512,768]);
+  assert.equal(regional,1);
+  await page.unroute(levi);
   assert.deepEqual(await streetMap(),[135,180,0,255]);
   assert.equal(streets,1);
   await page.unroute(street);
