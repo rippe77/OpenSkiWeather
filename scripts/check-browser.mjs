@@ -82,11 +82,15 @@ async function checkElevation(page, width) {
   await page.evaluate(() => {
     const source = document.getElementById('readDem'), previous = source.textContent;
     const row = source.closest('.read-elevation');
-    for (const label of ['NRCan 1 m','Veneto 2 m','GSI DEM1A']) {
-      source.textContent = ' · ' + label;
-      if (row.scrollWidth > row.clientWidth || row.offsetHeight > Math.ceil(parseFloat(getComputedStyle(row).lineHeight)))
-        throw Error('Wrapped elevation for ' + label);
+    for (const font of ['', 'DejaVu Sans, monospace']) {
+      row.style.fontFamily = font;
+      for (const label of ['NRCan 1 m','Veneto 2 m','GSI DEM1A']) {
+        source.textContent = ' · ' + label;
+        if (row.scrollWidth > row.clientWidth || row.offsetHeight > Math.ceil(parseFloat(getComputedStyle(row).lineHeight)))
+          throw Error('Wrapped elevation for ' + label + ' in ' + getComputedStyle(row).fontFamily);
+      }
     }
+    row.style.removeProperty('font-family');
     source.textContent = previous;
   });
   assert(await page.locator('#inspection').evaluate(el => el.scrollWidth <= el.clientWidth));

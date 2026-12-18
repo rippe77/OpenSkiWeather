@@ -1146,6 +1146,9 @@ dialog h3 {
   color: #bcd1ca;
   font-size: 11px;
 }
+.read-elevation {
+  gap: 4px;
+}
 #readElevation {
   white-space: nowrap;
 }
