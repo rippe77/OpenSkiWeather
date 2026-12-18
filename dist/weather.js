@@ -17,16 +17,28 @@ const presets = [
   ['Mount Hotham', 'Victoria · Australia', -36.977, 147.132],
   ['Cerro Castor', 'Ushuaia · Argentina', -54.725, -68.017],
 ];
+const numericFormats = new Map(), timeFormats = new Map();
+function numericFormat(d) {
+  if (!numericFormats.has(d)) numericFormats.set(d,new Intl.NumberFormat('en-GB',{maximumFractionDigits:d}));
+  return numericFormats.get(d);
+}
 const fmt = (n, d = 0) =>
   Number.isFinite(n)
-    ? new Intl.NumberFormat('en-GB', { maximumFractionDigits: d }).format(
+    ? numericFormat(d).format(
         Math.abs(n) < 0.5 * 10 ** -d ? 0 : n,
       )
     : '—';
 const val = (v, unit, d = 0) => (Number.isFinite(v) ? fmt(v, d) + ' ' + unit : '—');
 const hourNow = () => Math.floor(Date.now() / 3600000) * 3600;
-const clock = (s, tz, opts) =>
-  new Intl.DateTimeFormat('en-GB', { timeZone: tz || 'UTC', ...opts }).format(new Date(s * 1000));
+function clock(s,tz,opts) {
+  const options = {timeZone:tz || 'UTC',...opts};
+  const key = JSON.stringify(options);
+  if (!timeFormats.has(key)) {
+    if (timeFormats.size>=64) timeFormats.delete(timeFormats.keys().next().value);
+    timeFormats.set(key,new Intl.DateTimeFormat('en-GB',options));
+  }
+  return timeFormats.get(key).format(s*1000);
+}
 function phoneTimeLabel(stamp, now, zone) {
   const time = clock(stamp, zone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   if (stamp === now) return time;
@@ -358,15 +370,46 @@ function snowReport(h, i) {
   return result;
 }
 const snowReadings = new WeakMap();
+// Point reports include extra context. Map layers only need one column.
+// For each immutable series compute all trailing windows in one pass.
+// A triggering snowfall or thaw outside the window must not count.
+function snowColumn(h,key) {
+  const n = h.time.length, inputs = snowInputs[key];
+  const out = new Float64Array(n).fill(NaN);
+  const sums = new Float64Array(n+1);
+  const cycles = key==='cycles', rain = key==='freshRain', depth = key==='sinceThaw';
+  let first = 0, thaw = -1, snow = -Infinity, valid = 0, warm = false;
+  const trigger = j => cycles ? h.temperature_2m?.[j]>0 : h.snowfall?.[j]>0;
+  for (let j=0; j<n; j++) {
+    const start = j-71;
+    if (j && h.time[j]-h.time[j-1]!==3600) valid = j;
+    for (const name of inputs) if (!Number.isFinite(h[name]?.[j])) valid = j+1;
+    const t = h.temperature_2m?.[j], fresh = h.snowfall?.[j];
+    if (t>0) { thaw = j; warm = true; }
+    let value = 0;
+    if (rain) {
+      if (j-snow<=24) value = h.rain?.[j]+h.showers?.[j];
+    } else if (cycles) {
+      if (t<0 && warm) { value=1; warm=false; }
+    } else if (depth && fresh>0) value = fresh;
+    if (fresh>0) snow=j;
+    if (key==='drift' && snow>thaw && j-snow<24 && h.wind_speed_10m?.[j]>10) value=1;
+    sums[j+1] = sums[j]+(Number.isFinite(value) ? value : 0);
+    if (start<valid) continue;
+    first = Math.max(start,first);
+    while (first<=j && !trigger(first)) first++;
+    const from = depth ? Math.max(start,thaw+1) : Math.min(j+1,first+Number(rain));
+    out[j] = sums[j+1]-sums[from];
+  }
+  return out;
+}
 function readValue(h, i, k) {
   if (!h || i < 0 || i >= h.time.length) return null;
   if (snowInputs[k]) {
-    let hit = snowReadings.get(h);
-    if (hit?.i !== i) {
-      hit = {i, report:snowReport(h, i)};
-      snowReadings.set(h, hit);
-    }
-    return hit.report[k];
+    let columns = snowReadings.get(h);
+    if (!columns) snowReadings.set(h,columns={});
+    const v = (columns[k] ??= snowColumn(h,k))[i];
+    return Number.isFinite(v) ? v : null;
   }
   if (k === 'fresh') return total(h.snowfall, i - periods.fresh + 1, periods.fresh);
   if (k === 'future') return total(h.snowfall, i + 1, periods.future);

@@ -1,7 +1,7 @@
 'use strict';
-importScripts('vendor/delaunator.min.js', 'model-runs.js?v=34', 'weather-cache.js?v=48', 'weather.js?v=48',
-  'models.js?v=23', 'grid-detail.js?v=34', 'analysis-core.js?v=27', 'mountain-sun.js?v=30');
-let lastTerrain;
+importScripts('vendor/delaunator.min.js', 'model-runs.js?v=34', 'weather-cache.js?v=50', 'weather.js?v=50',
+  'models.js?v=23', 'grid-detail.js?v=50', 'analysis-core.js?v=50', 'mountain-sun.js?v=30');
+let lastTerrain, lastView;
 self.onmessage = async ({data:{kind,job}}) => {
   try {
     if (kind==='shade' || kind==='benchmark') {
@@ -16,7 +16,13 @@ self.onmessage = async ({data:{kind,job}}) => {
       if (job.dem) lastTerrain=job.dem;
       else job.dem=lastTerrain;
     }
+    if (kind==='field') {
+      if (job.view===true) job.view=lastView;
+      else lastView=job.view;
+    }
+    const start=performance.now();
     const result=kind==='shade' ? await sunEngines.render(job) : analyseMountain(kind,job);
+    result.compute=performance.now()-start;
     const buffers=[result.rgba, result.flow, result.exposure?.rgba].filter(Boolean).map(array=>array.buffer);
     self.postMessage(result,buffers);
   } catch {

@@ -463,6 +463,33 @@ const skiMap = (() => {
       ctx.fillText(text, x, y + 0.2);
     }
   }
+  // Index only the current feature list. Retain the original sort order
+  // for overlapping areas and avoid duplicating very long routes.
+  const indexes = new WeakMap();
+  function candidates(features,lon,lat,dx,dy) {
+    if (features.length<80) return features;
+    const cell = v => Math.floor(v*32);
+    const west=cell(lon-dx), east=cell(lon+dx), south=cell(lat-dy), north=cell(lat+dy);
+    if ((east-west+1)*(north-south+1)>64) return features;
+    if (!indexes.has(features)) {
+      const bins = new Map(), large = [];
+      features.forEach((f,i)=>{
+        const [w,s,e,n] = f.bounds.map(cell);
+        if ((e-w+1)*(n-s+1)>64) return large.push(i);
+        for (let x=w; x<=e; x++) for (let y=s; y<=n; y++) {
+          const key = x*8192+y;
+          if (!bins.has(key)) bins.set(key,[]);
+          bins.get(key).push(i);
+        }
+      });
+      indexes.set(features,{bins,large});
+    }
+    const {bins,large} = indexes.get(features);
+    const matches = new Set(large);
+    for (let x=west; x<=east; x++) for (let y=south; y<=north; y++)
+      for (const i of bins.get(x*8192+y) || []) matches.add(i);
+    return [...matches].sort((a,b)=>a-b).map(i=>features[i]);
+  }
   // Ground-coordinate hit testing works for perspective views as well as
   // flat maps. It leaves Leaflet's regular click and inspection intact.
   function nearest(latlng, threshold) {
@@ -474,7 +501,7 @@ const skiMap = (() => {
     let found,
       best = threshold ** 2,
       interior;
-    for (const f of display) {
+    for (const f of candidates(display,lon,lat,threshold/k,threshold/ky)) {
       const [w, s, e, n] = f.bounds;
       if (
         (lon - w) * k < -threshold ||

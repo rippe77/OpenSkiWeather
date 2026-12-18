@@ -106,7 +106,7 @@ const terrainCache = (() => {
           modified: response.headers.get('Last-Modified') || (response.status === 304 ? old.modified : null),
         };
         remember(key, { ...row, value: decoded.value });
-        await persist(conn, row);
+        void persist(conn, row);
         return decoded.value;
       } catch (error) {
         // A missing zoom is normal. After a network failure avoid paying

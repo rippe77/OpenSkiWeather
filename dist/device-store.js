@@ -111,6 +111,7 @@ const deviceStore = (() => {
     const db = await open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(names, mode);
+      if (typeof deviceSpeed !== 'undefined') deviceSpeed.track(tx,mode);
       const tables = Object.fromEntries(names.map(name => [name,tx.objectStore(name)]));
       let result;
       tx.oncomplete = () => resolve(result);
@@ -191,17 +192,40 @@ const deviceStore = (() => {
       return mapBytes(t);
     });
   }
+  // Keep reads concurrent. Batch promotions and re-read metadata inside
+  // the write transaction so a delayed touch can't resurrect an evicted file.
+  const touches = new Map();
+  let touchTimer;
+  function flushTouches(catalog) {
+    clearTimeout(touchTimer);
+    touchTimer = null;
+    if (!touches.size) return;
+    const batch = [...touches];
+    touches.clear();
+    const promote = table => Promise.all(batch.map(async ([key,used]) => {
+      const row = await read(table.get(key));
+      if (!row || row.used >= used || deadline(row) <= used) return;
+      row.keepUntil ??= deadline(row);
+      row.used = used;
+      table.put(row);
+    }));
+    if (catalog) return promote(catalog);
+    return transaction(['catalog'],'readwrite',t=>promote(t.catalog)).catch(()=>{});
+  }
+  function touch(key) {
+    touches.set(key,Date.now());
+    if (touches.size >= 128) return flushTouches();
+    touchTimer ??= setTimeout(flushTouches,300);
+  }
   async function find(key, touchOnly = false) {
-    return transaction(['catalog','files'], 'readwrite', async t => {
+    if (touchOnly) return touch(key);
+    return transaction(['catalog','files'], 'readonly', async t => {
       const row = await read(t.catalog.get(key));
       if (!row || deadline(row)<=Date.now()) return;
-      row.keepUntil ??= deadline(row);
-      row.used = Date.now();
-      t.catalog.put(row);
-      if (touchOnly) return;
       const blob = row.id ? await read(t.files.get(row.id)) : null;
       if (row.id && !blob) return;
       if (blob) known.set(blob, Promise.resolve(row.id));
+      touch(key);
       return {...row, blob};
     });
   }
@@ -217,6 +241,9 @@ const deviceStore = (() => {
       bytes += total.bytes;
       count += total.count;
     }
+    // A burst of reads can precede a write that needs room. Promote hits
+    // before consulting the eviction index even if the timer hasn't fired.
+    if (bytes > target || count > 80000) await flushTouches(t.catalog);
     const queues = {};
     while (bytes > target || count > 80000) {
       const missing = kinds.filter(k => totals[k].count && !queues[k]?.length);
@@ -237,24 +264,33 @@ const deviceStore = (() => {
     for (const key of changed) t.totals.put(totals[key],key);
     return bytes;
   }
-  // Expire across all map types before the first eviction pass. Limit
-  // metadata in memory even when a single source fills the whole pool.
-  let swept = false;
-  async function expire(t, totals, changed) {
-    const now = Date.now();
+  // Release the database between bounded passes. A foreground read or
+  // an offline save can then run even with a full 80,000-entry catalog.
+  let sweep;
+  async function expire() {
     let range;
     for (;;) {
-      const entries = await read(t.catalog.getAll(range,512));
-      for (const entry of entries) if (deadline(entry) <= now) {
-        await drop(t,totals[entry.kind],entry);
-        changed.add(entry.kind);
-      }
-      if (entries.length < 512) break;
-      range = IDBKeyRange.lowerBound(entries.at(-1).key,true);
+      const last = await transaction(stores,'readwrite',async t => {
+        const entries = await read(t.catalog.getAll(range,256));
+        const totals = {};
+        const now = Date.now();
+        for (const row of entries) if (deadline(row) <= now) {
+          totals[row.kind] ??= await read(t.totals.get(row.kind));
+          await drop(t,totals[row.kind],row);
+        }
+        for (const [kind,total] of Object.entries(totals)) t.totals.put(total,kind);
+        if (entries.length === 256) return entries.at(-1).key;
+      });
+      if (!last) return;
+      range = IDBKeyRange.lowerBound(last,true);
     }
   }
   async function put(kind, row, migrating = false) {
     await diskSpace.check();
+    if (!row) {
+      await flushTouches();
+      await (sweep ??= expire().catch(error => { sweep = null; throw error; }));
+    }
     const target = diskSpace.limit(kind);
     if (row && (!target || row.blob?.size > target)) return;
     const id = row?.blob ? await identify(row.blob) : null;
@@ -262,7 +298,6 @@ const deviceStore = (() => {
       const totals = {};
       await Promise.all(kinds.map(async k => { totals[k] = await read(t.totals.get(k)) || empty(); }));
       const changed = new Set();
-      if (!row && !swept) await expire(t,totals,changed);
       if (row) {
         const total = totals[kind];
         changed.add(kind);
@@ -280,7 +315,6 @@ const deviceStore = (() => {
       }
       return trim(t,totals,changed);
     });
-    if (!row) swept = true;
   }
   // The earlier replaceable terrain cache has no user-saved areas. Move
   // newest tiles first, retaining their validators and original deadlines.

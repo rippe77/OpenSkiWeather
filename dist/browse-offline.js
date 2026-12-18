@@ -181,7 +181,7 @@ const browseOffline = (() => {
         const [lat,lng] = key.split(',').map(Number);
         if (samples++ < 900) L.circleMarker([lat,lng+360*Math.round(centre-(lng+180)/360)],
           {radius:smallScreen.matches ? 2 : 3,color:'#112a32',weight:1,fillColor:'#85edff',fillOpacity:1,interactive:false}).addTo(overlay);
-      },valid,{includeSaved:true,diskOnly:true});
+      },valid,{includeSaved:true,diskOnly:true,bounds:[w,n,e,s]});
       if (valid()) label.textContent = 'Zoom ' + z + ' · ' + samples + ' cached samples · ' + currentModel.name;
     } catch { if (valid()) label.textContent = 'Storage unavailable'; }
   }

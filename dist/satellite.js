@@ -18,7 +18,7 @@ const scenes = (() => {
   }
   function ensureWorker() {
     if (worker) return;
-    const instance=worker=new Worker('satellite-worker.js?v=42');
+    const instance=worker=new Worker('satellite-worker.js?v=50');
     workerSignal=new AbortController();
     const signal=workerSignal.signal;
     instance.onmessage=async ({data})=>{
@@ -49,7 +49,11 @@ const scenes = (() => {
       const abort=()=>{ calls.delete(ticket); fail(signal.reason); };
       signal?.addEventListener('abort',abort,{once:true});
       const finish=fn=>value=>{signal?.removeEventListener('abort',abort); fn(value);};
-      calls.set(ticket,{ok:finish(ok),fail:finish(fail)});
+      const start = performance.now();
+      calls.set(ticket,{ok:finish(value=>{
+        if (value.pixels) analysisQueue.metrics.satellite=performance.now()-start;
+        ok(value);
+      }),fail:finish(fail)});
       worker.postMessage({...message,version,ticket});
     });
   }

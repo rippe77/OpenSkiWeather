@@ -2930,7 +2930,7 @@ body.disconnected .search,
   z-index: 2;
   overflow: hidden;
 }
-#gridMarks i,
+#gridMarks canvas { width: 100%; height: 100%; display: block; }
 .sample-label {
   position: absolute;
   display: block;
@@ -2976,12 +2976,6 @@ body.disconnected .search,
   border-color: white;
 }
 @media (max-width: 860px), (pointer: coarse) and (max-width: 1180px) {
-  #gridMarks i {
-    width: 5px;
-    height: 5px;
-    border-width: 1px;
-    box-shadow: 0 0 0 1px #0e2225a6;
-  }
   .sample-label {
     width: 7px;
     height: 7px;

@@ -36,11 +36,13 @@ flowchart TD
 | Forecast point | `weather.js`, `forecast.js`, `inspection.js` | Coordinate forecast, timelines, elevation comparison and hover or tap readouts |
 | Point analysis | `point-analysis.js`, `analysis-core.js` | Rolling snow indicators and six-hour blocks, hourly snowfall comparison by named model and local sun intervals |
 | Computation | `analysis-queue.js`, `analysis-worker.js`, `analysis-core.js` | Separate queues for the interpolated weather surface, shadow raster and point analyses. Each runs one job and keeps the latest waiting job. The same functions run locally if workers are unavailable |
+| Particles | `particles.js`, `map.js` | Transfer a dedicated canvas to a worker where supported. Reuse trail buffers and adjust particle counts to measured drawing costs. Local Canvas drawing provides the same animation if worker startup fails |
+| Terrain overlays | `terrain-worker.js`, `terrain.js`, `contours.wasm` | Queue visible tile jobs, skip cancelled work and share derivatives for up to six recently used height tiles. Select the contour engine separately from sunlight |
 | Sun, shade and exposure | `sun-overlay.js`, `mountain-sun.js` | Share one Terrarium height field from decoded tiles or a saved pack. Trace sunlight up to 5 km. The worker draws instantaneous shadows and caches cumulative counts of sunlit quarters for one projected view and local day |
 | Solar acceleration | `performance.js`, `sun-engines.js`, `sun-gpu.js`, `sun.wasm` | Compare complete daylight batches in an isolated worker. The solar worker reuses the terrain buffer, up to 12 shadow masks and the current daily series. The point worker keeps a bounded horizon cache for identical ray paths on the last terrain mosaic |
 | Shared forecast | `map-link.js` | Restore validated coordinates before Leaflet starts. Apply a supported model and known layers before grid loading. A URL fragment carries the view and cannot grant access |
 | History | `history.js`, `history-map.js` | Completed local days and map statistics for 7, 14 or 30 days |
-| Terrain | `map.js`, `terrain.js`, `terrain-data.js`, `terrain-cache.js`, `relief.js` | Leaflet and canvas in 2D, lazy MapLibre GL JS for 3D, decoded elevation for slope and aspect |
+| Terrain | `map.js`, `terrain.js`, `terrain-data.js`, `terrain-cache.js`, `relief.js` | Leaflet and canvas in 2D, lazy MapLibre GL JS and software fallback for 3D, decoded elevation for slope and aspect |
 | Ski layers | `ski-data.js`, `ski-map.js` | A zoom-11 spatial index selects regional files for lifts, pistes, freeride and touring. The renderers filter shared geometry by use. Offline areas save every available use regardless of layer visibility |
 | Map tools | `map-tools.js` | One-shot device location, metric scale, multi-point distance and the phone timeline |
 | Imagery | `jma.js`, `live-data.js`, `local-maps.js`, `imagery.js` | Region selection, provider clocks, reprojection, legends and cached frames |
@@ -51,6 +53,10 @@ flowchart TD
 The history map uses the selected point’s time zone throughout a view. Daily temperatures use the start of each hour. Precipitation, snowfall and peak gusts use the period ending at the following hourly timestamp, including the next midnight. A local day can contain 23, 24 or 25 hours. Incomplete periods must not produce reassuring totals.
 
 Imagery has its own acquisition and forecast times. JMA imagery uses Japan Standard Time. Other image feeds can display UTC. A coloured image pixel can represent a range or category. Changing imagery never changes a model’s numeric grid resolution.
+
+The weather worker keeps one array of interpolation indices and weights. Its inputs include the camera projection, model and clip, ordered sample positions and base-grid holes. Time steps and layer changes supply packed values. Retired colour and flow buffers can be transferred back after their replacement is displayed. The map uses a single canvas for sample dots and keeps extreme labels in the DOM. Rolling snow indicators are cached by hourly series and requested column.
+
+The radar worker keeps the most recent source-pixel lookup for the same source geometry and viewport. It reads a new scan and its own missing-data value on every frame. Satellite projections use a bounded cache of 17 × 17 meshes keyed by map address, UTM zone, origin and resolution. A capture date never supplies pixels to another capture.
 
 After a cacheable image is visible, `imagery.js` works outward through the selected timeline for that view. It shares in-flight reads with manual selections. Nearby tiles stay decoded. More distant tiles and radar files stay compressed until needed. Worker projections include the matching samples for point inspection. Changing layers or moving the map drops projections and stops background work. A bounded list of recent payload sizes and deadlines helps skip repeated background work and estimate whether another frame will fit. Foreground reads always verify the actual data and its expiry.
 
@@ -80,7 +86,9 @@ The app checks the browser's storage estimate on startup and at most once per 30
 
 The three databases share that target. The map pool and live cache report payload bytes. Forecasts use an estimate of 8 KiB per point. Each database can borrow all unused capacity. When demand exceeds the target, keep smaller stores at their current size and divide the rest equally among the busy ones. Rebalance after committed writes, coalescing cleanup under pressure. This is a soft limit across independent transactions. The browser's site estimate includes the shell, saved areas and storage overhead.
 
-The map pool merges the oldest entries from the four existing last-use indexes within one transaction. Reading promotes a tile without renewing its expiry. Eviction removes a file only after checking remaining catalog references and saved-area pins. The browser checks expiry on access and scans metadata in batches at startup.
+Schema version 2 of `luode-weather` builds a separate spatial index from primary keys without reading hourly arrays. Each forecast or history namespace is isolated. Narrow views query neighbouring zoom-10 columns and check exact bounds including wrapped longitudes. Wide views scan the selected group. All point writes and removals update the index in the same transaction. Schema version 2 of `luode-live` maintains transactional byte and record totals, expiry and acquisition indexes and a frame-layer index. Only the upgrade scans the full metadata table.
+
+The map pool merges the oldest entries from the four existing last-use indexes within one transaction. Read-only lookups batch promotions for 300 ms or 128 keys. An eviction flushes promotions before selecting victims. Promotion never renews expiry. Eviction removes a file only after checking remaining catalog references and saved-area pins. The browser checks expiry on access and scans metadata in batches at startup.
 
 [Contours](dist/terrain.js) use the same height grids as slope and aspect. Local gradients convert vertical offsets into approximate pixel distances for line smoothing. Fade crowded lines and emphasize every fifth line. Static northwest light provides contrast even where snow obscures texture. Leaflet and MapLibre share the tile renderer. Software 3D uses the same shading function on its scene grid.
 

@@ -98,8 +98,17 @@ const terrainData = (() => {
     } finally { bitmap.close(); }
   }
   // Existing saved packs and MapLibre both read the Terrarium encoding.
-  async function png(tile) {
-    if (tile.blob) return tile.blob;
+  const encoded = new WeakMap();
+  function png(tile) {
+    if (tile.blob) return Promise.resolve(tile.blob);
+    if (!encoded.has(tile.heights)) {
+      const job = encode(tile);
+      encoded.set(tile.heights,job);
+      job.catch(()=>encoded.delete(tile.heights));
+    }
+    return encoded.get(tile.heights);
+  }
+  async function encode(tile) {
     const ctx = canvas(), image = ctx.createImageData(size, size);
     for (let i = 0; i < length; i++) {
       const h = tile.heights[i];
@@ -211,6 +220,11 @@ const terrainData = (() => {
     }
     return list;
   }
+  const complete = new WeakMap(), quadrants = new WeakMap();
+  function allValid(heights) {
+    if (!complete.has(heights)) complete.set(heights,heights.every(Number.isFinite));
+    return complete.get(heights);
+  }
   async function get({ x, y, z }, signal = new AbortController().signal, pack = null) {
     if (![x,y,z].every(Number.isInteger) || z < 0 || z > 19 || x < 0 || y < 0 || Math.max(x,y) >= 2**z)
       throw Error('Invalid terrain address');
@@ -224,13 +238,16 @@ const terrainData = (() => {
       const result = await terrainCache.get(request, signal).catch(() => null);
       signal.throwIfAborted();
       if (!result) continue;
-      if (!heights && factor === 1 && result.heights.every(Number.isFinite)) {
+      if (!heights && factor === 1 && allValid(result.heights)) {
         if (!wide) return result;
+        if (!quadrants.has(result.heights)) quadrants.set(result.heights,[]);
+        const parts = quadrants.get(result.heights), index = (y%2)*2+x%2;
+        if (parts[index]) return parts[index];
         const quadrant = new Float32Array(length);
         const start = (y%2)*size*512 + (x%2)*size;
         for (let row=0, offset=start; row<size; row++,offset+=512)
           quadrant.set(result.heights.subarray(offset,offset+size),row*size);
-        return { heights:quadrant };
+        return parts[index] = { heights:quadrant };
       }
       heights ??= new Float32Array(length).fill(NaN);
       fill(heights, result.heights, factor, x, y, wide ? 512 : size);

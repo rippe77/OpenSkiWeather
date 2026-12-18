@@ -5,6 +5,7 @@ const sceneCache = (() => {
   const provider = 'Sentinel-2';
   const recent = new Map(), pending = new Map(), queue = [];
   let running = 0, bytes = 0;
+  const writes = new WeakMap();
   const read = key => deviceStore.find(key).catch(()=>null);
   function put(row) { return deviceStore.put('satellite',row).catch(()=>{}); }
   async function catalog(bounds,lat,mode,earlier,signal,force=false) {
@@ -112,7 +113,7 @@ const sceneCache = (() => {
           if (/no-store|private|no-cache/i.test(control) || !(ttl>0)) return {blob};
           const at=Date.now(), entry={key,at,expires:at+ttl*1000,blob};
           remember(key,entry);
-          await put(entry);
+          writes.set(entry,put(entry));
           return entry;
         });
     } finally { running--; queue.shift()?.(); }
@@ -139,6 +140,9 @@ const sceneCache = (() => {
   }
   async function compact({id,offset,length,at,blob}) {
     const key=['s2',id,'TCI',offset,length].join('/');
+    // Keep display independent of disk latency, but never let an original
+    // TIFF block finish writing after its WebP replacement.
+    await writes.get(recent.get(key));
     if (await deviceStore.compactScene(key,at,blob)) {
       const old=recent.get(key);
       if (old?.at===at) remember(key,{...old,blob,codec:'webp'});

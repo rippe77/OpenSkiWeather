@@ -227,7 +227,7 @@ async function checkMap(page, context, width) {
       const samples = await page.locator('#gridCount').innerText();
       assert.match(samples, /^[1-9]/);
       await page.evaluate(() => $('gridDots').click());
-      assert.equal(await page.locator('#gridMarks i').first().evaluate(el=>el.offsetWidth),mobile ? 5 : 8);
+      assert.equal(await page.locator('#gridMarks canvas').evaluate(el=>+el.dataset.diameter),mobile ? 5 : 8);
       assert.equal(await page.locator('.sample-label').first().evaluate(el=>el.offsetWidth),mobile ? 7 : 10);
       await page.evaluate(() => $('gridDots').click());
       for (const button of ['button:first-child', '.add-layer']) {

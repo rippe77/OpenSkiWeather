@@ -203,6 +203,21 @@ function positionInspection(panel, cursor, size) {
   panel.style.top = Math.max(edge, Math.min(top, bottomEdge - h - edge)) + 'px';
 }
 
+function updateReadings(readings) {
+  const list = $('readMetrics');
+  while (list.children.length>readings.length) list.lastElementChild.remove();
+  for (const [i,[name,text]] of readings.entries()) {
+    let line = list.children[i];
+    if (!line) {
+      line = document.createElement('div');
+      line.append(document.createElement('span'),document.createElement('strong'));
+      list.append(line);
+    }
+    if (line.firstChild.textContent!==name) line.firstChild.textContent=name;
+    if (line.lastChild.textContent!==text) line.lastChild.textContent=text;
+  }
+}
+
 function renderInspection() {
   const panel = $('inspection');
   if (!inspection || movingMap) {
@@ -246,17 +261,7 @@ function renderInspection() {
     Math.abs(ll.lng).toFixed(4) +
     '°' +
     (ll.lng < 0 ? 'W' : 'E');
-  $('readMetrics').replaceChildren(
-    ...metrics.map((key) => {
-      const line = document.createElement('div');
-      const label = document.createElement('span'),
-        value = document.createElement('strong');
-      label.textContent = values[key][0];
-      value.textContent = values[key][1];
-      line.append(label, value);
-      return line;
-    }),
-  );
+  updateReadings(metrics.map(key=>values[key]));
   let source = get ? (grid?.saved ? 'Saved map estimate' : 'Map estimate') : 'Forecast unavailable';
   if (index >= 0)
     source = row.estimated

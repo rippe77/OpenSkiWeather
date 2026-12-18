@@ -191,7 +191,7 @@ const skiData = (() => {
       const response = await fetch(key, {cache:index ? 'no-cache' : 'force-cache',signal:AbortSignal.timeout(16000)});
       if (!response.ok) throw Error('Ski map unavailable');
       const result = await parse(await response.blob());
-      try { await deviceStore.put('ski',{key,blob:result.blob}); } catch {}
+      if (typeof deviceStore !== 'undefined') deviceStore.put('ski',{key,blob:result.blob}).catch(()=>{});
       return result;
     })().catch(error => {
       if (cache.get(file) === task) cache.delete(file);

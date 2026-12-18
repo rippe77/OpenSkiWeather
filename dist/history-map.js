@@ -238,17 +238,8 @@ function renderPastInspection(panel, cursor, size) {
   }
   $('readCoords').textContent = locationLabel([null, null, ll.lat, ll.lng]);
   const keys = [metric, ...Object.keys(pastMetrics).filter((k) => k !== metric)];
-  $('readMetrics').replaceChildren(
-    ...keys.map((k) => {
-      const line = document.createElement('div'),
-        label = document.createElement('span'),
-        value = document.createElement('strong');
-      label.textContent = pastMetrics[k][0];
-      value.textContent = val(past ? pastValue(past, k) : blendPast(cell, k), pastMetrics[k][1], 1);
-      line.append(label, value);
-      return line;
-    }),
-  );
+  updateReadings(keys.map(k=>[pastMetrics[k][0],
+    val(past ? pastValue(past,k) : blendPast(cell,k),pastMetrics[k][1],1)]));
   const source = past
     ? 'Point estimate'
     : pinned && !failed

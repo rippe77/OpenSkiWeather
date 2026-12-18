@@ -39,19 +39,37 @@ const apiMonitor = (() => {
     hits.set(provider, row);
     logRevision++;
   }
+  // Keep the sorted log for the panel. Quota checks only need weighted
+  // weather rows. Recompute at the exact next rolling-window boundary.
+  let ordered, estimate;
   function usage(now) {
-    const rows = [...log.values()].filter((r) => r.at > now - day).sort((a, b) => b.at - a.at);
-    const windows = limits.map(([label, seconds, limit]) => {
-      const used = rows.reduce((sum, r) => sum + (r.at > now - seconds * 1000 ? r.weight : 0), 0);
-      return { label, limit, used, left: Math.max(0, limit - used) };
-    });
-    return { rows, windows };
+    ordered ??= [...log.values()].sort((a,b)=>b.at-a.at);
+    return {rows:ordered,windows:quota(now)};
+  }
+  function quota(now) {
+    if (estimate && now>=estimate.at && now<estimate.until) return estimate.windows;
+    let until = Infinity;
+    const windows = limits.map(([label,seconds,limit])=>({label,limit,seconds,used:0}));
+    for (const row of log.values()) {
+      if (!row.weight) continue;
+      for (const win of windows) {
+        const deadline = row.at+win.seconds*1000;
+        if (deadline<=now) continue;
+        win.used += row.weight;
+        until = Math.min(until,deadline);
+      }
+    }
+    for (const win of windows) win.left = Math.max(0,win.limit-win.used);
+    estimate = {at:now,until,windows};
+    return windows;
   }
   function accept(row) {
     const previous = log.get(row.key);
     if (previous && previous.outcome !== 'Pending' && row.outcome === 'Pending') return;
     if (row.at < Date.now() - day) return;
     if (row.retryAt) pauses.set(row.provider, Math.max(pauses.get(row.provider) || 0, row.retryAt));
+    if ((previous?.weight || 0)!==row.weight || (previous?.at!==row.at && row.weight)) estimate = null;
+    ordered = null;
     log.set(row.key, row);
     logRevision++;
   }
@@ -149,7 +167,7 @@ const apiMonitor = (() => {
 
   function mapResult(stats) {
     lastMap = stats;
-    if (!$('apiPanel').hidden) updateOccupancy();
+    scheduleOccupancy();
     refresh();
   }
   function textNode(tag, text) {
@@ -223,8 +241,10 @@ const apiMonitor = (() => {
     for (const [key, row] of log) {
       if (row.at <= now - day) {
         log.delete(key);
+        ordered = null;
         logRevision++;
       } else if (row.outcome === 'Pending' && row.at < now - 125000) {
+        ordered = null;
         log.set(key, { ...row, outcome: 'Interrupted' });
         logRevision++;
       }
@@ -320,6 +340,14 @@ const apiMonitor = (() => {
       $('deviceUsage').textContent = size(usage);
     } catch { $('deviceUsage').textContent = 'Unavailable'; }
   }
+  let occupancyTimer;
+  function scheduleOccupancy() {
+    if ($('apiPanel').hidden || $('apiCache').hidden || occupancyTimer) return;
+    occupancyTimer = setTimeout(()=>{
+      occupancyTimer = null;
+      if (!$('apiPanel').hidden && !$('apiCache').hidden) updateOccupancy();
+    },750);
+  }
   function updateOccupancy() {
     weatherCache.counts().then((counts) => {
       const list = $('modelCounts');
@@ -347,7 +375,7 @@ const apiMonitor = (() => {
       closeInspection();
       refresh();
       restore().then(refresh);
-      updateOccupancy();
+      if (!$('apiCache').hidden) updateOccupancy();
     }
     clearInterval(timer);
     timer = setInterval(refresh, open ? 1000 : 15000);
@@ -388,7 +416,7 @@ const apiMonitor = (() => {
   // Keep the foreground reserve. Charge the worst case for the enabled
   // columns, even if a particular batch will only need a supplement.
   function detailQuota(history, fields = 20, retry = [], days = 15) {
-    const windows = usage(Date.now()).windows;
+    const windows = quota(Date.now());
     const weight = history ? 33 / 14 : Math.max(1, fields / 10) * Math.max(1,days/14);
     const blocked = [];
     const headroom = windows.map((w, i) => {
@@ -408,7 +436,7 @@ const apiMonitor = (() => {
     return {budget, blocked, spacing};
   }
   function detailComplete() {
-    if (!$('apiPanel').hidden) updateOccupancy();
+    scheduleOccupancy();
   }
   return { fetchJSON, paused, reused, mapResult, setup, toggle, detailQuota, detailComplete };
 })();

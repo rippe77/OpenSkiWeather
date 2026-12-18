@@ -165,6 +165,7 @@ async function snowCheck(g,center,version) {
   return {snow:100*snow/valid,cloud:100*cloud/valid};
 }
 const latitude = v=>Math.atan(Math.sinh(Math.PI*(1-2*v)))*180/Math.PI;
+const meshes = new Map();
 async function render({x,y,z},parts,version) {
   const n = 2**z, w = x*360/n-180, e = (x+1)*360/n-180;
   const top = latitude(y/n), bottom = latitude((y+1)/n);
@@ -180,11 +181,20 @@ async function render({x,y,z},parts,version) {
       const info = await overview(file,metres);
       const {scale,size,tile} = info;
       // A regular projection mesh avoids a full UTM conversion per pixel.
-      const mesh = Array.from({length:17},(_,j)=>Array.from({length:17},(_,i)=>{
-        const [u,v] = file.project.forward([w+(e-w)*i/16,latitude((y+j/16)/n)]);
-        return [(u-file.west)*scale,(file.north-v)*scale];
-      }));
-      const points = mesh.flat(), xs = points.map(p=>p[0]), ys = points.map(p=>p[1]);
+      const key = [x,y,z,g.epsg,file.west,file.north,scale].join('/');
+      if (!meshes.has(key)) {
+        const mesh = Array.from({length:17},(_,j)=>{
+          const lat = latitude((y+j/16)/n);
+          return Array.from({length:17},(_,i)=>{
+            const [u,v] = file.project.forward([w+(e-w)*i/16,lat]);
+            return [(u-file.west)*scale,(file.north-v)*scale];
+          });
+        });
+        const points = mesh.flat();
+        if (meshes.size>=64) meshes.delete(meshes.keys().next().value);
+        meshes.set(key,{mesh,xs:points.map(p=>p[0]),ys:points.map(p=>p[1])});
+      }
+      const {mesh,xs,ys} = meshes.get(key);
       const loaded = new Map(), jobs = [];
       const start = a=>Math.max(0,Math.floor(Math.min(...a)/tile));
       const end = a=>Math.floor(Math.min(size-1,Math.max(...a))/tile);

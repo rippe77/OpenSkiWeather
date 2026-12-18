@@ -44,6 +44,29 @@ const weatherCache = (() => {
     activeBatches = 0;
   const waiting = [];
 
+  // A separate key-only table allows upgrading a full cache without
+  // deserializing any hourly series. Preserve slashes in history groups.
+  const scale = 1024;
+  function indexPoint(cells,key) {
+    const split = key.lastIndexOf('/');
+    const ll = key.slice(split+1).split(',').map(Number);
+    if (ll.length !== 2 || !ll.every(Number.isFinite)) return;
+    const [x,y] = world({lat:ll[0],lng:ll[1]});
+    cells.put({key,group:key.slice(0,split),x:Math.floor((x-Math.floor(x))*scale),y:Math.floor(y*scale)});
+  }
+  function regions(group,[west,north,east,south]) {
+    // Pad for four-decimal coordinate keys and dyadic grid snapping.
+    const left = Math.floor(west*scale)-1, right = Math.floor(east*scale)+1;
+    const ranges = [];
+    if (right-left > 48) {
+      // Wider views use a single group range instead of hundreds of requests.
+      ranges.push(IDBKeyRange.bound([group],[group,[]]));
+    } else for (let col = left; col <= right; col++) {
+      const x = ((col%scale)+scale)%scale;
+      ranges.push(IDBKeyRange.bound([group,x,Math.floor(north*scale)-1],[group,x,Math.floor(south*scale)+1]));
+    }
+    return ranges;
+  }
   function connect() {
     if (!db)
       db = new Promise((resolve) => {
@@ -55,11 +78,27 @@ const weatherCache = (() => {
         };
         timer = setTimeout(unavailable, 2000);
         try {
-          const open = indexedDB.open('luode-weather', 1);
-          open.onupgradeneeded = () => {
-            for (const name of ['points', 'requests']) {
+          const open = indexedDB.open('luode-weather', 2);
+          open.onupgradeneeded = ({oldVersion}) => {
+            // Building the index on a full v1 store can take longer than
+            // opening a connection. Don't disable the cache mid-upgrade.
+            clearTimeout(timer);
+            if (!oldVersion) for (const name of ['points', 'requests']) {
               const store = open.result.createObjectStore(name, { keyPath: 'key' });
               store.createIndex('at', 'at');
+            }
+            const cells = open.result.createObjectStore('cells',{keyPath:'key'});
+            cells.createIndex('region',['group','x','y']);
+            if (oldVersion) {
+              const points = open.transaction.objectStore('points');
+              function migrate(after) {
+                const keys = points.getAllKeys(after,512);
+                keys.onsuccess = () => {
+                  for (const key of keys.result) indexPoint(cells,key);
+                  if (keys.result.length===512) migrate(IDBKeyRange.lowerBound(keys.result.at(-1),true));
+                };
+              }
+              migrate();
             }
           };
           open.onerror = open.onblocked = unavailable;
@@ -87,7 +126,8 @@ const weatherCache = (() => {
     if (!database) return;
     try {
       return await new Promise((resolve, reject) => {
-        const tx = database.transaction(name, mode);
+        const tx = database.transaction(name === 'points' ? ['points','cells'] : name, mode);
+        if (typeof deviceSpeed !== 'undefined') deviceSpeed.track(tx,mode);
         tx.onabort = () => reject(tx.error);
         const result = run(tx.objectStore(name));
         tx.oncomplete = () => resolve(result?.());
@@ -111,6 +151,8 @@ const weatherCache = (() => {
       old.onsuccess = () => old.result.forEach((key) => store.delete(key));
     });
     return transaction('points', 'readwrite', (store) => {
+      const cells = store.transaction.objectStore('cells');
+      const remove = key => { store.delete(key); cells.delete(key); };
       const index = store.index('at');
       const old = index.getAllKeys(IDBKeyRange.upperBound(now - day));
       const hourly = index.getAllKeys(IDBKeyRange.bound(now - day, now - lifetime, true, false));
@@ -126,12 +168,13 @@ const weatherCache = (() => {
         retained = Math.min(remaining, pointLimit);
         if (remaining === 0 && count.result) {
           store.clear();
+          cells.clear();
           return;
         }
-        expired.forEach((key) => store.delete(key));
+        expired.forEach(remove);
         if (remaining <= pointLimit) return;
         const excess = index.getAllKeys(null, remaining - pointLimit);
-        excess.onsuccess = () => excess.result.forEach((key) => store.delete(key));
+        excess.onsuccess = () => excess.result.forEach(remove);
       };
       return () => reportPoints(retained);
     });
@@ -146,7 +189,10 @@ const weatherCache = (() => {
       if (table === 'points' && !diskSpace.limit('weather')) return;
     }
     return transaction(table, 'readwrite', (store) => {
-      for (const v of values) store.put(v);
+      for (const v of values) {
+        store.put(v);
+        if (table === 'points') indexPoint(store.transaction.objectStore('cells'),v.key);
+      }
       if (table === 'points' && typeof diskSpace !== 'undefined') {
         const count = store.count();
         return () => reportPoints(count.result);
@@ -248,7 +294,7 @@ const weatherCache = (() => {
   }
   // The index scan reads keys only. Decode series only for points inside
   // this map, in the same forecast or history time zone and date window.
-  function nearby(group, wanted, accept, alive, { memoryOnly, known, includeSaved, diskOnly } = {}) {
+  function nearby(group, wanted, accept, alive, { memoryOnly, known, includeSaved, diskOnly, bounds } = {}) {
     const prefix = group + '/',
       now = Date.now(), limit = now - (forecast.test(group) ? day : ageLimit(group)) + 1;
     const eligible = includeSaved ? displayable : freshAt;
@@ -270,10 +316,12 @@ const weatherCache = (() => {
     if (!diskOnly) for (const entry of memory.values()) take(entry);
     if (memoryOnly) return;
     return transaction('points', 'readonly', (store) => {
-      const req = store.index('at').getAllKeys(IDBKeyRange.lowerBound(limit));
-      req.onsuccess = () => {
+      const requests = bounds
+        ? regions(group,bounds).map(range => store.transaction.objectStore('cells').index('region').getAllKeys(range))
+        : [store.index('at').getAllKeys(IDBKeyRange.lowerBound(limit))];
+      requests.at(-1).onsuccess = () => {
         if (!alive()) return;
-        const keys = req.result.filter(
+        const keys = requests.flatMap(req => req.result).filter(
           (key) =>
             key.startsWith(prefix) &&
             !seen.has(key) &&
@@ -532,6 +580,7 @@ const weatherCache = (() => {
     }
     await Promise.all(Array.from({ length: mapLabel ? 2 : 1 }, worker));
     signal.throwIfAborted();
+    if (typeof deviceSpeed !== 'undefined') deviceSpeed.hits(stats.memory+stats.device,stats.total);
     if (mapLabel?.endsWith('detail')) {
       apiMonitor.detailComplete?.();
     } else if (mapLabel) apiMonitor.mapResult(stats);

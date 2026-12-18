@@ -345,6 +345,7 @@ class ReliefView {
     const fov = span * 1.52;
     const gain = 1.15 / metres;
     const picks = s.picks?.length === width * height ? s.picks : new Int32Array(width * height);
+    s.weather = null; // Ground picks change even when the pixel dimensions stay fixed.
     picks.fill(-1);
     Object.assign(s, { cb, sb, ct, st, fov, gain, zoom, width, height, w, h, picks });
     const frame =

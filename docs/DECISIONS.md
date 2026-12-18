@@ -42,6 +42,11 @@ Keep the chosen basemap through an outage, including after a reload. Use eligibl
 
 ## Preserve detail across zoom levels
 
+Repeated timeline steps often have identical sample positions. Reuse geometry only while the projection, ordered coordinates, grid layout, coverage and missing base nodes match. A valid zero stays visible even next to missing data. Release previous frame buffers only after replacing them. Recheck history, changes in layer count, sample refinements and camera movement in the [optimization tests](../tests/optimizations.test.cjs).
+
+A full live cache previously read and sorted up to 4,096 metadata rows for each image. Keep transactional totals and indexed eviction. Index existing weather keys on upgrade, including history namespaces with slashes. The [browser checks](../tests/performance.browser.mjs) open legacy stores and verify date-line queries, replacement and discard. Keep saved areas independent of these disposable indexes.
+
+
 Shared forecast views use validated URL fragments. Include only coordinates and display settings. Never include a saved pack, names of private places, access keys or the sender's query string. Opening a view does not change saved ski preferences. Live imagery follows current availability.
 
 Space background batches farther apart as any reserve approaches. Charge shorter forecasts according to the requested days. Store exact deltas of scaled integers when the resulting series and its metadata take less space. Keep the previous array decoder, null values, original precision and expiry dates.
@@ -70,7 +75,7 @@ Refine near strong changes only after preserving broad coverage. Use the already
 
 ## Separate snow, sunlight and uncertainty
 
-GPU support alone does not predict speed. A separate worker runs a small synthetic horizon test after startup and compares every cell with the reference implementation. The median of three warm runs includes terrain uploads and readback. Reuse the ranking for at most a day in the current tab. The map can start without waiting. Skip mismatches, timeouts and lost devices and replay on the next verified engine. Preserve the original synchronous path when the worker cannot be started. The benchmark does not change how other layers render. See [engine tests](../tests/sun-engines.test.cjs) and [browser checks](../scripts/check-performance.mjs).
+GPU support alone does not predict speed. A separate worker runs a small synthetic horizon test after startup and compares every cell with the reference implementation. The median of three warm runs includes terrain uploads and readback. Reuse the ranking for at most a day in the current tab. The map can start without waiting. Skip mismatches, timeouts and lost devices and replay on the next verified engine. Preserve the original synchronous path when the worker cannot be started. The daylight benchmark only controls the solar layers. Test contours separately after the solar benchmark to avoid CPU contention. Require identical pixels and a WebAssembly lead above 10% to justify switching. The weather grid uses typed arrays and cached weights in JavaScript. See [engine tests](../tests/sun-engines.test.cjs) and [browser checks](../scripts/check-performance.mjs).
 
 The 72-hour snow indicators use model weather and a bounded lookback. Surface air above freezing is a proxy for thaw. Strong wind with recent cold snow suggests possible transport. Neither measures snow stability. Keep unavailable inputs distinct from dry or calm conditions. A missing wind value must leave a complete snowfall sum intact.
 

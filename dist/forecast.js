@@ -238,7 +238,11 @@ function show() {
   );
   $('temp').textContent = fmt(get('temperature_2m'));
   $('condition').textContent = i >= 0 ? code(get('weather_code')) : '';
-  $('weatherIcon').innerHTML = icon(weatherSymbol(get('weather_code')));
+  const symbol = weatherSymbol(get('weather_code'));
+  if ($('weatherIcon').dataset.symbol!==symbol) {
+    $('weatherIcon').innerHTML = icon(symbol);
+    $('weatherIcon').dataset.symbol = symbol;
+  }
   $('coords').textContent =
     locationLabel(place) + (point ? '  ·  ' + (point.estimated ? '≈ ' : '') + val(point.elevation, 'm') : '');
   $('retryPoint').hidden =
@@ -260,20 +264,22 @@ function show() {
     ['eye', 'Visibility', val(get('visibility'), 'km', 1)],
     ['cloud', 'Cloud cover', val(get('cloud_cover'), '%')],
   ];
-  $('metrics').replaceChildren(
-    ...vals.map(([id, label, value], idx) => {
-      const line = document.createElement('div'),
-        name = document.createElement('dt'),
-        reading = document.createElement('dd');
-      name.innerHTML = icon(id) + label;
-      reading.textContent = value;
-      line.append(name, reading);
-      const metric = ['depth', 'wind', 'gust', 'freeze', 'snowline', 'visibility', 'clouds'][idx];
-      layerHelp.pointTip(name, metric, label, value === '—');
-      if (value === '—') line.className = 'missing-value';
-      return line;
-    }),
-  );
+  const metrics = $('metrics');
+  for (const [idx,[id,label,value]] of vals.entries()) {
+    let line = metrics.children[idx];
+    if (!line || line.classList.contains('missing-value') !== (value==='—')) {
+      const row = document.createElement('div'), name = document.createElement('dt');
+      name.innerHTML = icon(id)+label;
+      row.append(name,document.createElement('dd'));
+      const metric = ['depth','wind','gust','freeze','snowline','visibility','clouds'][idx];
+      layerHelp.pointTip(name,metric,label,value==='—');
+      if (value==='—') row.className = 'missing-value';
+      if (line) line.replaceWith(row);
+      else metrics.append(row);
+      line = row;
+    }
+    if (line.lastChild.textContent!==value) line.lastChild.textContent = value;
+  }
   $('source').textContent =
     currentModel.name +
     ' · ' +

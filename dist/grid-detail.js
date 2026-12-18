@@ -23,7 +23,18 @@ const gridDetail = (() => {
   }
   // Preserve exact dyadic grid positions across reloads. The API key
   // rounds to 4 decimals, which can move edge samples a few metres.
+  // One projected position per rounded key and view centre. This is shared
+  // by retention, visibility checks and field preparation across hours.
+  const projected = new Map();
+  let projectedCenter;
   function location(key, b) {
+    const center = (b[0]+b[2])/2;
+    if (center!==projectedCenter) {
+      projected.clear();
+      projectedCenter=center;
+    }
+    const hit = projected.get(key);
+    if (hit) return hit;
     const p = project(key.split(',').map(Number), b);
     const snap = (v) => Math.round(v * 65536) / 65536;
     const x = snap(p.x),
@@ -33,6 +44,8 @@ const gridDetail = (() => {
       p.y = y;
       p.ll = [coords(x, y)[0], x * 360 - 180];
     }
+    if (projected.size>=8192) projected.delete(projected.keys().next().value);
+    projected.set(key,p);
     return p;
   }
   function inView(key, b) {
@@ -281,7 +294,7 @@ const gridDetail = (() => {
       // changed zoom. Fold in on-device samples before any new requests.
       repaint();
       await weatherCache.nearby(group, visible, remember, valid, {
-        known: key => retained.has(key), includeSaved: true,
+        known: key => retained.has(key), includeSaved: true, bounds: surface.bounds,
       });
       if (!valid()) return;
       const needed = ll => {
@@ -402,12 +415,8 @@ const gridDetail = (() => {
         if (!weatherCache.coversFields(entry.row, fields)) continue;
         const p = location(key, surface.bounds);
         const existing = all.get(key);
-        if (existing) {
-          if (existing.at > entry.at) continue;
-          p.x = existing.x;
-          p.y = existing.y;
-        }
-        all.set(key, { ...p, row: entry.row, at: entry.at });
+        if (existing && existing.at > entry.at) continue;
+        all.set(key, {x:existing?.x ?? p.x,y:existing?.y ?? p.y,ll:p.ll,row:entry.row,at:entry.at});
       }
     }
     const items = [...all.values()];
@@ -491,7 +500,7 @@ const gridDetail = (() => {
     $('smallLegend').querySelector('.compact-grid')?.remove();
   }
   function position(p) {
-    const screen = screenPoint(L.latLng(...p.ll));
+    const screen = p.screen ??= screenPoint(L.latLng(...p.ll));
     if (
       !screen ||
       !Number.isFinite(screen.x + screen.y) ||
@@ -504,6 +513,7 @@ const gridDetail = (() => {
     return screen;
   }
 
+  let markers;
   function paintMarks(ordered, style, wind, showValues) {
     const container = $('gridMarks'),
       fragment = document.createDocumentFragment(),
@@ -540,15 +550,32 @@ const gridDetail = (() => {
       }
     if (dots) {
       if (showValues && low && low.value !== high.value) add(low, 'MIN');
+      markers ??= document.createElement('canvas');
+      const dpr = Math.min(window.devicePixelRatio || 1,2);
+      const small = matchMedia('(max-width: 860px), (pointer: coarse) and (max-width: 1180px)').matches;
+      const diameter = small ? 5 : 8;
+      markers.dataset.diameter = diameter;
+      if (markers.width !== Math.round(W*dpr)) markers.width = Math.round(W*dpr);
+      if (markers.height !== Math.round(H*dpr)) markers.height = Math.round(H*dpr);
+      const ctx = markers.getContext('2d');
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+      ctx.clearRect(0,0,W,H);
+      ctx.lineWidth = 1;
       for (const p of ordered) {
         const screen = position(p);
         if (!screen) continue;
-        const mark = document.createElement('i');
-        mark.style.left = screen.x + 'px';
-        mark.style.top = screen.y + 'px';
-        mark.style.backgroundColor = 'rgb(' + color(p.value, style.stops, style.palette).join(',') + ')';
-        fragment.append(mark);
+        ctx.beginPath();
+        ctx.arc(screen.x,screen.y,diameter/2,0,Math.PI*2);
+        ctx.strokeStyle = '#0e2225bc';
+        ctx.stroke();
+        ctx.fillStyle = 'white';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(screen.x,screen.y,diameter/2-1,0,Math.PI*2);
+        ctx.fillStyle = 'rgb(' + color(p.value, style.stops, style.palette).join(',') + ')';
+        ctx.fill();
       }
+      fragment.prepend(markers);
     }
     container.replaceChildren(fragment);
   }
@@ -569,7 +596,7 @@ const gridDetail = (() => {
       field = triangulate(items,surface.bounds,dx,dy);
       return field?.(...args);
     };
-    const samples = {items:items.map(({x,y,data}) => ({x,y,data})),dx,dy};
+    const samples = {items,dx,dy};
     // Imagery has its own scale and opacity. Sampling belongs to the
     // underlying forecast, never to the pixels in the image.
     const image = !pastMap && imageryMap.products[layer];
@@ -687,7 +714,7 @@ const gridDetail = (() => {
       (key) => inView(key, plan.bounds),
       (key, entry) => { if (weatherCache.coversFields(entry.row, fields)) points.set(key, entry); },
       valid,
-      { includeSaved: true },
+      { includeSaved: true, bounds: plan.bounds },
     );
     if (!valid() || !points.size) return null;
     retainedGroup = group;

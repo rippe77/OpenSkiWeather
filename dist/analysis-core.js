@@ -7,31 +7,86 @@ function color(v, st, p) {
   let f = Math.max(0, Math.min(1, (v - st[i - 1]) / (st[i] - st[i - 1])));
   return p[i].map((c, j) => c * f + p[i - 1][j] * (1 - f));
 }
-function rasterField({grid, bounds, cols, rows, items, dx, dy, styles, animated, view, history}) {
-  const mesh = gridDetail.triangulate(items, grid.bounds, dx, dy);
-  const rgba = new Uint8ClampedArray(cols*rows*4);
-  const stride = 4 + styles.length;
-  const flow = new Float32Array(animated ? cols*rows*stride : 0).fill(NaN);
-  const available = styles.map(() => false);
-  const [west,north,east,south] = bounds;
-  function weighted(cell, column) {
-    let v = 0;
-    for (let k=0; k<cell.weights.length; k++) {
-      const w = cell.weights[k];
-      if (w <= 1e-10) continue;
-      const n = history ? cell.neighbors[k] : cell.neighbors[k][column];
-      if (!Number.isFinite(n)) return NaN;
-      v += w*n;
+// The worker and synchronous fallback share this packet format. A hole
+// in the base grid invalidates its whole cell, unlike a missing column.
+function fieldPacket({items,grid,styles,history,...rest}) {
+  const size = history ? 1 : 4 + styles.length;
+  const xy = new Float64Array(2*items.length);
+  const values = new Float64Array(size*(items.length+grid.nodes.length));
+  const present = new Uint8Array(grid.nodes.length);
+  function put(i,data) {
+    for (let k=0; k<size; k++) {
+      const n = history ? data : data?.[k];
+      values[i*size+k] = Number.isFinite(n) ? n : NaN;
     }
-    return v;
   }
+  for (let i=0; i<items.length; i++) {
+    xy[2*i] = items[i].x;
+    xy[2*i+1] = items[i].y;
+    put(i,items[i].data);
+  }
+  grid.nodes.forEach((data,i) => {
+    present[i] = data != null;
+    put(items.length+i,data);
+  });
+  return {...rest,grid:{...grid,nodes:undefined},styles,history,xy,values,present};
+}
+
+// Only one projection is retained. Compare the ordered coordinates and
+// hole mask exactly, including refinements that don't change sample count.
+let fieldMesh;
+function fieldGeometry({grid,bounds,cols,rows,xy,present,dx,dy,view}) {
+  const key = JSON.stringify([grid,bounds,cols,rows,dx,dy]);
+  const same = (a,b) => a.length===b.length && a.every((v,i)=>v===b[i]);
+  if (fieldMesh?.key===key && fieldMesh.positions===view?.positions &&
+      same(xy,fieldMesh.xy) && same(present,fieldMesh.present)) return fieldMesh;
+  const count = xy.length/2;
+  const items = Array.from({length:count},(_,i)=>({x:xy[2*i],y:xy[2*i+1],data:i}));
+  const nodes = Array.from(present,(valid,i)=>valid ? count+i : null);
+  const mesh = gridDetail.triangulate(items,grid.bounds,dx,dy);
+  const index = new Uint32Array(cols*rows*4);
+  const weights = new Float64Array(index.length);
+  const [west,north,east,south] = bounds;
   for (let i=0; i<cols*rows; i++) {
     const pos = view ? view.positions[i] : [
       west + (i%cols)/(cols-1)*(east-west), north + Math.floor(i/cols)/(rows-1)*(south-north),
     ];
     if (!pos || !inModelDomain(grid,...pos)) continue;
-    const cell = mesh?.(...pos) || surfaceCell(grid,...pos);
+    const cell = mesh?.(...pos) || surfaceCell(grid,...pos,nodes);
     if (!cell) continue;
+    let j = 4*i;
+    for (let k=0; k<cell.weights.length; k++) {
+      if (cell.weights[k] <= 1e-10) continue;
+      index[j] = cell.neighbors[k];
+      weights[j++] = cell.weights[k];
+    }
+  }
+  return fieldMesh = {key,xy,present,positions:view?.positions,index,weights};
+}
+
+function rasterField(job) {
+  const packet = job.xy ? job : fieldPacket(job);
+  const {cols, rows, styles, animated, view, history, values} = packet;
+  const previous = fieldMesh;
+  const geometry = fieldGeometry(packet);
+  const {index,weights} = geometry;
+  const rgba = packet.spare?.rgba?.length===cols*rows*4
+    ? packet.spare.rgba.fill(0) : new Uint8ClampedArray(cols*rows*4);
+  const stride = 4 + styles.length;
+  const length = animated ? cols*rows*stride : 0;
+  const flow = (packet.spare?.flow?.length===length ? packet.spare.flow : new Float32Array(length)).fill(NaN);
+  const available = styles.map(() => false);
+  const size = history ? 1 : stride;
+  function weighted(start,column) {
+    let v = 0;
+    for (let k=start; k<start+4 && weights[k]; k++)
+      v += weights[k]*values[index[k]*size+(history ? 0 : column)];
+    return v;
+  }
+  const mix = [0,0,0];
+  for (let i=0; i<cols*rows; i++) {
+    const cell = i*4;
+    if (!weights[cell]) continue;
     if (animated) {
       const u = weighted(cell,0), v = weighted(cell,1);
       flow[i*stride] = view ? view.cb*u + view.sb*v : u;
@@ -40,7 +95,7 @@ function rasterField({grid, bounds, cols, rows, items, dx, dy, styles, animated,
       flow[i*stride+3] = weighted(cell,3);
     }
     let amount = 0;
-    const mix = [0,0,0];
+    mix[0] = mix[1] = mix[2] = 0;
     for (let j=0; j<styles.length; j++) {
       const value = weighted(cell,4+j);
       if (!Number.isFinite(value)) continue;
@@ -48,15 +103,20 @@ function rasterField({grid, bounds, cols, rows, items, dx, dy, styles, animated,
       available[j] = true;
       const {stops,palette,alpha,fade} = styles[j];
       const opacity = alpha * (fade ? Math.max(0, Math.min(1,value/stops[1])) : 1);
-      const c = color(value,stops,palette);
-      for (let k=0; k<3; k++) mix[k] = mix[k]*(1-opacity) + c[k]*opacity;
+      let p = 1;
+      while (p<stops.length-1 && value>stops[p]) p++;
+      const f = Math.max(0,Math.min(1,(value-stops[p-1])/(stops[p]-stops[p-1])));
+      for (let k=0; k<3; k++) {
+        const c = palette[p][k]*f + palette[p-1][k]*(1-f);
+        mix[k] = mix[k]*(1-opacity) + c*opacity;
+      }
       amount = amount*(1-opacity) + opacity;
     }
     if (!amount) continue;
     for (let k=0; k<3; k++) rgba[4*i+k] = mix[k]/amount;
     rgba[4*i+3] = amount*255;
   }
-  return {rgba, available, flow, stride};
+  return {rgba, available, flow, stride, reused:previous===geometry};
 }
 
 function analyseMountain(kind, job) {

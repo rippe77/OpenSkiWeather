@@ -268,28 +268,63 @@ function pointerLocation(event) {
     ll = gl.unproject([event.clientX - b.left, event.clientY - b.top]);
   return L.latLng(ll.lat, ll.lng);
 }
-const field = $('surface'),
-  particles = $('particles'),
-  fctx = field.getContext('2d'),
-  pctx = particles.getContext('2d');
+const field = $('surface'), fctx = field.getContext('2d');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-let trackKey, fieldRevision = 0, flowStride = 0;
-let motionOn = !reduce.matches,
-  raf = 0,
-  tracks = [],
-  flow = [],
-  cols = 0,
-  rows = 0,
-  W = 0,
-  H = 0,
-  last = 0;
+let shownField, motionOn = !reduce.matches, fieldRevision = 0, cols = 0, rows = 0, W = 0, H = 0;
+
+// The offscreen canvas owns its animation clock. Keep at most one update
+// waiting during a seek. A blocked or lost worker can replay the last field.
+const particleLayer = (() => {
+  let worker, local, latest, waiting = false, busy = false, sent = false;
+  function fallback() {
+    worker?.terminate();
+    worker = null;
+    const canvas = $('particles');
+    const fresh = canvas.cloneNode(false);
+    canvas.replaceWith(fresh);
+    local = particleRenderer(fresh,deviceSpeed.particles);
+    local(latest);
+  }
+  function send() {
+    if (busy) { waiting = true; return; }
+    busy = true;
+    waiting = false;
+    try {
+      if (!sent) {
+        const canvas = $('particles').transferControlToOffscreen();
+        worker.postMessage({canvas,field:latest},[canvas]);
+        sent = true;
+      } else worker.postMessage({field:latest});
+    } catch { fallback(); }
+  }
+  function update(data) {
+    latest = data;
+    if (local) return local(data);
+    if (!worker) {
+      if (!data) return;
+      if (!globalThis.Worker || !$('particles').transferControlToOffscreen) return fallback();
+      try {
+        worker = new Worker('particles.js?v=50');
+        worker.onerror = e => { e.preventDefault(); fallback(); };
+        worker.onmessageerror = fallback;
+        worker.onmessage = ({data}) => {
+          if (data.stats) return deviceSpeed.particles(data.stats);
+          busy = false;
+          if (waiting) send();
+        };
+      } catch { return fallback(); }
+    }
+    send();
+  }
+  return {update,offscreen:()=>!!worker};
+})();
 function clearSurface() {
   fieldRevision++;
   gridDetail.clear();
-  cancelAnimationFrame(raf);
   fctx.clearRect(0, 0, field.width, field.height);
-  pctx.clearRect(0, 0, W, H);
-  flow = [];
+  particleLayer.update(null);
+  analysisQueue.retire(shownField);
+  shownField = null;
 }
 
 // Reproject the weather grid once per settled camera, in screen coordinates.
@@ -402,7 +437,6 @@ function drawField() {
     return;
   }
   gridDetail.clear();
-  cancelAnimationFrame(raf);
   W = size.x;
   H = size.y;
   const terrainView = Boolean(glReady || relief);
@@ -413,9 +447,13 @@ function drawField() {
   let view = null;
   if (glReady) view = screenWeather(b);
   else if (relief?.scene) {
-    const {cb,sb,ct} = relief.scene;
-    view = {cb,sb,ct,positions:Array.from({length:cols*rows}, (_,i) =>
-      relief.lookup((i%cols)/(cols-1),Math.floor(i/cols)/(rows-1)))};
+    const scene = relief.scene;
+    if (scene.weather?.cols!==cols || scene.weather?.rows!==rows) {
+      const {cb,sb,ct} = scene;
+      scene.weather = {cols,rows,cb,sb,ct,positions:Array.from({length:cols*rows}, (_,i) =>
+        relief.lookup((i%cols)/(cols-1),Math.floor(i/cols)/(rows-1)))};
+    }
+    view = scene.weather;
   }
   if (solar) sunOverlay.draw(b,stamp,view,cols,rows);
   else sunOverlay.clear();
@@ -425,7 +463,11 @@ function drawField() {
     return;
   }
   const historic = pastMap && pastStyle();
-  const readNode = historic ? (row) => pastValue(row, pastMap.metric) : (row) => weatherNode(row,stamp,enabled);
+  const readings = new Map();
+  function readNode(row) {
+    if (!readings.has(row)) readings.set(row,historic ? pastValue(row,pastMap.metric) : weatherNode(row,stamp,enabled));
+    return readings.get(row);
+  }
   const {bounds,n,model,layout,clip} = surfaceGrid;
   const gridData = {bounds,n,model,layout,clip,nodes:surfaceGrid.nodes.map(readNode)};
   const samples = gridDetail.prepare(surfaceGrid,b,enabled,readNode,historic);
@@ -437,6 +479,8 @@ function drawField() {
     history:!!historic,animated:!!animationLayer()}).then(result => {
     if (!result || revision !== fieldRevision || movingMap) return;
     presentField(result,enabled,historic,terrainView);
+    analysisQueue.retire(shownField);
+    shownField = result;
   }).catch(() => {
     if (revision !== fieldRevision) return;
     clearSurface();
@@ -445,8 +489,6 @@ function drawField() {
   });
 }
 function presentField({rgba,available,flow:nextFlow,stride},enabled,historic,terrainView) {
-  flow = nextFlow;
-  flowStride = stride;
   const img = new ImageData(rgba,cols,rows);
   const unavailable = enabled.filter((_, i) => !available[i]);
   if (unavailable.length && !gridNote)
@@ -466,117 +508,19 @@ function presentField({rgba,available,flow:nextFlow,stride},enabled,historic,ter
   ].filter(Boolean);
   // A new detail batch changes the field without changing the camera.
   // Keep the existing particle trails while the samples arrive.
-  if (!modes.length) {
-    pctx.resetTransform();
-    pctx.clearRect(0, 0, particles.width, particles.height);
-    return;
-  }
-  const dpr = terrainView ? Math.min(1, 1800 / Math.max(W, H)) : Math.min(window.devicePixelRatio || 1, 2);
-  const width = Math.floor(W * dpr), height = Math.floor(H * dpr);
-  if (particles.width !== width) particles.width = width;
-  if (particles.height !== height) particles.height = height;
-  pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const key = [W, H, currentModel.id, ...modes].join('/');
-  if (trackKey !== key) {
-    trackKey = key;
-    tracks = Array.from(
-      {
-        length: Math.min(
-          terrainView ? (light3D ? 195 : 750) : 2300,
-          Math.ceil((W * H) / (terrainView ? 950 : modes.length > 1 ? 350 : 470)),
-        ),
-      },
-      (_, i) => spawn(modes[i % modes.length]),
-    );
-    for (let n = 0; n < 9; n++) advance(0.045);
-  }
-  last = performance.now();
-  paint(last, true);
-}
-function spawn(id) {
-  return {
-    id,
-    x: Math.random() * W,
-    y: Math.random() * H,
-    age: Math.random(),
-    max: 1.9 + Math.random() * 2,
-    trail: [],
-    phase: Math.random() * 6.28,
-  };
-}
-function sample(p) {
-  if (p.x < 0 || p.y < 0 || p.x >= W || p.y >= H) return null;
-  const i = (Math.floor((p.y / H) * (rows - 1)) * cols + Math.floor((p.x / W) * (cols - 1))) * flowStride;
-  return Number.isFinite(flow[i]) ? flow.subarray(i,i+flowStride) : null;
-}
-function advance(dt) {
-  for (let i = 0; i < tracks.length; i++) {
-    const p = tracks[i],
-      id = p.id,
-      s = sample(p);
-    if (!s || p.age > p.max) {
-      tracks[i] = spawn(id);
-      continue;
-    }
-    p.trail.push([p.x, p.y]);
-    if (p.trail.length > 10) p.trail.shift();
-    p.age += dt;
-    if (id === 'wind' || id === 'gust') {
-      p.x += s[0] * dt * 4.8;
-      p.y += s[1] * dt * 4.8;
-    } else {
-      p.x += (s[0] * 2 + Math.sin(p.phase + p.age) * 3) * dt;
-      p.y += (s[2] > 0.01 ? 15 : 70) * dt;
-    }
-  }
-}
-function paint(stamp, still = false) {
-  cancelAnimationFrame(raf);
-  if (movingMap || !flow.length || !animationLayer()) return;
-  if (!still && (glReady || relief) && stamp - last < (light3D ? 48 : 32)) {
-    if (motionOn && !document.hidden) raf = requestAnimationFrame(paint);
-    return;
-  }
-  if (!still) {
-    advance(Math.min(0.06, (stamp - last) / 1000));
-    deviceSpeed.frame(stamp);
-  }
-  last = stamp;
-  pctx.clearRect(0, 0, W, H);
-  const mono = offlinePack || $('basemap').value === 'mono';
-  const windColor = mono ? '#24353e' : '#e7ffef';
-  pctx.fillStyle = mono ? '#314653' : '#effbfd';
-  pctx.lineWidth = 1.45;
-  pctx.lineCap = 'round';
-  const layers = weatherLayers();
-  for (const p of tracks) {
-    const s = sample(p),
-      id = p.id;
-    if (!s || !p.trail.length || !Number.isFinite(s[4 + layers.indexOf(id)])) continue;
-    pctx.globalAlpha = Math.min(0.93, 0.31 + p.age * 0.28) * Math.min(1, opacity[id] * 2.6);
-    if (id === 'snow' || id === 'precip') {
-      pctx.strokeStyle = mono ? '#234965' : '#b8e4ff';
-      const v = id === 'snow' ? s[2] : s[3];
-      if (v < 0.025 || p.phase / 6.28 > Math.min(1, Math.sqrt(v))) continue;
-      if (s[2] > 0.01) {
-        pctx.beginPath();
-        pctx.arc(p.x, p.y, 1.55, 0, Math.PI * 2);
-        pctx.fill();
-        continue;
-      }
-    } else {
-      if (Math.hypot(s[0], s[1]) < 0.15) continue;
-      pctx.strokeStyle = windColor;
-    }
-    pctx.beginPath();
-    const history = id === 'precip' ? p.trail.slice(-3) : p.trail;
-    pctx.moveTo(...history[0]);
-    for (let j = 1; j < history.length; j++) pctx.lineTo(...history[j]);
-    pctx.lineTo(p.x, p.y);
-    pctx.stroke();
-  }
-  pctx.globalAlpha = 1;
-  if (motionOn && !document.hidden) raf = requestAnimationFrame(paint);
+  if (!modes.length) return particleLayer.update(null);
+  const dpr = terrainView ? Math.min(1,1800/Math.max(W,H)) : Math.min(window.devicePixelRatio || 1,2);
+  const style = {};
+  for (const id of modes)
+    style[id] = {column:4+enabled.indexOf(id),alpha:Math.min(1,opacity[id]*2.6)};
+  particleLayer.update({
+    key:[W,H,currentModel.id,terrainView,...modes].join('/'),
+    flow:nextFlow, stride, w:W, h:H, dpr, cols, rows, modes, style,
+    animate:motionOn && !document.hidden, mono:!!offlinePack || $('basemap').value==='mono',
+    minInterval:terrainView ? (light3D ? 48 : 32) : 0,
+    count:Math.min(terrainView ? (light3D ? 195 : 750) : 2300,
+      Math.ceil(W*H/(terrainView ? 950 : modes.length>1 ? 350 : 470))),
+  });
 }
 function readTerrain(ll) {
   if (relief) return relief.reading(ll);
@@ -669,7 +613,6 @@ function startMove() {
   sunOverlay.clear();
   skiMap.moving();
   imageryMap.moving();
-  trackKey = null;
   clearTimeout(settleTimer);
   weatherMesh = null;
   movingMap = true;
@@ -760,7 +703,7 @@ function end3D() {
   $('glmap').hidden = true;
   $('camera3d').hidden = true;
   $('map').style.visibility = '';
-  field.hidden = particles.hidden = false;
+  field.hidden = $('particles').hidden = false;
   $('dimension').setAttribute('aria-pressed', 'false');
   $('dimension').disabled = false;
   heightTiles.clear();
@@ -769,7 +712,29 @@ function end3D() {
   syncTerrain();
   viewportChange();
 }
-function software3D(bearing) {
+let reliefLibrary;
+async function software3D(bearing) {
+  const boot = bootGeneration;
+  glLoading = true;
+  try {
+    reliefLibrary ??= new Promise((ok,fail)=>{
+      const script = document.createElement('script');
+      script.src = 'relief.js?v=50';
+      script.onload = ok;
+      script.onerror = fail;
+      document.head.append(script);
+    });
+    await reliefLibrary;
+  } catch {
+    reliefLibrary = null;
+    if (boot===bootGeneration) {
+      end3D();
+      gpuNote = '3D terrain unavailable';
+      activity();
+    }
+    return;
+  }
+  if (boot!==bootGeneration) return;
   $('atlas').classList.add('terrain-view');
   relief = new ReliefView();
   if (Number.isFinite(bearing)) relief.bearing = bearing;
@@ -980,7 +945,7 @@ async function toggle3D(bearing = -18) {
   } catch (err) {
     if (boot !== bootGeneration) return;
     end3D();
-    software3D(bearing);
+    return software3D(bearing);
   }
 }
 function rotateView(angle) {

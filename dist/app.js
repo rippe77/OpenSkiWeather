@@ -683,7 +683,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     stopPastPlay();
     stop();
-    cancelAnimationFrame(raf);
+    particleLayer.update(null);
   } else if (hour !== hourNow() || !weatherCache.freshAt(forecastGroup(), pointAt, Date.now(), place.slice(2, 4))) refresh();
   else {
     checkActiveRun();

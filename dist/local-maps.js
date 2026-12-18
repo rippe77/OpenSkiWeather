@@ -628,7 +628,7 @@ const localMaps = (() => {
     const w = Math.ceil(east * units) - left,
       h = Math.ceil(south * units) - top;
     const plan = { units, left, top, w, h };
-    if (!worker) worker = new Worker('radar-worker.js?v=12');
+    if (!worker) worker = new Worker('radar-worker.js?v=50');
     return new Promise((resolve, reject) => {
       const seq = ++sequence;
       const controller = new AbortController();
@@ -644,6 +644,7 @@ const localMaps = (() => {
           liveCache.discard('radar', s.provider, f.prefix);
           return reject(Error(data.error));
         }
+        analysisQueue.metrics.radar = data.ms;
         const m = document.createElement('canvas');
         m.width = w;
         m.height = h;

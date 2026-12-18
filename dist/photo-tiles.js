@@ -3,6 +3,7 @@
 // images when disconnected, without fetching neighbours or creating packs.
 const photoTiles = (() => {
   const memory = new Map(), pending = new Map(), cooldown = new Map(), gaps = new Map();
+  const decoded = new Map(), writes = new WeakMap();
   let bytes = 0, inventory, checkAt=0;
   function cached(key) {
     const record = memory.get(key);
@@ -89,9 +90,19 @@ const photoTiles = (() => {
     if (blob.size>2097152) throw Error('Oversized tile');
     const bitmap = await createImageBitmap(blob);
     const valid = bitmap.width===256 && bitmap.height===256;
-    bitmap.close();
-    if (!valid) throw Error('Invalid basemap tile');
-    signal.throwIfAborted();
+    if (!valid || signal.aborted) {
+      bitmap.close();
+      signal.throwIfAborted();
+      throw Error('Invalid basemap tile');
+    }
+    // Hand the validated bitmap to the first painter. Bound abandoned
+    // previews and concurrent 3D requests to four MiB of decoded pixels.
+    if (decoded.size >= 16) {
+      const oldest = decoded.keys().next().value;
+      decoded.get(oldest).close();
+      decoded.delete(oldest);
+    }
+    decoded.set(blob,bitmap);
     if (expires>Date.now()) {
       const control=response.headers.get('cache-control') || '';
       const grace=Number(/stale-if-error\s*=\s*"?(\d+)/i.exec(control)?.[1] ?? Infinity);
@@ -99,8 +110,9 @@ const photoTiles = (() => {
         Math.min(at+deviceStore.retention,expires+grace*1000);
       const row={key,at,expires,staleUntil,blob};
       keep(url,row);
-      await deviceStore.put('basemap',row).catch(()=>{});
-      inventory?.then(keys=>keys?.add(key));
+      const committed = deviceStore.put('basemap',row).then(()=>inventory?.then(keys=>keys?.add(key))).catch(()=>{});
+      writes.set(blob,committed);
+      committed.finally(()=>writes.delete(blob));
     }
     return {blob};
   }
@@ -246,7 +258,8 @@ const photoTiles = (() => {
   }
   async function paint(result,ctx,signal) {
     signal?.throwIfAborted();
-    const bitmap=await createImageBitmap(result.blob);
+    const bitmap=decoded.get(result.blob) || await createImageBitmap(result.blob);
+    decoded.delete(result.blob);
     try {
       signal?.throwIfAborted();
       if (result.size) {
@@ -262,6 +275,12 @@ const photoTiles = (() => {
     if (!result || result.failure)
       return cachedTile(key,pos,ctx,signal ?? new AbortController().signal,result?.failure);
     await paint(result,ctx,signal);
+    // Expose the pixels immediately. Keep Leaflet's layer load event a
+    // persistence barrier for an immediate offline reload.
+    if (upgraded && writes.has(result.blob)) {
+      ctx.canvas?.classList.add('leaflet-tile-loaded');
+      await writes.get(result.blob);
+    }
     // Keep the preview during a slow request, then repaint the same canvas.
     // An unloaded tile must never be repainted after a pan or layer change.
     if (result.refresh && upgraded) result.refresh.then(async fresh=>{

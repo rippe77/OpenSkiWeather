@@ -52,7 +52,67 @@ function contourInk(height, east, south, metres, step) {
   return shade + (1 - shade) * line;
 }
 
-const TerrainSurface = L.GridLayer.extend({
+// Angles for the cursor stay exact. For colour classes compare squared
+// rise/run with fixed tangents. Use the original formulas at boundaries.
+const [terrainFlat, terrainLow, terrainMid, terrainHigh, terrainSteep] = [5,30,35,40,45].map(a=>Math.tan(a*Math.PI/180)**2);
+const terrainColours = [[246,214,78],[249,143,54],[230,85,77],[199,69,125],
+  [88,132,214],[96,191,174],[224,182,91],[164,120,199]];
+function terrainClass(dx,dy,slope) {
+  const g = dx*dx+dy*dy;
+  if (!(g >= (slope ? terrainLow : terrainFlat))) return -1;
+  if (slope) return g>=terrainSteep ? 3 : g>=terrainHigh ? 2 : g>=terrainMid ? 1 : 0;
+  if (Math.abs(dx) === Math.abs(dy)) {
+    const aspect = (Math.atan2(-dx,dy)*180/Math.PI+360)%360;
+    return 4+Math.floor(((aspect+45)%360)/90);
+  }
+  return Math.abs(dx)>Math.abs(dy) ? (dx<0 ? 5 : 7) : (dy>0 ? 4 : 6);
+}
+
+function terrainRaster(z,coords,kind,gradients) {
+  const rgba = new Uint8ClampedArray(256*256*4);
+  const step = contourStep(coords.z);
+  const relief = kind==='relief' || kind==='hillshade';
+  const slope = kind==='slope';
+  const cached = gradients?.ready;
+  for (let y=0; y<256; y++) {
+    const metres = pixelWidth(coords,y);
+    for (let x=0; x<256; x++) {
+      const i = y*256+x, j = 4*i;
+      if (!Number.isFinite(z[i])) continue;
+      const west = z[x ? i-1 : i], north = z[y ? i-256 : i];
+      let dx, dy;
+      if (cached) {
+        dx = gradients.x[i];
+        dy = gradients.y[i];
+      } else {
+        dx = (z[x<255 ? i+1 : i]-west)/((x && x<255 ? 2 : 1)*metres);
+        dy = (z[y<255 ? i+256 : i]-north)/((y && y<255 ? 2 : 1)*metres);
+        if (gradients) { gradients.x[i]=dx; gradients.y[i]=dy; }
+      }
+      if (kind==='contours') {
+        rgba[j]=24; rgba[j+1]=48; rgba[j+2]=68;
+        rgba[j+3]=255*contourInk(z[i],dx,dy,metres,step);
+      } else if (relief) {
+        if (!Number.isFinite(dx+dy)) continue;
+        // The shaded basemap extends the outside pixel at tile edges.
+        if (!x || x===255) dx *= 0.5;
+        if (!y || y===255) dy *= 0.5;
+        const shade = (0.68+0.52*dx+0.52*dy)/Math.sqrt(1+dx*dx+dy*dy);
+        const band = Math.floor(z[i]/100);
+        const line = kind==='relief' && (band!==Math.floor(west/100) || band!==Math.floor(north/100));
+        const level = 132+85*shade-(line ? (band%5===0 ? 54 : 29) : 0);
+        rgba[j]=level-7; rgba[j+1]=level+2; rgba[j+2]=level+4; rgba[j+3]=255;
+      } else {
+        const color = terrainColours[terrainClass(dx,dy,slope)];
+        if (!color) continue;
+        rgba[j]=color[0]; rgba[j+1]=color[1]; rgba[j+2]=color[2]; rgba[j+3]=155;
+      }
+    }
+  }
+  if (gradients) gradients.ready = true;
+  return rgba;
+}
+const TerrainSurface = typeof L==='undefined' ? null : L.GridLayer.extend({
   initialize(options) {
     L.GridLayer.prototype.initialize.call(this, options);
     this.loadedHeights = new Map();
@@ -90,84 +150,14 @@ const TerrainSurface = L.GridLayer.extend({
     const failed = error => {
       if (!tile.controller?.signal.aborted) done(error, tile);
     };
-    terrainData.get(coords, signal, offlinePack).then(({ heights: z }) => {
-      if (signal.aborted) return failed(signal.reason);
-      try {
-        const ctx = tile.getContext('2d', { willReadFrequently: true });
-        const img = ctx.createImageData(size, size), rgba = img.data;
-        const step = contourStep(coords.z);
-        tile.heights = z;
-        for (let y = 0; y < size; y++) {
-          const metres = pixelWidth(coords, y);
-          for (let x = 0; x < size; x++) {
-            const i = y * size + x;
-            if (!Number.isFinite(z[i])) continue;
-            if (this.options.kind === 'contours') {
-              const east = (z[x < 255 ? i+1 : i] - z[x ? i-1 : i]) / ((x && x < 255 ? 2 : 1) * metres);
-              const south = (z[y < 255 ? i+256 : i] - z[y ? i-256 : i]) / ((y && y < 255 ? 2 : 1) * metres);
-              rgba[4 * i] = 24;
-              rgba[4 * i + 1] = 48;
-              rgba[4 * i + 2] = 68;
-              rgba[4 * i + 3] = 255 * contourInk(z[i], east, south, metres, step);
-              continue;
-            }
-            if (this.options.kind === 'relief' || this.options.kind === 'hillshade') {
-              // Sun from the north-west. Contours follow the stored elevation grid.
-              const west = z[i - (x > 0 ? 1 : 0)],
-                north = z[i - (y > 0 ? 256 : 0)];
-              const dx = (z[i + (x < 255 ? 1 : 0)] - west) / (2 * metres);
-              const dy = (z[i + (y < 255 ? 256 : 0)] - north) / (2 * metres);
-              if (!Number.isFinite(dx + dy)) {
-                rgba[4 * i + 3] = 0;
-                continue;
-              }
-              const shade = (0.68 + 0.52 * dx + 0.52 * dy) / Math.sqrt(1 + dx * dx + dy * dy);
-              const band = Math.floor(z[i] / 100);
-              const contour = this.options.kind === 'relief' &&
-                (band !== Math.floor(west / 100) || band !== Math.floor(north / 100));
-              const level = 132 + 85 * shade - (contour ? (band % 5 === 0 ? 54 : 29) : 0);
-              rgba[4 * i] = level - 7;
-              rgba[4 * i + 1] = level + 2;
-              rgba[4 * i + 2] = level + 4;
-              rgba[4 * i + 3] = 255;
-              continue;
-            }
-            const { angle, aspect } = terrainAt(z, x, y, metres);
-            let color;
-            if (this.options.kind === 'slope') {
-              color =
-                angle >= 45
-                  ? [199, 69, 125]
-                  : angle >= 40
-                    ? [230, 85, 77]
-                    : angle >= 35
-                      ? [249, 143, 54]
-                      : angle >= 30
-                        ? [246, 214, 78]
-                        : null;
-            } else if (aspect !== null) {
-              color = [
-                [88, 132, 214],
-                [96, 191, 174],
-                [224, 182, 91],
-                [164, 120, 199],
-              ][Math.floor(((aspect + 45) % 360) / 90)];
-            }
-            if (color) {
-              rgba[4 * i] = color[0];
-              rgba[4 * i + 1] = color[1];
-              rgba[4 * i + 2] = color[2];
-              rgba[4 * i + 3] = 155;
-            } else rgba[4 * i + 3] = 0;
-          }
-        }
-        ctx.putImageData(img, 0, 0);
-        done(null, tile);
-      } catch (e) {
-        tile.getContext('2d').clearRect(0, 0, size, size);
-        done(e, tile);
-      }
-    }, failed);
+    terrainData.get(coords, signal, offlinePack).then(async ({heights}) => {
+      signal.throwIfAborted();
+      tile.heights = heights;
+      const rgba = await terrainPixels(heights, coords, this.options.kind, signal);
+      signal.throwIfAborted();
+      tile.getContext('2d').putImageData(new ImageData(rgba,size,size),0,0);
+      done(null,tile);
+    }).catch(failed);
     return tile;
   },
 });

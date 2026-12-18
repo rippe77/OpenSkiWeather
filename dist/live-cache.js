@@ -28,7 +28,7 @@ const liveCache = (() => {
   }
   function open() {
     if (!database) database = new Promise(resolve => {
-      const req = indexedDB.open('luode-live', 1);
+      const req = indexedDB.open('luode-live', 2);
       let unavailable = false;
       const fail = () => {
         unavailable = true;
@@ -36,9 +36,24 @@ const liveCache = (() => {
         resolve(null);
       };
       const timer = setTimeout(fail, 1200);
-      req.onupgradeneeded = () => {
-        req.result.createObjectStore('meta', {keyPath: 'key'});
-        req.result.createObjectStore('data');
+      req.onupgradeneeded = ({oldVersion}) => {
+        clearTimeout(timer);
+        const db = req.result;
+        const meta = oldVersion ? req.transaction.objectStore('meta') : db.createObjectStore('meta', {keyPath:'key'});
+        const data = oldVersion ? req.transaction.objectStore('data') : db.createObjectStore('data');
+        const totals = db.createObjectStore('totals');
+        for (const field of ['at','expires','frame.layer']) meta.createIndex(field,field);
+        // Only the v1 migration needs a full scan. Never read the images.
+        const rows = meta.getAll();
+        rows.onsuccess = () => {
+          let count = rows.result.length;
+          const bytes = prune(rows.result, Date.now(), key => {
+            meta.delete(key);
+            data.delete(key);
+            count--;
+          });
+          totals.put({count,bytes}, 'live');
+        };
       };
       req.onblocked = req.onerror = fail;
       req.onsuccess = () => {
@@ -99,27 +114,61 @@ const liveCache = (() => {
       const db = await open();
       if (!db) return;
       if (typeof diskSpace !== 'undefined') await diskSpace.check();
-      const tx = db.transaction(['meta', 'data'], 'readwrite');
-      tx.onabort = () => {
-        if (tx.error?.name === 'QuotaExceededError' && typeof diskSpace !== 'undefined') diskSpace.full();
-        else writable = false;
-      };
-      const meta = tx.objectStore('meta'), data = tx.objectStore('data');
-      const remove = id => { meta.delete(id); data.delete(id); };
-      if (!trimOnly && !entry) remove(key);
-      if (entry) {
-        const {blob, at, expires} = entry;
-        if (blob.size > budget()) return;
-        meta.put({key, at, expires, size: blob.size, frame:entry.frame});
-        data.put(entry, key);
+      const limit = budget();
+      if (entry && entry.blob.size > limit) return;
+      const tx = db.transaction(['meta','data','totals'], 'readwrite');
+      if (typeof deviceSpeed !== 'undefined') deviceSpeed.track(tx,'readwrite');
+      const meta = tx.objectStore('meta'), data = tx.objectStore('data'), totals = tx.objectStore('totals');
+      const now = Date.now();
+      let total;
+      function remove(row) {
+        total.bytes -= row.size;
+        total.count--;
+        meta.delete(row.key);
+        data.delete(row.key);
       }
-      const req = meta.getAll();
-      let bytes;
-      req.onsuccess = () => { bytes = prune(req.result, Date.now(), remove); };
+      // Serialize accounting with eviction, including writes from other tabs.
+      function evict(index, range, next) {
+        // A dormant browser can reopen with thousands of expired frames.
+        // Batch them instead of taking one cursor round trip per image.
+        const request = meta.index(index).getAll(range,range ? 256 : 16);
+        request.onsuccess = () => {
+          for (const row of request.result) {
+            if (!range && total.bytes<=limit && total.count<=maxEntries) return next();
+            remove(row);
+          }
+          if (range ? request.result.length===256 : request.result.length && (total.bytes>limit || total.count>maxEntries))
+            evict(index,range,next);
+          else next();
+        };
+      }
+      const previous = key && meta.get(key);
+      const get = totals.get('live');
+      get.onsuccess = () => {
+        total = get.result;
+        if (previous?.result) remove(previous.result);
+        if (entry && fresh(entry, now)) {
+          const {blob, at, expires} = entry;
+          meta.put({key, at, expires, size:blob.size, frame:entry.frame});
+          data.put(entry, key);
+          total.count++;
+          total.bytes += blob.size;
+        }
+        const commit = () => totals.put(total, 'live');
+        evict('expires', IDBKeyRange.upperBound(now), () =>
+          evict('at', IDBKeyRange.lowerBound(now,true), () => {
+            if (total.bytes > limit || total.count > maxEntries) evict('at', null, commit);
+            else commit();
+          }));
+      };
       return new Promise(resolve => {
-        tx.addEventListener('abort', resolve);
+        tx.onabort = () => {
+          if (tx.error?.name === 'QuotaExceededError' && typeof diskSpace !== 'undefined') diskSpace.full();
+          else writable = false;
+          resolve();
+        };
         tx.oncomplete = () => {
-          if (typeof diskSpace !== 'undefined') diskSpace.report('live', bytes);
+          if (typeof diskSpace !== 'undefined') diskSpace.report('live', total.bytes);
           resolve();
         };
       });
@@ -131,7 +180,9 @@ const liveCache = (() => {
       const db = await open();
       if (!db) return;
       return await new Promise(resolve => {
-        const req = db.transaction('data').objectStore('data').get(key);
+        const tx = db.transaction('data');
+        if (typeof deviceSpeed !== 'undefined') deviceSpeed.track(tx,'readonly');
+        const req = tx.objectStore('data').get(key);
         req.onerror = () => resolve();
         req.onsuccess = () => resolve(req.result);
       });
@@ -235,7 +286,7 @@ const liveCache = (() => {
     const db = await open();
     if (!db) return [];
     const rows = await new Promise(resolve => {
-      const req = db.transaction('meta').objectStore('meta').getAll();
+      const req = db.transaction('meta').objectStore('meta').index('frame.layer').getAll(layer);
       req.onerror = () => resolve([]);
       req.onsuccess = () => resolve(req.result.filter(item =>
         fresh(item, Date.now()) && item.frame?.layer === layer));
@@ -256,11 +307,9 @@ const liveCache = (() => {
       const db = await open();
       if (!db) return;
       return await new Promise(resolve => {
-        const req = db.transaction('meta').objectStore('meta').getAll();
+        const req = db.transaction('totals').objectStore('totals').get('live');
         req.onerror = () => resolve();
-        req.onsuccess = () => resolve({
-          count: req.result.length, bytes: req.result.reduce((sum, item) => sum + item.size, 0)
-        });
+        req.onsuccess = () => resolve(req.result);
       });
     } catch {}
   }

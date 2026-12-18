@@ -73,6 +73,8 @@ Anyone who receives the link can reuse or forward it. The link stays valid until
 
 For focused performance checks, install Playwright's matching Firefox with `npx playwright-core install firefox` and run `node scripts/check-performance.mjs`. Pass `chromium` or `firefox` to check one browser. The script intercepts all requests and exercises automatic engine selection, manual retesting, view links, tab reuse and blocked workers. Headless results cannot establish physical GPU performance.
 
+The contour module is also part of the portable offline shell. Rebuild it with `wat2wasm scripts/wasm/contours.wat -o dist/contours.wasm` and run `node --test tests/optimizations.test.cjs`. The performance browser checks exercise the legacy database upgrade, worker buffer reuse, both contour implementations and local fallback.
+
 The optional sun module is checked in for the portable build. After editing [sun.wat](scripts/wasm/sun.wat), use WABT's `wat2wasm scripts/wasm/sun.wat -o dist/sun.wasm`. Run `node --test tests/sun-engines.test.cjs` to check the compiled binary against the JavaScript reference.
 
 Use Node.js 24. From a clean checkout, run the following to prepare a release locally without uploading it.
