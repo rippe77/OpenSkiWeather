@@ -1,16 +1,21 @@
 'use strict';
-// Online HTTP reuse only. Hosted tiles are requested on demand, follow provider
-// freshness deadlines and are never exported, prefetched or served offline.
+// Only viewed tiles enter this temporary browser cache. Reuse eligible local
+// images when disconnected, without fetching neighbours or creating packs.
 const photoTiles = (() => {
   const memory = new Map(), pending = new Map(), cooldown = new Map();
-  let bytes = 0;
+  let bytes = 0, inventory, checkAt=0;
   function cached(key) {
     const record = memory.get(key);
     if (!record) return;
     memory.delete(key);
-    if (Date.now()>=record.expires || Date.now()<record.at) { bytes-=record.blob.size; return; }
+    const now=Date.now(), stale=now>=record.expires;
+    if (now<record.at || now>=record.at+deviceStore.retention ||
+        (stale && (navigator.onLine || !(now<record.staleUntil)))) {
+      bytes-=record.blob.size;
+      return;
+    }
     memory.set(key,record);
-    return record.blob;
+    return {blob:record.blob,stale};
   }
   function lifetime(response,at) {
     const control = response.headers.get('cache-control') || '';
@@ -49,7 +54,10 @@ const photoTiles = (() => {
     const now=Date.now();
     if (!row?.blob || row.at>now || now>=row.at+deviceStore.retention) return;
     if (now<row.expires) { keep(url,row); return {blob:row.blob}; }
-    if (now<row.staleUntil) return {blob:row.blob,stale:true,id:row.id};
+    if (now<row.staleUntil) {
+      if (!navigator.onLine) keep(url,row);
+      return {blob:row.blob,stale:true,id:row.id};
+    }
   }
   async function fetchTile(url,job) {
     const {signal}=job.controller, host=new URL(url).hostname;
@@ -81,7 +89,7 @@ const photoTiles = (() => {
     bitmap.close();
     if (!valid) throw Error('Invalid basemap tile');
     signal.throwIfAborted();
-    if (navigator.onLine && expires>Date.now()) {
+    if (expires>Date.now()) {
       const control=response.headers.get('cache-control') || '';
       const grace=Number(/stale-if-error\s*=\s*"?(\d+)/i.exec(control)?.[1] ?? Infinity);
       const staleUntil=/must-revalidate|proxy-revalidate/i.test(control) ? expires :
@@ -89,25 +97,94 @@ const photoTiles = (() => {
       const row={key,at,expires,staleUntil,blob};
       keep(url,row);
       await deviceStore.put('basemap',row).catch(()=>{});
+      inventory?.then(keys=>keys?.add(key));
     }
     return {blob};
   }
-  // With poor reception a viewed parent can fill the gap at lower detail.
-  // Never store this enlargement under the missing tile's address.
-  async function parent(key,{z,x,y}) {
-    for (let d=1;d<=2 && d<=z;d++) {
+  function local(url,keys) {
+    return cached(url) || ((!keys || keys.has('map/'+url)) ? stored(url) : undefined);
+  }
+  // Crop only a parent of this exact provider, style and location.
+  async function parent(key,{z,x,y},depth=2,keys,signal) {
+    for (let d=1;d<=depth && d<=z;d++) {
+      signal?.throwIfAborted();
       const n=2**d;
       const url=address(key,{z:z-d,x:Math.floor(x/n),y:Math.floor(y/n)});
-      const blob=cached(url);
-      const hit=blob ? {blob} : await stored(url);
+      const hit=await local(url,keys);
       if (hit) return {...hit,x:x%n,y:y%n,size:256/n};
     }
   }
+  // Resolve each quadrant from the nearest finer zoom. A partial mosaic
+  // can still improve a coarse parent or the local shaded backdrop.
+  async function children(key,{z,x,y},keys,signal) {
+    const parts=[];
+    let covered=0;
+    for (const n of [2,4]) {
+      const level=z+Math.log2(n);
+      if (level>Math.min(17,bases[key][1]) || covered===16) break;
+      signal?.throwIfAborted();
+      const candidates=[], side=256/n;
+      for (let row=0;row<n;row++) for (let col=0;col<n;col++) {
+        const quadrant=Math.floor(2*row/n)*2+Math.floor(2*col/n);
+        if (parts.some(p=>p.quadrant===quadrant && p.side===128)) continue;
+        let url;
+        try { url=address(key,{z:level,x:x*n+col,y:y*n+row}); }
+        catch { continue; } // A finer Swiss tile can be outside coverage.
+        const hit=local(url,keys);
+        if (hit) candidates.push(Promise.resolve(hit).then(item=>item &&
+          {...item,quadrant,side,left:col*side,top:row*side}));
+      }
+      for (const part of await Promise.all(candidates)) if (part) {
+        parts.push(part);
+        covered+=n===2 ? 4 : 1;
+      }
+    }
+    return {parts,complete:covered===16};
+  }
+  async function cachedTile(key,pos,ctx,signal,failure) {
+    signal.throwIfAborted();
+    // A transport failure can leave navigator.onLine true. In that case
+    // read() has already checked the exact tile before trying the network.
+    const exact=!failure && await local(address(key,pos));
+    if (exact) {
+      await paint(exact,ctx,signal);
+      return exact.stale ? 'stale' : false;
+    }
+    if (!inventory || Date.now()>=checkAt) {
+      inventory=deviceStore.basemapKeys().catch(()=>null);
+      checkAt=navigator.onLine ? Date.now()+5000 : Infinity;
+    }
+    const keys=await inventory;
+    const {parts,complete}=await children(key,pos,keys,signal);
+    let status=true;
+    if (!complete) {
+      const coarse=await parent(key,pos,5,keys,signal);
+      if (coarse) {
+        await paint(coarse,ctx,signal);
+        if (coarse.stale) status='stale';
+      } else if (navigator.onLine) {
+        // Avoid starting new elevation requests on a failing connection.
+        if (!parts.length) throw failure || Error('Basemap unavailable');
+        status='partial';
+      } else {
+        signal.throwIfAborted();
+        const terrain=await new Promise(resolve=>new TerrainSurface({kind:'relief'})
+          .createTile(pos,(error,el)=>resolve(error ? null : el),signal));
+        signal.throwIfAborted();
+        if (terrain) {
+          ctx.drawImage(terrain,0,0);
+          status='relief';
+        } else if (parts.length) status='partial';
+        else throw Error('Basemap unavailable offline');
+      }
+    }
+    for (const part of parts) await paint(part,ctx,signal);
+    return status===true && parts.some(p=>p.stale) ? 'stale' : status;
+  }
   async function read(key,pos,signal,progressive) {
     signal?.throwIfAborted();
-    if (!navigator.onLine) throw Error('Basemap offline');
     const url = address(key,pos), hit=cached(url);
-    if (hit) return {blob:hit};
+    if (hit) return hit;
     let job=pending.get(url);
     if (!job) {
       const controller = new AbortController();
@@ -134,10 +211,9 @@ const photoTiles = (() => {
       }));
       return await Promise.race(waits);
     } catch (error) {
-      if (signal?.aborted || !navigator.onLine || job.refused) throw error;
-      const spare=job.previous || await parent(key,pos).catch(()=>null);
-      if (!spare || !navigator.onLine) throw error;
-      return spare;
+      if (signal?.aborted || job.refused) throw error;
+      if (!navigator.onLine) return;
+      return job.previous || {failure:error};
     } finally {
       clearTimeout(delay);
       signal?.removeEventListener('abort',abort);
@@ -155,12 +231,15 @@ const photoTiles = (() => {
       if (result.size) {
         const {x,y,size}=result;
         ctx.drawImage(bitmap,x*size,y*size,size,size,0,0,256,256);
-      } else ctx.drawImage(bitmap,0,0);
+      } else if (result.side) ctx.drawImage(bitmap,result.left,result.top,result.side,result.side);
+      else ctx.drawImage(bitmap,0,0);
     } finally { bitmap.close(); }
   }
   async function tile(key,pos,ctx,signal,upgraded) {
     if (sentinel.isScene(key)) return scenes.paint(key,pos,ctx,signal);
-    const result = await read(key,pos,signal,!!upgraded);
+    const result=navigator.onLine ? await read(key,pos,signal,!!upgraded) : null;
+    if (!result || result.failure)
+      return cachedTile(key,pos,ctx,signal ?? new AbortController().signal,result?.failure);
     await paint(result,ctx,signal);
     // Keep the preview during a slow request, then repaint the same canvas.
     // An unloaded tile must never be repainted after a pan or layer change.
@@ -185,6 +264,9 @@ const photoTiles = (() => {
     },
     status() {
       const tiles=this.canvases();
+      if (tiles.some(el=>el.coarse==='partial' || el.missing && !navigator.onLine))
+        return 'Gaps in cached map';
+      if (tiles.some(el=>el.coarse==='relief')) return 'Cached terrain fills map gaps';
       if (tiles.some(el=>el.coarse==='stale')) return 'Cached map · limited connection';
       if (tiles.some(el=>el.missing)) return tiles.some(el=>el.painted)
         ? 'Some map tiles unavailable' : 'Basemap unavailable · try another map';
@@ -207,7 +289,7 @@ const photoTiles = (() => {
           done(error,el);
           // One bounded retry for an interrupted connection without an
           // offline event. HTTP refusals and rate limits must not loop.
-          if (hosted && (interrupted || el.coarse)) timer=setTimeout(()=>{
+          if (hosted && navigator.onLine && (interrupted || el.coarse)) timer=setTimeout(()=>{
             if (el.retry && navigator.onLine && !pending.has(address(key,pos))) el.retry();
           },4000);
         } else {
@@ -237,5 +319,11 @@ const photoTiles = (() => {
     const blob = await new Promise(ok=>el.toBlob(ok));
     return {data:await blob.arrayBuffer()};
   }
-  return {layer,protocol,tile,lifetime,usage:()=>bytes};
+  function disconnect() {
+    // Let pending requests resolve from the local cache immediately.
+    inventory=null;
+    for (const job of pending.values()) job.controller.abort();
+    pending.clear();
+  }
+  return {layer,protocol,tile,lifetime,disconnect,reconnect(){inventory=null;},usage:()=>bytes};
 })();

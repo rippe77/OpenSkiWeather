@@ -732,13 +732,31 @@ async function check(browser, origin, width) {
   });
   await page.reload();
   assert(await page.evaluate(() => !!navigator.serviceWorker.controller));
+  const topo=await terrainFixture(page,'rgb(24,62,81)');
+  const route='https://server.arcgisonline.com/**/World_Topo_Map/**';
+  let requested=0;
+  await page.route(route,r=>{
+    requested++;
+    return r.fulfill({...topo,headers:{...topo.headers,'Cache-Control':'public, max-age=86400'}});
+  });
   await page.selectOption('#basemap','topo',{force:true});
+  const hasTopo=()=>page.waitForFunction(()=>displayedBase()==='topo' && !base.isLoading() &&
+    base.canvases().some(el=>el.painted && !el.coarse));
+  await hasTopo();
+  const onlineCount=requested;
+  assert(onlineCount>0);
   await page.evaluate(() => browseOffline.remember());
   await context.setOffline(true);
   await page.goto(origin + '/');
   await page.waitForFunction(() => !navigator.onLine && !!document.getElementById('coverageToggle')?.onclick);
   assert.equal(page.url(),origin+'/?offline=browse');
-  assert.equal(await page.locator('#basemap').inputValue(),'relief');
+  assert.equal(await page.locator('#basemap').inputValue(),'topo');
+  await hasTopo();
+  assert.equal(requested,onlineCount);
+  assert.deepEqual(await page.evaluate(()=>{
+    const el=base.canvases().find(el=>el.painted && !el.coarse);
+    return Array.from(el.getContext('2d').getImageData(0,0,1,1).data);
+  }),[24,62,81,255]);
   assert.equal(await page.evaluate(async () => {
     const sample = terrainData.point(L.latLng(42.875,140.659));
     return Math.round(sample.sample(await sample.load(new AbortController().signal)).elevation*100);

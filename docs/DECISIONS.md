@@ -32,7 +32,9 @@ All terrain consumers share provider requests, including cancellation and rate-l
 
 Keep browsing files for up to 180 days under the automatic storage budget. A read changes eviction priority only. A map tile validator describes one URL. Check expired tiles on demand and use regional inventories for ski files and [Sentinel-2 passes](../tests/satellite.test.cjs). Keep [hosted online maps](../tests/photo-tiles.test.cjs) out of saved areas. Preserve the independent, shorter forecast and observation lifetimes. A satellite pass represents a single observation in UTC. Never combine passes or change forecast time when browsing images.
 
-Compress only the display colours of a viewed Sentinel-2 block. WebP at quality 0.92 preserves the missing-pixel mask and gave a smaller cache than JPEG at comparable quality. Keep the original until a smaller replacement commits with its original expiry. Keep TIFF headers and the snow and cloud classes exact. During a connection drop preserve the already rendered hosted map until the camera moves. The [browser checks](../tests/imagery-cache.browser.mjs) cover storage accounting, interrupted reception and switching to terrain.
+Compress only the display colours of a viewed Sentinel-2 block. WebP at quality 0.92 preserves the missing-pixel mask and gave a smaller cache than JPEG at comparable quality. Keep the original until a smaller replacement commits with its original expiry. Keep TIFF headers and the snow and cloud classes exact. The [browser checks](../tests/imagery-cache.browser.mjs) cover storage accounting and interrupted reception.
+
+Keep the chosen basemap through an outage, including after a reload. Use eligible viewed tiles from the same style across zoom levels. Fall back to local relief per missing tile so one gap cannot hide the entire satellite view. Restrict reuse to the temporary browser cache and keep acquisitions on demand. Check provider directives before using older data. The [tile tests](../tests/photo-tiles.test.cjs) cover cropping, mosaics, expiry and recovery.
 
 ## Preserve detail across zoom levels
 

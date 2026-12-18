@@ -9,10 +9,11 @@ function setup(control='public, max-age=86400') {
   const deviceStore = {
     retention:180*day,
     async find(key) { return saved.get(key); },
+    async basemapKeys() { return new Set(saved.keys()); },
     async put(kind,row) { assert.equal(kind,'basemap'); saved.set(row.key,row); },
     async discard(key) { saved.delete(key); },
   };
-  let now=1000, code=200;
+  let now=1000, code=200, backdrop=false;
   const navigator={onLine:true};
   const fetch=async (url,options)=>{
     requests.push({url,options});
@@ -27,11 +28,17 @@ function setup(control='public, max-age=86400') {
       L:{GridLayer:{extend:()=>class {}}},deviceStore,URL,AbortController,setTimeout,clearTimeout,
       Date:class extends Date {static now(){return now;}},navigator,fetch,
       bases:{mono:['World_Street_Map',19],imagery:['World_Imagery',19],swiss:['swissimage',17]},sentinel:{isScene:()=>false},
+      TerrainSurface:class {
+        createTile(pos,done) {
+          if (backdrop) done(null,{data:'terrain'});
+          else done(Error('No offline terrain'));
+        }
+      },
       light3D:false,createImageBitmap:async blob=>({width:256,height:256,data:await blob.text(),close(){}}),
     });
     return (key='mono',pos={z:17,x:68354,y:46619},...options)=>api.tile(key,pos,ctx,...options);
   }
-  return {open,requests,paints,saved,navigator,advance:t=>now+=t,respond:n=>code=n};
+  return {open,requests,paints,saved,navigator,advance:t=>now+=t,respond:n=>code=n,terrain:()=>backdrop=true};
 }
 
 test('Both hosted map providers share requests and survive a reload within the freshness window',async()=>{
@@ -50,7 +57,7 @@ test('Both hosted map providers share requests and survive a reload within the f
   }
 });
 
-test('Temporary outages reuse stale viewed imagery for at most 180 days, never in offline mode',async()=>{
+test('A complete outage reuses viewed tiles without extending their 180-day deadline',async()=>{
   const f=setup();
   await f.open()();
   f.advance(179*day);
@@ -60,10 +67,12 @@ test('Temporary outages reuse stale viewed imagery for at most 180 days, never i
   assert.equal(await f.open()(),'stale');
   assert.equal(f.paints.at(-1)[0],'image1');
   f.navigator.onLine=false;
-  await assert.rejects(f.open()(),/offline/);
+  assert.equal(await f.open()(),'stale');
+  assert.equal(f.requests.length,3);
+  f.advance(day);
+  await assert.rejects(f.open()(),/offline/i);
   assert.equal(f.requests.length,3);
   f.navigator.onLine=true;
-  f.advance(day);
   await assert.rejects(f.open()(),/Disconnected/);
 });
 
@@ -79,6 +88,9 @@ test('Provider cache restrictions and explicit tile refusals override local rete
     f.advance(day);
     f.respond(0);
     await assert.rejects(f.open()(),/Disconnected/);
+    f.navigator.onLine=false;
+    await assert.rejects(f.open()(),/offline/i);
+    assert.equal(f.requests.length,2);
   }
   const f=setup();
   await f.open()();
@@ -86,6 +98,65 @@ test('Provider cache restrictions and explicit tile refusals override local rete
   f.respond(403);
   await assert.rejects(f.open()(),/unavailable/);
   assert.equal(f.saved.size,0);
+});
+
+test('Offline panning reuses memory and disk and never substitutes another basemap',async()=>{
+  for (const key of ['imagery','swiss']) {
+    const f=setup(), draw=f.open();
+    await draw(key);
+    f.navigator.onLine=false;
+    assert.equal(await f.open()(key),false);
+    await assert.rejects(f.open()('mono'),/offline/i);
+    f.saved.clear();
+    assert.equal(await draw(key),false);
+    assert.equal(f.requests.length,1);
+    assert.equal(f.paints.length,3);
+  }
+});
+
+test('Offline zoom uses details from two levels down and crops a parent five levels up',async()=>{
+  const f=setup(), draw=f.open(), key='imagery';
+  await draw(key,{z:8,x:133,y:90});
+  await draw(key,{z:14,x:8525,y:5770});
+  await draw(key,{z:15,x:17048,y:11543});
+  f.navigator.onLine=false;
+  f.paints.length=0;
+  assert.equal(await f.open()(key,{z:13,x:4262,y:2885}),true);
+  assert.deepEqual(f.paints,[
+    ['image1',48,40,8,8,0,0,256,256],
+    ['image2',128,0,128,128],
+    ['image3',0,192,64,64],
+  ]);
+  assert.equal(f.saved.size,3);
+  assert.equal(f.requests.length,3);
+});
+
+test('An offline zoom-out can be assembled entirely from cached children',async()=>{
+  const f=setup(), draw=f.open();
+  for (const y of [114,115]) for (const x of [234,235]) await draw('imagery',{x,y,z:8});
+  f.paints.length=0;
+  f.navigator.onLine=false;
+  await f.open()('imagery',{x:117,y:57,z:7});
+  assert.deepEqual(f.paints,[
+    ['image1',0,0,128,128],['image2',128,0,128,128],
+    ['image3',0,128,128,128],['image4',128,128,128,128],
+  ]);
+  assert.equal(f.requests.length,4);
+  assert.equal(f.saved.size,4);
+});
+
+test('A cached quadrant survives a broken connection and offline terrain fills just the gaps',async()=>{
+  const f=setup(), draw=f.open(), pos={x:117,y:57,z:7};
+  await draw('imagery',{x:235,y:114,z:8});
+  f.respond(0);
+  assert.equal(await draw('imagery',pos),'partial');
+  f.navigator.onLine=false;
+  f.terrain();
+  f.paints.length=0;
+  assert.equal(await draw('imagery',pos),'relief');
+  assert.deepEqual(f.paints,[['terrain',0,0],['image1',128,0,128,128]]);
+  assert.equal(f.requests.length,2);
+  assert.equal(f.saved.size,1);
 });
 
 test('A coarser tile fills a gap without being written as the more detailed tile',async()=>{

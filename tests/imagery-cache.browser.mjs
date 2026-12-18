@@ -59,8 +59,26 @@ export async function checkImageryCache(page,fixture) {
   assert(await page.evaluate(old=>old===base && base.hasImage(),original));
   assert.equal(requests,count);
   await connection(false);
+  const zoom=await page.evaluate(()=>map.getZoom());
   await page.evaluate(()=>map.panBy([24,0],{animate:false}));
-  await page.waitForFunction(()=>displayedBase()==='relief');
+  await ready();
+  assert.equal(await page.locator('#basemap').inputValue(),'imagery');
+  assert.equal(await page.locator('#basemap option[value="topo"]').isDisabled(),false);
+  // The centre of the zoomed view is covered by a previously viewed parent.
+  await page.evaluate(()=>map.zoomIn(1,{animate:false}));
+  await page.waitForFunction(()=>!base.isLoading() && base.canvases().some(el=>el.coarse===true));
+  assert.deepEqual(await page.evaluate(()=>{
+    const tile=base.canvases().find(el=>el.coarse===true);
+    return Array.from(tile.getContext('2d').getImageData(128,128,1,1).data);
+  }),[135,180,0,255]);
+  // Downsample previously viewed imagery when looking at a wider area.
+  await page.evaluate(z=>map.setZoom(z-1,{animate:false}),zoom);
+  await page.waitForFunction(()=>!base.isLoading() && base.canvases().some(el=>el.coarse===true));
+  assert.equal(requests,count);
+  await page.selectOption('#basemap','relief',{force:true});
+  await page.evaluate(z=>map.setZoom(z,{animate:false}),zoom);
+  await page.selectOption('#basemap','imagery',{force:true});
+  await ready();
   assert.equal(requests,count);
   await connection(true);
   await ready();

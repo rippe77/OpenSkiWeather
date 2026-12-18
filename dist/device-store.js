@@ -354,6 +354,10 @@ const deviceStore = (() => {
   const list = () => transaction(['areas'],'readonly',async t =>
     (await read(t.areas.getAll())).sort((a,b) => b.at-a.at));
   const usage = kind => transaction(['totals'],'readonly',async t => await read(t.totals.get(kind)) || empty());
+  // On an offline gap, locate nearby zooms without opening a transaction
+  // for every possible child tile. Individual reads still check expiry.
+  const basemapKeys = () => transaction(['catalog'],'readonly',async t =>
+    new Set(await read(t.catalog.index('lru').getAllKeys(IDBKeyRange.bound(['basemap',0],['basemap',Infinity])))));
   const savedBytes = () => transaction(['pins','areas'],'readonly',async t => {
     const pins = await read(t.pins.getAll());
     const old = (await read(t.areas.getAll())).filter(entry => !entry.bounds);
@@ -363,5 +367,5 @@ const deviceStore = (() => {
     (await read(t.catalog.index('lru').getAll(IDBKeyRange.bound(['terrain',0],['terrain',Infinity]))))
       .filter(row => row.size && deadline(row)>Date.now()).map(row => row.key));
   return { open, list, load, save, find, put, discard, compactScene, retention, usage, savedBytes, keys, terrain, importTerrain,
-    remove:id=>commit(id) };
+    basemapKeys, remove:id=>commit(id) };
 })();

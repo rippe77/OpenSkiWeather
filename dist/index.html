@@ -628,7 +628,7 @@
             <div class="api-cache">
               <div class="api-heading storage-total"><h3>On this device</h3><strong id="deviceUsage"></strong></div>
               <div class="api-heading"><span>Terrain <small id="terrainHits"></small></span><strong id="terrainStorage"></strong></div>
-              <div class="api-heading"><span>Basemaps · online</span><strong id="photoStorage"></strong></div>
+              <div class="api-heading"><span>Basemaps</span><strong id="photoStorage"></strong></div>
               <div class="api-heading"><span>Sentinel-2</span><strong id="sceneStorage"></strong></div>
               <div class="api-heading"><span>Ski map</span><strong id="skiStorage"></strong></div>
               <div class="api-heading"><span>Live data</span><strong id="liveStorage"></strong></div>
@@ -845,8 +845,8 @@
       <h2 id="areaTitle">Offline maps</h2>
       <section class="auto-area">
         <strong id="browseStatus" role="status">Preparing offline startup…</strong>
-        <p>Recent views are saved automatically. Coverage can have gaps and may change as space is reused.
-          Save an area below for a trip.</p>
+        <p>Browse recently viewed maps offline. Detail depends on the tiles still on this device.
+          Saved areas include terrain, ski layers and weather. Basemap images stay in the temporary cache.</p>
         <button id="coverageToggle" aria-pressed="false">Show offline coverage</button>
         <button id="browseMap" hidden>Open last browsed view</button>
       </section>
@@ -1062,7 +1062,7 @@
       <div id="localBody"></div>
     </dialog>
     <script src="vendor/leaflet.js"></script>
-    <script src="device-store.js?v=42"></script>
+    <script src="device-store.js?v=43"></script>
     <script src="terrain.js?v=37"></script>
     <script src="terrain-cache.js?v=39"></script>
     <script src="terrain-data.js?v=38"></script>
@@ -1072,7 +1072,7 @@
     <script src="weather.js?v=38"></script>
     <script src="models.js?v=23"></script>
     <script src="api-monitor.js?v=39"></script>
-    <script src="relief.js?v=39"></script>
+    <script src="relief.js?v=43"></script>
     <script src="analysis-core.js?v=27"></script>
     <script src="mountain-sun.js?v=30"></script>
     <script src="analysis-queue.js?v=35"></script>
@@ -1080,9 +1080,9 @@
     <script src="satellite-data.js?v=40"></script>
     <script src="satellite-cache.js?v=42"></script>
     <script src="satellite.js?v=42"></script>
-    <script src="photo-tiles.js?v=42"></script>
+    <script src="photo-tiles.js?v=43"></script>
     <script src="map-link.js?v=40"></script>
-    <script src="map.js?v=42"></script>
+    <script src="map.js?v=43"></script>
     <script src="forecast.js?v=34"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=23"></script>
@@ -1106,7 +1106,7 @@
     <script src="map-tools.js?v=40"></script>
     <script src="sun-overlay.js?v=37"></script>
     <script src="point-analysis.js?v=27"></script>
-    <script src="browse-offline.js?v=42"></script>
-    <script src="app.js?v=40"></script>
+    <script src="browse-offline.js?v=43"></script>
+    <script src="app.js?v=43"></script>
   </body>
 </html>

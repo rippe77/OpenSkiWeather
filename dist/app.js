@@ -709,8 +709,6 @@ function init() {
     if (Object.hasOwn(bases, saved)) $('basemap').value = saved;
   } catch {}
   mapLink.restore();
-  const preferredBase = $('basemap').value;
-  if (!navigator.onLine && !sentinel.isScene(preferredBase)) $('basemap').value = 'relief';
   baseLayer($('basemap').value);
   if (mapLink.initial) syncTerrain();
   skiMap.refresh();
@@ -718,7 +716,7 @@ function init() {
   renderLayers();
   updatePlace(place, false);
   loadGrid();
-  browseOffline.start(preferredBase);
+  browseOffline.start();
   if (mapLink.initial?.camera) toggle3D(mapLink.initial.camera[1]);
 }
 init();

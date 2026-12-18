@@ -162,7 +162,15 @@ function showBase(k) {
   let errors = 0, limited = false,
     loaded = 0;
   const ref = base;
+  let reliefCredit=false;
+  function creditBackdrop(visible) {
+    if (visible===reliefCredit) return;
+    reliefCredit=visible;
+    if (visible) map.attributionControl.addAttribution(demCredit);
+    else map.attributionControl.removeAttribution(demCredit);
+  }
   base
+    .on('remove',()=>creditBackdrop(false))
     .on('loading', () => {
       errors = loaded = 0;
       limited=false;
@@ -174,6 +182,7 @@ function showBase(k) {
     .on('tileerror', () => errors++)
     .on('load tileupdate', () => {
       if (ref === base && !ref.isLoading()) {
+        if (bases[k][0]) creditBackdrop(ref.canvases().some(el=>el.coarse==='relief'));
         tileNote = bases[k][0] ? ref.status() :
           limited==='stale' ? 'Cached map · refresh failed' : errors && !loaded
             ? sentinel.isScene(k) ? '' : 'Basemap unavailable · try another map'
@@ -645,7 +654,6 @@ function cameraMoved() {
 }
 function startMove() {
   if (terrainMotion?.resizing) return;
-  browseOffline.offlineMove();
   glPin?.follow();
   sunOverlay.clear();
   skiMap.moving();
@@ -981,7 +989,7 @@ $('center').onclick = () =>
 $('basemap').onchange = (e) => {
   const key = e.target.value;
   baseLayer(key);
-  browseOffline.changedBase();
+  browseOffline.remember();
   if (sentinel.isScene(key) && smallScreen.matches) setPane('layers',false);
   if (!motionOn) paint(performance.now(), true);
   try {

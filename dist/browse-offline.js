@@ -2,8 +2,7 @@
 // A browsed view can have holes. Only an explicit saved area guarantees a
 // complete terrain grid and a verified forecast through its stated deadline.
 const browseOffline = (() => {
-  let ready = false, started = false, timer, prep, original, overlay, revision = 0;
-  let holding = false;
+  let ready = false, started = false, timer, prep, overlay, revision = 0;
   let shell = 'Preparing offline startup…';
   function status() {
     $('browseStatus').textContent = offlineMode || !navigator.onLine && navigator.serviceWorker?.controller
@@ -30,7 +29,6 @@ const browseOffline = (() => {
     try {
       // Only map parameters, never invitation links or place names.
       const params = new URLSearchParams(new URL(mapLink.create()).hash.slice(1));
-      if (original) params.set('base',original);
       localStorage.setItem('luode-browse-v1', '#' + params.toString().replaceAll('%2C',','));
     } catch {}
   }
@@ -67,15 +65,6 @@ const browseOffline = (() => {
       backdrop(prep.signal).catch(() => {});
     }, 1400);
   }
-  // Keep the frame already on screen through a radio drop. Any new offline
-  // view uses terrain, just like launching the app without a connection.
-  function offlineMove() {
-    if (!holding || navigator.onLine) return;
-    holding = false;
-    original = $('basemap').value;
-    $('basemap').value = 'relief';
-    baseLayer('relief');
-  }
   function disconnect(initial = false) {
     prep?.abort();
     clearTimeout(timer);
@@ -83,11 +72,8 @@ const browseOffline = (() => {
     $('savedBadge').textContent = 'Offline · Cached map';
     document.body.classList.add('disconnected');
     $('offlineButton').classList.add('disconnected');
-    const select = $('basemap');
-    holding = !sentinel.isScene(select.value) && select.value !== 'relief';
-    if (holding && (initial || !(glReady || relief || base?.hasImage?.()))) offlineMove();
-    for (const option of select.options)
-      option.disabled = option.value !== 'relief' && !sentinel.isScene(option.value);
+    // Keep the chosen map. Each visible tile resolves its own offline coverage.
+    photoTiles.disconnect();
     if (initial) return;
     if (point) { pointNote = 'Saved forecast'; pointChanged(); }
     cancelGrid();
@@ -98,24 +84,18 @@ const browseOffline = (() => {
     $('savedBadge').hidden = true;
     $('offlineButton').classList.remove('disconnected');
     document.body.classList.remove('disconnected');
-    const select = $('basemap');
-    for (const option of select.options) option.disabled = false;
-    if (holding) {
-      holding = false;
+    photoTiles.reconnect();
+    if (bases[displayedBase()][0]) {
       if (glReady) gl.refreshTiles('base');
       else if (relief) relief.schedule();
       else base?.recover?.();
-    } else if (original) {
-      select.value = original;
-      baseLayer(original);
-      original = null;
     } else base?.redraw?.();
     for (const layer of terrains.values()) layer.redraw();
     if (!ready) prepare();
     skiMap.refresh();
     remember();
   }
-  function start(preferredBase) {
+  function start() {
     started = true;
     window.addEventListener('pagehide',keepView);
     const trim = () => {
@@ -129,7 +109,6 @@ const browseOffline = (() => {
       deviceStore.importTerrain().catch(() => {});
     });
     if (!navigator.onLine) {
-      original = sentinel.isScene(preferredBase) ? null : preferredBase;
       disconnect(true);
     } else {
       prepare();
@@ -205,6 +184,5 @@ const browseOffline = (() => {
       if (valid()) label.textContent = 'Zoom ' + z + ' · ' + samples + ' cached samples · ' + currentModel.name;
     } catch { if (valid()) label.textContent = 'Storage unavailable'; }
   }
-  return {start,status,remember,disconnect,reconnect,offlineMove,hideCoverage,toggleCoverage,
-    changedBase() { holding = false; original = null; remember(); }};
+  return {start,status,remember,disconnect,reconnect,hideCoverage,toggleCoverage};
 })();

@@ -3,8 +3,8 @@ async function readReliefTile(address,key) {
   const tile=document.createElement('canvas');
   tile.width=tile.height=256;
   const ctx=tile.getContext('2d',{willReadFrequently:true});
-  let stale;
-  try { stale=await photoTiles.tile(key,address,ctx)==='stale'; } catch { return null; }
+  let detail;
+  try { detail=await photoTiles.tile(key,address,ctx); } catch { return null; }
   const data=ctx.getImageData(0,0,256,256).data;
   if (key==='mono') {
     for (let i=0;i<data.length;i+=4) {
@@ -12,7 +12,7 @@ async function readReliefTile(address,key) {
       data[i]=data[i+1]=data[i+2]=(gray*0.9+12.75)*0.94;
     }
   }
-  return {data,stale};
+  return {data,stale:detail==='stale',temporary:!!detail};
 }
 
 // Software terrain renderer for browsers without WebGL2. A depth scan projects
@@ -171,7 +171,7 @@ class ReliefView {
       heights,
       rgba,
       ready,
-      stale:reuse && old.stale,
+      stale:false,
       pass,
       key,
       z,
@@ -254,7 +254,8 @@ class ReliefView {
             dest = dem ? heights : rgba;
           for (let row = 0; row < 256; row++)
             dest.set(data.subarray(row * stride, (row + 1) * stride), ((y * 256 + row) * count + x) * stride);
-          ready.add(id);
+          // A cached preview must be eligible for replacement on reconnect.
+          if (dem || !source.temporary) ready.add(id);
         } else missing++;
         if (near) remaining--;
         if (
