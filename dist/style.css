@@ -4395,3 +4395,42 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
   .disconnected #savedBadge { font-size: .7rem; padding: 6px; }
   .disconnected #weekToggle { display: none; }
 }
+
+/* Satellite captures use their own clock. Keep it clear of the forecast rail. */
+#scenePicker {
+  position: absolute;
+  top: calc(var(--edge) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  width: min(300px, calc(100vw - 106px));
+  border: 1px solid #718a8070;
+  border-radius: 12px;
+  background: #11201ff5;
+  box-shadow: var(--shadow);
+  color: #eef7ed;
+  font-size: .79rem;
+  font-variant-numeric: tabular-nums;
+}
+.terrain-view #scenePicker { top: calc(var(--edge) + 97px); }
+.history-open #scenePicker, #atlas:has(#coverageLegend:not([hidden])) #scenePicker { display: none; }
+.scene-head, #sceneExpand, .scene-message { display: flex; align-items: center; justify-content: center; }
+.scene-head button { min-height: 36px; min-width: 32px; border-radius: 9px; }
+#scenePicker button:hover:not(:disabled) { background: #ffffff10; }
+#scenePicker button:disabled { opacity: .35; cursor: default; }
+#sceneExpand { flex: 1; gap: 6px; font-weight: 650; color: var(--lime); }
+#sceneExpand .ico { width: 15px; flex-shrink: 0; }
+#sceneExpand[aria-expanded=true] .ico:last-child { transform: rotate(180deg); }
+#sceneBody { padding: 0 11px 8px; }
+#sceneRange { display: block; width: 100%; margin: 0; height: 24px; accent-color: var(--lime); }
+#sceneControls .between { font-size: .73rem; color: var(--muted); }
+#sceneBody button { font-weight: 600; color: var(--lime); padding: 5px 3px; border-radius: 5px; }
+.scene-message { gap: 7px; color: #d3e2dd; font-size: .75rem; text-align: center; }
+.busy #sceneStatus { color: #ffdc8a; }
+@media (max-width: 970px) {
+  #atlas:is(.layers-open,.point-open) #scenePicker { visibility: hidden; }
+}
+@media (max-width: 410px) {
+  #scenePicker { width: min(274px,calc(100vw - 70px)); left: calc(50% + 15px); }
+  #sceneExpand { font-size: .73rem; gap: 4px; }
+}

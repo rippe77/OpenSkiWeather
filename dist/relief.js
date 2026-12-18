@@ -1,52 +1,18 @@
 'use strict';
-// Reuse decoded tiles across pans, zooms and switches between 2D and 3D.
-// A tile costs 256 KiB. Discard old entries at about 24 MiB.
-const reliefTiles = new Map();
-function readReliefTile(url, monochrome = false) {
-  const prior = reliefTiles.get(url);
-  if (prior) {
-    reliefTiles.delete(url);
-    reliefTiles.set(url, prior);
-    return prior;
+async function readReliefTile(address,key) {
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=256;
+  const ctx=tile.getContext('2d',{willReadFrequently:true});
+  let stale;
+  try { stale=await photoTiles.tile(key,address,ctx)==='stale'; } catch { return null; }
+  const data=ctx.getImageData(0,0,256,256).data;
+  if (key==='mono') {
+    for (let i=0;i<data.length;i+=4) {
+      const gray=0.2126*data[i]+0.7152*data[i+1]+0.0722*data[i+2];
+      data[i]=data[i+1]=data[i+2]=(gray*0.9+12.75)*0.94;
+    }
   }
-  const task = new Promise((resolve) => {
-    const image = new Image();
-    image.crossOrigin = 'anonymous';
-    const finish = (data) => {
-      clearTimeout(timer);
-      image.onload = image.onerror = null;
-      if (!data) reliefTiles.delete(url);
-      resolve(data);
-    };
-    const timer = setTimeout(() => {
-      finish(null);
-      image.removeAttribute('src');
-    }, 8000);
-    image.onerror = () => finish(null);
-    image.onload = () => {
-      try {
-        const tile = document.createElement('canvas');
-        tile.width = tile.height = 256;
-        const ctx = tile.getContext('2d', { willReadFrequently: true });
-        ctx.drawImage(image, 0, 0, 256, 256);
-        const data = ctx.getImageData(0, 0, 256, 256).data;
-        // Convert the street tiles once, before caching and applying terrain overlays.
-        if (monochrome) {
-          for (let i = 0; i < data.length; i += 4) {
-            const gray = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-            data[i] = data[i + 1] = data[i + 2] = (gray * 0.9 + 12.75) * 0.94;
-          }
-        }
-        finish(data);
-      } catch {
-        finish(null);
-      }
-    };
-    image.src = url;
-  });
-  reliefTiles.set(url, task);
-  while (reliefTiles.size > (light3D ? 52 : 96)) reliefTiles.delete(reliefTiles.keys().next().value);
-  return task;
+  return {data,stale};
 }
 
 // Software terrain renderer for browsers without WebGL2. A depth scan projects
@@ -179,7 +145,7 @@ class ReliefView {
   }
   async load() {
     const token = ++this.serial,
-      key = $('basemap').value;
+      key = displayedBase();
     const valid = () => token === this.serial && relief === this;
     const z = Math.min(bases[key][1], 17, map.getZoom()),
       tiles = 2 ** z;
@@ -194,9 +160,10 @@ class ReliefView {
       cx = Math.floor(center.x) - left,
       cy = Math.floor(center.y) - top;
     const metres = (40075016.69 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / (tiles * 256);
+    const pass = sentinel.isScene(key) ? scenes.pass() : null;
     const old = this.scene;
     const reuse =
-      old && old.z === z && old.left === left && old.top === top && old.size === size && old.key === key;
+      old && old.z === z && old.left === left && old.top === top && old.size === size && old.key === key && old.pass === pass;
     const heights = reuse ? old.heights : new Float32Array(size * size).fill(NaN);
     const rgba = reuse ? old.rgba : new Uint8ClampedArray(size * size * 4);
     const ready = reuse ? old.ready : new Set();
@@ -204,6 +171,8 @@ class ReliefView {
       heights,
       rgba,
       ready,
+      stale:reuse && old.stale,
+      pass,
       key,
       z,
       center,
@@ -230,8 +199,7 @@ class ReliefView {
         for (const dem of sources) {
           const id = (dem ? 'h' : 'c') + x + '/' + y;
           if (ready.has(id)) continue;
-          const url = dem ? address : L.Util.template(baseUrl(key), address);
-          jobs.push({ url, dem, x, y, id, priority: (near ? 0 : 10) + distance + (dem ? 0 : 0.45), near });
+          jobs.push({ url:address, dem, x, y, id, priority: (near ? 0 : 10) + distance + (dem ? 0 : 0.45), near });
         }
       }
     jobs.sort((a, b) => a.priority - b.priority);
@@ -244,14 +212,14 @@ class ReliefView {
       const ref = heights[cy * size + cx];
       if (!Number.isFinite(ref)) return;
       scene.ref = ref;
-      if (!displayed) this.credit.innerHTML = key === 'relief' ? demCredit : mapCredit + ' · ' + demCredit;
+      if (!displayed) this.credit.innerHTML = key === 'relief' ? demCredit : baseCredit(key) + ' · ' + demCredit;
       this.scene = scene;
       this.render(!final);
       if (!displayed) {
         this.root.classList.remove('starting');
         $('map').style.visibility = 'hidden';
         if (map.hasLayer(base)) map.removeLayer(base);
-        tileNote = '';
+        tileNote = scene.stale ? 'Cached map · refresh failed' : '';
         displayed = true;
         gpuNote = '';
         if (!final) {
@@ -272,10 +240,15 @@ class ReliefView {
     const next = async () => {
       while (jobs.length && valid()) {
         const { url, dem, x, y, id, near } = jobs.shift();
-        const data = dem
+        const source = dem
           ? await terrainData.get(url).then(tile => tile.heights, () => null)
-          : await readReliefTile(url, key === 'mono');
+          : await readReliefTile(url,key);
         if (!valid()) return;
+        const data = dem ? source : source?.data;
+        if (!dem && source?.stale) {
+          scene.stale=true;
+          if (displayed) { tileNote='Cached map · refresh failed'; activity(); }
+        }
         if (data) {
           const stride = dem ? 256 : 1024,
             dest = dem ? heights : rgba;

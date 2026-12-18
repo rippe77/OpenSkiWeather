@@ -107,6 +107,12 @@ Both layers assume clear skies and use the solar angle at the centre of the view
 
 Choose **Monochrome** (default) for roads, borders and place names under weather colours, **Topographic** for map detail, **Satellite** for ground imagery or **Shaded relief** for terrain with 100 m contours. Zoom, recenter on the pin, hide either side panel or use full screen. In **3D**, rotate the map, adjust **Tilt** and reset the bearing to north. Phones use a lighter 3D view. Switch back to 2D for faster panning on slower devices.
 
+Open **Layers → Basemap** for dated imagery. The original **Satellite** option keeps the high-detail Esri photography. Near Switzerland, **Swiss aerial** and **Swiss topo** offer swisstopo coverage where available. Coverage can end at the border.
+
+- **Winter satellite** looks for a snowy, well-lit Sentinel-2 view in the two most recent local winter seasons. It checks up to four candidates for clouds, cloud shadow and snow or ice around the map centre. The selected scene can be months old. Check its date before interpreting the snow.
+- **Latest satellite** selects the newest available pass over the centre, even when cloudy. Choose **Latest** to check for a new pass. Publication can lag behind acquisition.
+- Zoom in to level 10 or closer. The arrows and slider above the map change the capture time in UTC, independently of the weather timeline. **Earlier** loads older dates. Tap the date to fold the controls. Shared links include the selected pass. Native colour pixels are 10 m. Zooming closer magnifies them. Clouds, terrain shadow, polar night and gaps in coverage can obscure the ground.
+
 ![The Nants piste in 3D with slope bands, lifts and a point card reporting 36.4 degrees, south aspect and 1,644 m elevation](docs/screenshots/nants-3d.webp)
 
 *Brévent–Flégère, France. Hover over a piste or tap it to pin the reading. Here the card identifies Nants, its mapped grade and the terrain and weather at that point.*
@@ -226,7 +232,7 @@ Choose **Compare forecasts · 24 h lead** for temperature, wind or gusts. The ap
 
 ## Offline on a phone
 
-After your first online visit, open **Offline** and look for **Offline startup available**. If you lose reception, the app keeps your current view. Reopening the app offline restores the last map position, forecast pin, model and layers saved in this browser. The app uses locally stored shaded relief in place of Esri basemaps and restores your basemap when you reconnect.
+After your first online visit, open **Offline** and look for **Offline startup available**. If you lose reception, the app keeps your current view. Reopening the app offline restores the last map position, forecast pin, model and layers saved in this browser. The app uses locally stored shaded relief in place of Esri or Swiss basemaps and restores your basemap when you reconnect. Previously viewed Sentinel-2 dates can reopen from this browser's cache if the matching image blocks are still available. Other dates or zoom levels can have gaps.
 
 Use **Offline → Show offline coverage** in 2D. Yellow shows browsed terrain available at this zoom or a coarser scale. Blue dots mark compatible weather samples. Green shows saved areas and red shows saved areas whose forecast has expired. Coverage can have gaps. Browsing data can disappear as the app makes room. **Save area** before relying on a map for a trip.
 
@@ -236,7 +242,7 @@ Use **Offline → Show offline coverage** in 2D. Yellow shows browsed terrain av
 
 1. Open the map in the browser or installed home-screen app you plan to use. Select a point and model while online. Choose **Offline → 10, 20 or 40 km → Save area** and keep the page open. The actual extent follows terrain tile boundaries.
 2. Check the saved size, timestamp and forecast expiry. Use **Open offline**, then reopen the app in airplane mode before leaving. The saved 2D map includes shaded terrain, 100 m contours, all available ski layers and route descriptions, and up to seven days of weather. Use **Update area** online to add descriptions to older downloads. Linked web pages require a connection. Shorter models expire earlier. Values away from the original point use the saved grid.
-3. Reconnect and choose **Update weather** to refresh the saved model forecast while keeping terrain and ski routes. **Update area** refreshes the weather and ski map. **Remove** releases files once no other area or cache entry needs them. Expired forecasts leave terrain available. A saved area opens as a 2D map. Return to the browsed map for 3D and any recently cached weather imagery. New observations, satellite basemaps and fresh avalanche bulletins require a connection.
+3. Reconnect and choose **Update weather** to refresh the saved model forecast while keeping terrain and ski routes. **Update area** refreshes the weather and ski map. **Remove** releases files once no other area or cache entry needs them. Expired forecasts leave terrain available. A saved area opens as a 2D map. Return to the browsed map for 3D and any recently cached weather imagery. New observations, new satellite captures and fresh avalanche bulletins require a connection.
 
 For a home-screen shortcut, use your browser’s install or **Add to Home Screen** option where supported. Downloads belong to the browser profile and site address. A different hostname or app profile has separate storage. Browsers can evict data, so test downloads on the device you will carry.
 
@@ -246,9 +252,10 @@ For a home-screen shortcut, use your browser’s install or **Add to Home Screen
 
 Open **API** to inspect the last 24 hours in this browser.
 
-- **Requests** shows attempts, successes and errors. Select a source such as Open-Meteo, RainViewer or FMI. **Errors only** shows up to 20 recent failures for that source. The list includes weather images, station feeds, searches and bulletins. Basemap, terrain and ski tiles are excluded.
+- **Requests** shows attempts, successes and errors. Select a source such as Open-Meteo, RainViewer or FMI. **Errors only** shows up to 20 recent failures for that source. The list includes weather images, station feeds, searches and bulletins. Sentinel-2 searches and image requests are included. Esri, Swiss, terrain and ski tiles are excluded.
 - **Cache** shows reuse on the last base grid, storage by model and live data reused from memory and disk during this page visit. The browser keeps up to 600 recent weather points in memory and keeps up to 24,000 entries across models on disk as space permits. For a named forecast model, look here for the run time and the next check in UTC.
-- **Cache → On this device** shows estimated site storage, terrain, ski data and saved areas. The app grows its cache as you browse and makes room automatically. The site total includes other app data. Shared files can appear in more than one category. The browser reports a storage estimate for this site and cannot measure free space on the whole device. The app removes older browsing data first and keeps your saved areas out of its automatic cleanup.
+- **Cache → On this device** shows estimated site storage, terrain, hosted basemaps, Sentinel-2, ski data and saved areas. The app grows its cache as you browse and makes room automatically. The site total includes other app data. Shared files can appear in more than one category. The browser reports a storage estimate for this site and cannot measure free space on the whole device. The app removes older browsing data first and keeps your saved areas out of its automatic cleanup.
+- Browsed maps, terrain, ski data and dated satellite images can stay for **up to 180 days**. Reading an entry does not extend its lifetime. Earlier provider freshness deadlines still trigger checks. On a slow connection, **Cached map** indicates a previously viewed tile or a less detailed version. Only the current view requests Esri and Swiss tiles. They stay out of offline areas. Forecasts, radar and observations keep their shorter lifetimes.
 - **Quota** estimates Open-Meteo weather calls remaining over the last minute, hour and day. Other providers have their own limits.
 - **Performance** shows which engine calculates **Sun & shade** and **Sun exposure**. Shortly after startup the app runs a local test on synthetic terrain in the background. It checks JavaScript, WebAssembly, WebGPU and WebGL2 and selects the fastest matching implementation. The result lasts up to 24 hours in the same tab. Use **Run test** to repeat the comparison, or select a verified engine manually for this page. The panel also reports weather animation frames per second, active analysis workers and recent map computation times. The benchmark measures sunlight calculations only.
 

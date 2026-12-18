@@ -16,7 +16,7 @@ const diskSpace = (() => {
   function allowance({quota, usage} = {}) {
     if (!Number.isFinite(quota) || !Number.isFinite(usage) || quota < 0 || usage < 0) return 96 * MiB;
     const reserve = Math.min(256 * MiB, quota * 0.2);
-    return Math.max(0, Math.floor(Math.min(1536 * MiB, quota * 0.1, (quota - usage - reserve) / 3)));
+    return Math.max(0, Math.floor(Math.min(5120 * MiB, quota * 0.3, (quota - usage - reserve) / 3)));
   }
   async function check(force = false) {
     if (pending) return pending;
@@ -41,7 +41,13 @@ const diskSpace = (() => {
   }
   // An animation cannot displace the entire terrain or route collection.
   const share = { terrain: 0.45, live: 0.32, ski: 0.08, weather: 0.15 };
-  const limit = kind => Math.floor(Math.min(ceiling, pressure) * share[kind]);
+  function limit(kind) {
+    const total = Math.min(ceiling,pressure);
+    const standard = Math.min(1536*MiB,Math.floor(total*0.6));
+    const basemaps = Math.floor((total-standard)/3);
+    if (kind==='basemap') return basemaps;
+    return kind==='satellite' ? total-standard-basemaps : Math.floor(standard*share[kind]);
+  }
   return { check, limit, full, watch:fn => { onShrink = fn; } };
 })();
 
@@ -117,10 +123,36 @@ const deviceStore = (() => {
     if (id && !await read(t.pins.count(id)) && !await read(t.catalog.index('content').count(id)))
       t.files.delete(id);
   }
+  // Access promotes an entry in the LRU but never renews its age. Older
+  // terrain entries predate keepUntil, so recover their original load time.
+  const retention = 180 * 86400000;
+  function deadline(row) {
+    if (row.keepUntil != null) return row.keepUntil;
+    if (row.kind === 'ski') return row.used + retention;
+    if (row.kind === 'terrain') return row.size ? row.expires - (row.ttl || 0) + retention : row.expires;
+    return Infinity;
+  }
+  async function drop(t, total, row) {
+    t.catalog.delete(row.key);
+    total.count--;
+    total.bytes -= row.size;
+    if (row.size) total.files--;
+    await release(t, row.id);
+  }
+  async function discard(key,id) {
+    return transaction(stores,'readwrite',async t => {
+      const row = await read(t.catalog.get(key));
+      if (!row || row.id !== id) return;
+      const total = await read(t.totals.get(row.kind));
+      await drop(t,total,row);
+      t.totals.put(total,row.kind);
+    });
+  }
   async function find(key, touchOnly = false) {
     return transaction(['catalog','files'], 'readwrite', async t => {
       const row = await read(t.catalog.get(key));
-      if (!row) return;
+      if (!row || deadline(row)<=Date.now()) return;
+      row.keepUntil ??= deadline(row);
       row.used = Date.now();
       t.catalog.put(row);
       if (touchOnly) return;
@@ -137,16 +169,13 @@ const deviceStore = (() => {
       if (!rows.length) break;
       for (const row of rows) {
         if (total.bytes <= target && total.count <= 20000) break;
-        t.catalog.delete(row.key);
-        total.count--;
-        total.bytes -= row.size;
-        if (row.size) total.files--;
-        await release(t, row.id);
+        await drop(t,total,row);
       }
     }
     t.totals.put(total,kind);
   }
   const empty = () => ({count:0, bytes:0, files:0});
+  const swept = new Set();
   async function put(kind, row, migrating = false) {
     await diskSpace.check();
     const target = diskSpace.limit(kind);
@@ -154,8 +183,16 @@ const deviceStore = (() => {
     const id = row?.blob ? await identify(row.blob) : null;
     await transaction(stores,'readwrite', async t => {
       const total = await read(t.totals.get(kind)) || empty();
+      if (!row && !swept.has(kind) && ['terrain','ski','satellite','basemap'].includes(kind)) {
+        const range = IDBKeyRange.bound([kind,0],[kind,Infinity]);
+        const entries = await read(t.catalog.index('lru').getAll(range));
+        const now = Date.now();
+        for (const entry of entries) if (deadline(entry)<=now) await drop(t,total,entry);
+        swept.add(kind);
+      }
       if (row) {
         const {blob, ...meta} = row;
+        if (kind!=='terrain') meta.keepUntil = (meta.at ?? Date.now()) + retention;
         const old = await read(t.catalog.get(row.key));
         if (migrating && old) return;
         const size = blob?.size || 0;
@@ -304,7 +341,8 @@ const deviceStore = (() => {
     return [...pins,...old].reduce((sum,item) => sum + (item.bytes ?? item.size ?? 0),0);
   });
   const keys = () => transaction(['catalog'],'readonly',async t =>
-    (await read(t.catalog.getAll())).filter(row => row.size).map(row => row.key));
-  return { open, list, load, save, find, put, usage, savedBytes, keys, terrain, importTerrain,
+    (await read(t.catalog.index('lru').getAll(IDBKeyRange.bound(['terrain',0],['terrain',Infinity]))))
+      .filter(row => row.size && deadline(row)>Date.now()).map(row => row.key));
+  return { open, list, load, save, find, put, discard, retention, usage, savedBytes, keys, terrain, importTerrain,
     remove:id=>commit(id) };
 })();

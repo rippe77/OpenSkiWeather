@@ -6,7 +6,9 @@
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       typeof pointAnalysis === 'undefined' || typeof sunOverlay === 'undefined' ||
-      typeof terrainData === 'undefined' || typeof terrainCache === 'undefined' || typeof deviceStore === 'undefined' || !document.getElementById('coverageToggle') ||
+      typeof terrainData === 'undefined' || typeof terrainCache === 'undefined' || typeof deviceStore === 'undefined' ||
+      typeof photoTiles === 'undefined' || typeof scenes === 'undefined' || typeof sentinel === 'undefined' ||
+      typeof sceneCache === 'undefined' || !document.getElementById('scenePicker') ||
       !sunOverlay.pointTile || !document.getElementById('readElevation') || !document.getElementById('readDem') ||
       typeof analysisQueue === 'undefined' || typeof deviceSpeed === 'undefined' || typeof modelRuns === 'undefined' ||
       !document.getElementById('perfDrag') || !document.getElementById('apiModelRun') ||
@@ -14,7 +16,7 @@
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '38');
+      url.searchParams.set('reloadShell', '39');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -689,6 +691,7 @@ function init() {
   pointAnalysis.setup();
   setupInspection();
   mapTools.setup();
+  scenes.setup();
   mapLink.setup();
   setupAreas();
   apiMonitor.setup();
@@ -707,7 +710,7 @@ function init() {
   } catch {}
   mapLink.restore();
   const preferredBase = $('basemap').value;
-  if (!navigator.onLine) $('basemap').value = 'relief';
+  if (!navigator.onLine && !sentinel.isScene(preferredBase)) $('basemap').value = 'relief';
   baseLayer($('basemap').value);
   if (mapLink.initial) syncTerrain();
   skiMap.refresh();

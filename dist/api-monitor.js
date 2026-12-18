@@ -95,7 +95,7 @@ const apiMonitor = (() => {
   async function fetchJSON(
     url,
     signal,
-    { label, points = 1, fields = 1, days = 1, models = 1, provider = 'Weather', format = 'json', reload = false },
+    { label, points = 1, fields = 1, days = 1, models = 1, provider = 'Weather', format = 'json', reload = false, range },
     parse,
   ) {
     if (globalThis.navigator?.onLine === false) throw Error('Offline · No cached response');
@@ -117,7 +117,8 @@ const apiMonitor = (() => {
     update({ ...row });
     try {
       const response = await fetch(url, format === 'response'
-        ? {signal, credentials: 'omit', cache: reload ? 'reload' : 'no-cache'}
+        ? {signal, credentials: 'omit', cache: range ? 'no-store' : reload ? 'reload' : 'no-cache',
+            ...(range ? {headers:{Range:range}, redirect:'error'} : {})}
         : {signal});
       row.code = response.status;
       if (!response.ok) {
@@ -292,9 +293,11 @@ const apiMonitor = (() => {
     }
   }
   async function storageSummary() {
-    const [stats, ski, saved, live] = await Promise.all([
+    const [stats, ski, saved, live, images, maps] = await Promise.all([
       terrainCache.usage(), deviceStore.usage('ski').catch(() => null),
       deviceStore.savedBytes().catch(() => null), liveCache.usage(),
+      deviceStore.usage('satellite').catch(() => null),
+      deviceStore.usage('basemap').catch(() => null),
     ]);
     const requests = stats.hits + stats.misses;
     const size = value => value == null ? 'Unavailable' : value < 1048576
@@ -304,6 +307,8 @@ const apiMonitor = (() => {
       ' · ' + size(item.bytes);
     $('terrainStorage').textContent = stats.persistent ? stored(stats,'tile') : 'Memory only';
     $('skiStorage').textContent = ski ? size(ski.bytes) : 'Memory only';
+    $('sceneStorage').textContent = images ? size(images.bytes) : 'Memory only';
+    $('photoStorage').textContent = maps ? size(maps.bytes) : 'Memory only';
     $('savedStorage').textContent = size(saved);
     $('liveStorage').textContent = live ? stored(live,'file') : 'Memory only';
     try {

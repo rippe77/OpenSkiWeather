@@ -58,6 +58,10 @@ const bases = {
   mono: ['World_Street_Map', 19],
   topo: ['World_Topo_Map', 19],
   relief: [null, 17],
+  winter: [null,14],
+  latest: [null,14],
+  swiss: ['swissimage',17],
+  swissTopo: ['pixelkarte-farbe',17],
 };
 const demCredit =
   'DEM: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen</a>' +
@@ -82,11 +86,15 @@ let marker,
   missingNote = '';
 const terrains = new Map(),
   heightTiles = new Map();
-// Esri's pre-rendered shaded relief can return placeholder images at resort zooms.
-const baseUrl = (key) =>
-  key === 'relief'
-    ? 'luodeterrain://relief/{z}/{x}/{y}'
-    : 'https://server.arcgisonline.com/ArcGIS/rest/services/' + bases[key][0] + '/MapServer/tile/{z}/{y}/{x}';
+function baseCredit(key) {
+  if (key==='relief') return demCredit;
+  if (sentinel.isScene(key)) return '<a href="https://dataspace.copernicus.eu/" target="_blank" rel="noopener">Modified Copernicus Sentinel data</a> · AWS';
+  if (key==='swiss' || key==='swissTopo')
+    return '<a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">©swisstopo</a>';
+  return mapCredit;
+}
+const baseUrl = key => key==='relief' ? 'luodeterrain://relief/{z}/{x}/{y}' :
+  'luodephoto://' + key + '/' + (sentinel.isScene(key) ? scenes.pass() || 'pending' : 'map') + '/{z}/{x}/{y}';
 function activity() {
   const msg = [gpuNote, tileNote, demNote, sunNote, gridNote, missingNote].filter(Boolean).join(' · ');
   $('activity').textContent = msg;
@@ -97,7 +105,7 @@ function glBaseSource(key) {
     tiles: [baseUrl(key)],
     maxzoom: bases[key][1],
     tileSize: 256,
-    attribution: key === 'relief' ? demCredit : mapCredit,
+    attribution: baseCredit(key),
   };
 }
 function glBaseLayer(key) {
@@ -121,7 +129,17 @@ function switchGlBase(key) {
   gl.addSource('base', glBaseSource(key));
   gl.addLayer(glBaseLayer(key), gl.getStyle().layers[0]?.id);
 }
+// The selected satellite pass may still be loading. Both 3D renderers
+// start with the actual visible basemap and switch when the preview is ready.
+function displayedBase() {
+  return base?.options.key || 'relief';
+}
 function baseLayer(k) {
+  scenes.change(k);
+  if (!sentinel.isScene(k)) showBase(k);
+  else if (!base || sentinel.isScene(base.options.key) || !navigator.onLine) showBase('relief');
+}
+function showBase(k) {
   if (base) map.removeLayer(base);
   tileNote = '';
   activity();
@@ -134,30 +152,35 @@ function baseLayer(k) {
           maxZoom: 17,
           attribution: demCredit,
         })
-      : L.tileLayer(baseUrl(k), {
+      : photoTiles.layer({
+          key:k, updateWhenIdle:true,
           className: k === 'mono' ? 'monochrome-map' : '',
           maxNativeZoom: bases[k][1],
           maxZoom: 17,
-          attribution: mapCredit,
+          attribution: baseCredit(k),
         });
   if (!glReady && !relief) base.addTo(map);
-  let errors = 0,
+  let errors = 0, limited = false,
     loaded = 0;
   const ref = base;
   base
     .on('loading', () => {
       errors = loaded = 0;
+      limited=false;
     })
-    .on('tileload', () => loaded++)
+    .on('tileload', e => {
+      loaded++;
+      if (e.tile.coarse==='stale' || !limited) limited=e.tile.coarse;
+    })
     .on('tileerror', () => errors++)
     .on('load', () => {
       if (ref === base) {
         tileNote =
-          errors && !loaded
-            ? 'Basemap unavailable · try another map'
+          limited==='stale' ? 'Cached map · refresh failed' : errors && !loaded
+            ? sentinel.isScene(k) ? '' : 'Basemap unavailable · try another map'
             : errors
               ? 'Some map tiles unavailable'
-              : '';
+              : limited ? sentinel.isScene(k) ? 'Partial satellite coverage' : 'Cached map · limited detail' : '';
         activity();
       }
     });
@@ -639,6 +662,7 @@ function startMove() {
   $('inspection').hidden = true;
 }
 function viewportChange() {
+  scenes.viewport();
   rememberView();
   movingMap = false;
   mapTools.draw();
@@ -667,6 +691,7 @@ async function load3D() {
       const js = document.createElement('script');
       js.src = 'vendor/maplibre-gl.js';
       js.onload = () => {
+        maplibregl.addProtocol('luodephoto',photoTiles.protocol);
         maplibregl.addProtocol('luodeterrain', async ({ url }, controller) => {
           const [kind, z, x, y] = url.slice('luodeterrain://'.length).split('/');
           const address = { z: +z, x: +x, y: +y };
@@ -859,7 +884,7 @@ async function toggle3D(bearing = -18) {
     if (boot !== bootGeneration) return;
     $('glmap').hidden = false;
     const c = map.getCenter(),
-      baseKey = $('basemap').value;
+      baseKey = displayedBase(), baseTemplate = baseUrl(baseKey);
     gl = new maplibregl.Map({
       container: 'glmap',
       doubleClickZoom: !mapTools.measuring(),
@@ -915,7 +940,7 @@ async function toggle3D(bearing = -18) {
     });
     if (boot !== bootGeneration) return;
     cancelBoot = null;
-    if ($('basemap').value !== baseKey) switchGlBase($('basemap').value);
+    if (baseUrl(displayedBase()) !== baseTemplate) switchGlBase(displayedBase());
     glReady = true;
     startMove();
     glLoading = false;
@@ -956,6 +981,8 @@ $('center').onclick = () =>
 $('basemap').onchange = (e) => {
   const key = e.target.value;
   baseLayer(key);
+  browseOffline.changedBase();
+  if (sentinel.isScene(key) && smallScreen.matches) setPane('layers',false);
   if (!motionOn) paint(performance.now(), true);
   try {
     sessionStorage.setItem('luode-basemap', key);

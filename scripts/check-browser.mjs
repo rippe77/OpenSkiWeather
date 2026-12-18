@@ -282,6 +282,20 @@ async function checkMap(page, context, width) {
 }
 
 async function checkLiveCache(page) {
+  const street = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/17/48224/116748';
+  const streetTile = await terrainFixture(page);
+  let streets = 0;
+  await page.route(street, route => {
+    streets++;
+    return route.fulfill({...streetTile,headers:{...streetTile.headers,'Cache-Control':'max-age=86400'}});
+  });
+  const streetMap = () => page.evaluate(async () => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    await photoTiles.tile('mono',{z:17,x:116748,y:48224},ctx);
+    return Array.from(ctx.getImageData(0,0,1,1).data);
+  });
+  assert.deepEqual(await streetMap(),[135,180,0,255]);
+  assert.equal(streets,1);
   const gsi = 'https://cyberjapandata.gsi.go.jp/xyz/dem1a_png/17/116748/48224.png';
   const tile = await terrainFixture(page, 'rgb(1,253,211)');
   let downloads = 0;
@@ -316,6 +330,9 @@ async function checkLiveCache(page) {
     return stats?.count >= 2 && rows?.some(row => row.provider === 'FMI' && row.outcome === 'OK');
   });
   assert.equal((await page.reload()).status(), 200);
+  assert.deepEqual(await streetMap(),[135,180,0,255]);
+  assert.equal(streets,1);
+  await page.unroute(street);
   assert.deepEqual(await elevation(), ['GSI DEM1A', 130515]);
   assert.equal(downloads, 1);
   await page.unroute(gsi);

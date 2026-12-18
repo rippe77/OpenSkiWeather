@@ -34,6 +34,7 @@ const mapLink = (() => {
       layers:[...active].map(id=>id+'.'+Math.round(100*opacity[id])).join(','),
       focus:layer, ski:ski.map(id=>+($(id).getAttribute('aria-pressed')==='true')).join(''),
     });
+    if (typeof scenes!=='undefined' && scenes.pass()) params.set('scene',scenes.pass());
     if (active.has('exposure') && fullExposureDay) params.set('day','1');
     for (const id of Object.keys(periods)) if (active.has(id)) params.set(id,periods[id]);
     if (glReady || relief) params.set('cam',coord([+$('tilt').value,(glReady ? gl.getBearing() : relief.bearing)%360]));

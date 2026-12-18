@@ -74,12 +74,13 @@ const browseOffline = (() => {
     document.body.classList.add('disconnected');
     $('offlineButton').classList.add('disconnected');
     const select = $('basemap');
-    if (select.value !== 'relief') {
+    if (!sentinel.isScene(select.value) && select.value !== 'relief') {
       original = select.value;
       select.value = 'relief';
       baseLayer('relief');
     }
-    select.disabled = true;
+    for (const option of select.options)
+      option.disabled = option.value !== 'relief' && !sentinel.isScene(option.value);
     if (initial) return;
     if (point) { pointNote = 'Saved forecast'; pointChanged(); }
     cancelGrid();
@@ -91,7 +92,7 @@ const browseOffline = (() => {
     $('offlineButton').classList.remove('disconnected');
     document.body.classList.remove('disconnected');
     const select = $('basemap');
-    select.disabled = false;
+    for (const option of select.options) option.disabled = false;
     if (original) {
       select.value = original;
       baseLayer(original);
@@ -106,7 +107,7 @@ const browseOffline = (() => {
     started = true;
     window.addEventListener('pagehide',keepView);
     const trim = () => {
-      for (const kind of ['terrain','ski']) deviceStore.put(kind).catch(() => {});
+      for (const kind of ['terrain','ski','satellite','basemap']) deviceStore.put(kind).catch(() => {});
       liveCache.trim();
       weatherCache.prune();
     };
@@ -116,7 +117,7 @@ const browseOffline = (() => {
       deviceStore.importTerrain().catch(() => {});
     });
     if (!navigator.onLine) {
-      original = preferredBase;
+      original = sentinel.isScene(preferredBase) ? null : preferredBase;
       disconnect(true);
     } else {
       prepare();
@@ -192,5 +193,6 @@ const browseOffline = (() => {
       if (valid()) label.textContent = 'Zoom ' + z + ' · ' + samples + ' cached samples · ' + currentModel.name;
     } catch { if (valid()) label.textContent = 'Storage unavailable'; }
   }
-  return {start,status,remember,disconnect,reconnect,hideCoverage,toggleCoverage};
+  return {start,status,remember,disconnect,reconnect,hideCoverage,toggleCoverage,
+    changedBase() { original = null; remember(); }};
 })();

@@ -3,6 +3,7 @@
 // areas reference the same immutable files, with separate lifetimes.
 const terrainCache = (() => {
   const day = 86400000;
+  const retention = typeof deviceStore === 'undefined' ? 180 * day : deviceStore.retention;
   const recent = new Map(), pending = new Map(), pauses = new Map();
   let hits = 0, misses = 0;
   const connect = async () => {
@@ -73,7 +74,7 @@ const terrainCache = (() => {
         // Kartverket returns hh:mm:ss instead of seconds.
         const maxAge = /(?:^|,)\s*max-age=(\d+(?::\d\d:\d\d)?)\s*(?:,|$)/i.exec(control);
         const seconds = maxAge?.[1].split(':').reduce((n, v) => n*60 + Number(v), 0);
-        let ttl = Math.min(90 * day, seconds === undefined ? 90 * day : seconds * 1000);
+        let ttl = Math.min(retention, seconds === undefined ? retention : seconds * 1000);
         let decoded;
         if (response.status === 304 && old) {
           decoded = { blob: old.blob, value: old.value };
@@ -90,6 +91,7 @@ const terrainCache = (() => {
         if (/no-store|no-cache/i.test(control) || !ttl) return decoded.value;
         const row = {
           key, blob: decoded.blob, size: decoded.blob?.size || 0, used: now, expires: now + ttl, ttl,
+          keepUntil: now + (decoded.blob && !/must-revalidate/i.test(control) ? retention : ttl),
           etag: response.headers.get('ETag') || (response.status === 304 ? old.etag : null),
           modified: response.headers.get('Last-Modified') || (response.status === 304 ? old.modified : null),
         };
@@ -120,7 +122,8 @@ const terrainCache = (() => {
     const conn = await connect();
     const row = conn && await lookup(conn, key).catch(() => null);
     signal.throwIfAborted();
-    if (row) {
+    if (row) row.keepUntil ??= row.expires - (row.ttl || 0) + retention;
+    if (row?.keepUntil>Date.now()) {
       try {
         const value = row.blob === null ? null : await source.restore(row.blob);
         return reuse(source, { ...row, value }, conn);
@@ -141,7 +144,7 @@ const terrainCache = (() => {
   function cached(key) {
     const row = recent.get(key);
     if (!row) return;
-    if (row.retry <= Date.now()) {
+    if (row.retry <= Date.now() || row.keepUntil <= Date.now()) {
       recent.delete(key);
       return;
     }

@@ -204,3 +204,15 @@ test('Offline terrain and point readout reuse the coarser backdrop without inven
   await assert.rejects(fixture(parent).data.get({z:13,x:4096,y:4096}), /unavailable/);
   await assert.rejects(data.get({z:16,x:32768,y:32768}), /unavailable/);
 });
+
+test('Recently used terrain cannot stay visible beyond 180 days without a successful refresh', async () => {
+  let calls=0;
+  const {api,advance}=cache(() => new Response(String(++calls)));
+  const src=fixtureSource('retention');
+  assert.equal(await api.get(src,signal()),'1');
+  advance(179*86400000);
+  assert.equal(await api.get(src,signal()),'1');
+  advance(86400000);
+  assert.equal(api.peek(src.key),undefined);
+  assert.equal(await api.get(src,signal()),'2');
+});
