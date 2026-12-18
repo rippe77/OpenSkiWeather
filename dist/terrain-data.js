@@ -7,8 +7,8 @@ const terrainData = (() => {
   const labels = {
     dem1a: 'GSI DEM1A', dem5a: 'GSI DEM5A', dem5b: 'GSI DEM5B', dem5c: 'GSI DEM5C',
     dem: 'GSI DEM10B', ign: 'IGN RGE ALTI', dtm: 'Kartverket DTM', global: 'Mapzen',
-    mapterhorn: 'Mapterhorn', hrdem: 'NRCan HRDEM 1 m',
-    veneto2: 'Veneto DTM 2 m', veneto5: 'Veneto DTM 5 m',
+    mapterhorn: 'Mapterhorn', hrdem: 'NRCan 1 m',
+    veneto2: 'Veneto 2 m', veneto5: 'Veneto 5 m',
   };
   // An archive covers many valleys. Its maximum only bounds the search.
   // A 512 px tile at zoom n matches four 256 px tiles at zoom n+1.

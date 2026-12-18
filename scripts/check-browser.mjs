@@ -78,6 +78,17 @@ async function checkElevation(page, width) {
   assert.equal(await page.locator('#readMetrics > div').count(), 4);
   assert.equal(await page.locator('#inspection .read-elevation').count(), 1);
   assert.equal((await page.locator('#readDem').innerText()).trim(), '· Mapzen');
+  // Keep the source, elevation and unit together in the narrow point card.
+  await page.evaluate(() => {
+    const source = document.getElementById('readDem'), previous = source.textContent;
+    const row = source.closest('.read-elevation');
+    for (const label of ['NRCan 1 m','Veneto 2 m','GSI DEM1A']) {
+      source.textContent = ' · ' + label;
+      if (row.scrollWidth > row.clientWidth || row.offsetHeight > Math.ceil(parseFloat(getComputedStyle(row).lineHeight)))
+        throw Error('Wrapped elevation for ' + label);
+    }
+    source.textContent = previous;
+  });
   assert(await page.locator('#inspection').evaluate(el => el.scrollWidth <= el.clientWidth));
   if (width >= 500) {
     await page.mouse.click(x,y);

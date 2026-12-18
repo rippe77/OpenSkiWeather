@@ -336,7 +336,7 @@ test('Canadian survey requests use the native 1 m terrain model only at close zo
   assert(!calls.some(req=>req.key.startsWith('hrdem/')));
   const tile = data.point(point(50.963080,-118.118999));
   const result = tile.sample(await tile.load(signal()));
-  assert.equal(result.source,'NRCan HRDEM 1 m');
+  assert.equal(result.source,'NRCan 1 m');
   assert.equal(calls.at(-1).key,'hrdem/17/22530/43901');
   const url = new URL(calls.at(-1).url);
   assert.equal(url.host,'datacube.services.geo.ca');
@@ -383,7 +383,7 @@ test('Canada Atlas Lambert grid is validated before resampling and gaps stay mis
 test('Veneto uses the Cortina survey before the regional DTM and leaves other Alpine sources alone',async()=>{
   const {calls,data}=fixture(name=>name==='veneto2'?null:name==='veneto5'?solid(1224):wide(2000));
   const tile=data.point(point(46.538013,12.140773));
-  assert.equal(tile.sample(await tile.load(signal())).source,'Veneto DTM 5 m');
+  assert.equal(tile.sample(await tile.load(signal())).source,'Veneto 5 m');
   assert.deepEqual(calls.map(r=>r.key.split('/').slice(0,2).join('/')),['veneto2/16','veneto5/15']);
   const urls=calls.map(r=>new URL(r.url));
   assert.equal(urls[0].host,'idt2-geoserver.regione.veneto.it');
