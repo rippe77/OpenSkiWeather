@@ -8,7 +8,7 @@
       typeof pointAnalysis === 'undefined' || typeof sunOverlay === 'undefined' ||
       typeof terrainData === 'undefined' || typeof terrainCache === 'undefined' || typeof deviceStore === 'undefined' ||
       typeof photoTiles === 'undefined' || typeof scenes === 'undefined' || typeof sentinel === 'undefined' ||
-      typeof sceneCache === 'undefined' || !document.getElementById('scenePicker') ||
+      typeof sceneCache === 'undefined' || !document.getElementById('sceneWinter') ||
       !sunOverlay.pointTile || !document.getElementById('readElevation') || !document.getElementById('readDem') ||
       typeof analysisQueue === 'undefined' || typeof deviceSpeed === 'undefined' || typeof modelRuns === 'undefined' ||
       !document.getElementById('perfDrag') || !document.getElementById('apiModelRun') ||
@@ -16,7 +16,7 @@
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '39');
+      url.searchParams.set('reloadShell', '40');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -705,7 +705,7 @@ function init() {
   $('basemap').value = 'mono';
   if (offlineMode) return startOffline();
   try {
-    const saved = sessionStorage.getItem('luode-basemap');
+    const saved = sentinel.basemap(sessionStorage.getItem('luode-basemap'));
     if (Object.hasOwn(bases, saved)) $('basemap').value = saved;
   } catch {}
   mapLink.restore();

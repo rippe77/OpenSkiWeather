@@ -4396,41 +4396,142 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
   .disconnected #weekToggle { display: none; }
 }
 
-/* Satellite captures use their own clock. Keep it clear of the forecast rail. */
+/* One observation clock for both Sentinel-2 shortcuts. */
 #scenePicker {
   position: absolute;
   top: calc(var(--edge) + 48px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 6;
-  width: min(300px, calc(100vw - 106px));
-  border: 1px solid #718a8070;
-  border-radius: 12px;
-  background: #11201ff5;
-  box-shadow: var(--shadow);
-  color: #eef7ed;
+  width: 278px;
+  color: var(--fg);
   font-size: .79rem;
   font-variant-numeric: tabular-nums;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid #657b7080;
+  box-shadow: var(--shadow);
 }
 .terrain-view #scenePicker { top: calc(var(--edge) + 97px); }
 .history-open #scenePicker, #atlas:has(#coverageLegend:not([hidden])) #scenePicker { display: none; }
-.scene-head, #sceneExpand, .scene-message { display: flex; align-items: center; justify-content: center; }
-.scene-head button { min-height: 36px; min-width: 32px; border-radius: 9px; }
+#scenePicker button { border-radius: 9px; }
 #scenePicker button:hover:not(:disabled) { background: #ffffff10; }
-#scenePicker button:disabled { opacity: .35; cursor: default; }
-#sceneExpand { flex: 1; gap: 6px; font-weight: 650; color: var(--lime); }
-#sceneExpand .ico { width: 15px; flex-shrink: 0; }
-#sceneExpand[aria-expanded=true] .ico:last-child { transform: rotate(180deg); }
-#sceneBody { padding: 0 11px 8px; }
-#sceneRange { display: block; width: 100%; margin: 0; height: 24px; accent-color: var(--lime); }
-#sceneControls .between { font-size: .73rem; color: var(--muted); }
-#sceneBody button { font-weight: 600; color: var(--lime); padding: 5px 3px; border-radius: 5px; }
-.scene-message { gap: 7px; color: #d3e2dd; font-size: .75rem; text-align: center; }
-.busy #sceneStatus { color: #ffdc8a; }
-@media (max-width: 970px) {
-  #atlas:is(.layers-open,.point-open) #scenePicker { visibility: hidden; }
+#scenePicker button:disabled { opacity: .38; cursor: default; }
+#sceneExpand {
+  width: 100%;
+  min-height: 33px;
+  gap: 7px;
+  font-weight: 650;
 }
-@media (max-width: 410px) {
-  #scenePicker { width: min(274px,calc(100vw - 70px)); left: calc(50% + 15px); }
-  #sceneExpand { font-size: .73rem; gap: 4px; }
+#sceneExpand .ico, #sceneWinter .ico { width: 15px; height: 15px; flex-shrink: 0; color: var(--lime); }
+#sceneExpand[aria-expanded=true] .ico:last-child { transform: rotate(180deg); }
+#sceneShort { display: none; }
+#sceneBody { padding: 0 7px 6px; }
+#sceneControls, #sceneActions, .scene-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+#sceneControls button { min-width: 32px; min-height: 30px; }
+#sceneControls .ico { width: 17px; }
+#sceneRange { width: 100%; min-width: 0; margin: 0; height: 28px; accent-color: var(--lime); }
+#sceneActions { background: #081513aa; border-radius: 9px; padding: 2px; gap: 2px; }
+#sceneActions button { flex: 1; min-height: 27px; color: var(--fg); font-weight: 550; gap: 4px; }
+#sceneActions #sceneWinter { flex: 1.65; }
+#sceneActions #sceneLatest { color: var(--lime); }
+.scene-message { color: #d3e2dd; font-size: .73rem; line-height: 1.25; text-align: center; padding-top: 5px; }
+#sceneRetry { font-weight: 600; color: var(--lime); padding: 5px; white-space: nowrap; }
+#scenePicker:is(.busy,.warning) :is(#sceneStatus,#sceneExpand) { color: #ffdc8a; }
+@media (min-width: 861px) {
+  #scenePicker:has(#sceneBody[hidden]) { width: 218px; }
+  #scenePicker:has(#sceneBody:not([hidden])) #sceneExpand { min-height: 28px; }
+  #sceneControls button, #sceneRange { min-height: 24px; height: 24px; }
+  #sceneActions button { min-height: 24px; }
+  #sceneBody { padding-bottom: 4px; }
+  .scene-message { padding-top: 3px; }
+}
+@media (max-width: 860px) {
+  #atlas:is(.layers-open,.point-open) #scenePicker { visibility: hidden; }
+  /* Share the bottom row with the local forecast clock and the colour key.
+     Allow long forecast dates to wrap, keeping all three controls anchored. */
+  #atlas:has(#scenePicker:not([hidden])) {
+    --key-width: clamp(128px, 39vw, 202px);
+    --time-width: min(164px, (100vw - 2 * var(--edge) - var(--key-width) - 10px) / 2);
+    --scene-width: min(124px, var(--time-width));
+  }
+  #atlas:has(#scenePicker:not([hidden])) .timeline > .fold-time {
+    min-width: 0;
+    width: var(--time-width);
+    padding-inline: 5px;
+    gap: 2px;
+    line-height: 1.15;
+  }
+  #atlas:has(#scenePicker:not([hidden])) .fold-time .ico { flex-shrink: 0; width: 14px; }
+  #atlas:has(#scenePicker:not([hidden])) .map-status {
+    padding-bottom: calc(var(--rail) + var(--scene-height, 0px) + 10px);
+  }
+  #atlas #scenePicker {
+    inset: auto var(--edge) var(--clock-bottom);
+    width: auto;
+    transform: none;
+    z-index: 8;
+    pointer-events: none;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  #scenePicker :is(#sceneBody,#sceneExpand) {
+    background: var(--panel);
+    border: 1px solid #657b7080;
+    box-shadow: var(--shadow);
+    pointer-events: auto;
+    border-radius: 11px;
+  }
+  #sceneExpand {
+    display: flex;
+    width: var(--scene-width);
+    margin-left: calc((100% - var(--key-width) + var(--time-width) - var(--scene-width)) / 2);
+    min-height: max(44px, var(--legend-height, 0px));
+    font-size: .8rem;
+    gap: 4px;
+    line-height: 1.12;
+  }
+  #atlas:has(#smallLegend[hidden]) #sceneExpand { margin-inline: auto; }
+  #scenePicker #sceneExpand[aria-expanded=true] { border-color: #b7ee827d; background: #233832; }
+  #sceneExpand[aria-expanded=false] .ico:last-child { transform: rotate(180deg); }
+  #sceneExpand[aria-expanded=true] .ico:last-child { transform: none; }
+  #sceneDate { display: none; }
+  #sceneShort { display: inline; white-space: pre-line; }
+  #sceneStatus::before { content: attr(data-clock); }
+  #sceneBody {
+    position: absolute;
+    bottom: calc(var(--rail) + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(100%, 334px);
+    padding: 3px 6px 6px;
+  }
+  #sceneControls button { min-height: 36px; min-width: 38px; }
+  #sceneActions button { min-height: 33px; }
+  #sceneRetry { min-height: 32px; }
+}
+@media (max-width: 470px) {
+  /* The live clock also carries a provider link and observation time. */
+  #atlas:has(#scenePicker:not([hidden])):has(#forecastTimeline.jma-mode:not([hidden])) {
+    --scene-width: clamp(58px, 100vw - 325px, 96px);
+    --time-width: calc(100vw - 2 * var(--edge) - var(--key-width) - var(--scene-width) - 10px);
+  }
+  #atlas:has(#forecastTimeline.jma-mode:not([hidden])) #sceneExpand {
+    flex-direction: column;
+    gap: 1px;
+    font-size: .74rem;
+    min-height: max(44px, var(--legend-height, 0px), var(--live-height, 0px));
+  }
+  #atlas:has(#forecastTimeline.jma-mode:not([hidden])) #sceneExpand .ico:last-child { display: none; }
+}
+@media (max-width: 370px) {
+  #sceneExpand { gap: 3px; font-size: .75rem; }
+  #sceneExpand .ico:last-child { display: none; }
+  #atlas:has(#scenePicker:not([hidden])) #smallLegend { padding-inline: 5px; }
 }

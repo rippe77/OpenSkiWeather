@@ -107,11 +107,13 @@ Both layers assume clear skies and use the solar angle at the centre of the view
 
 Choose **Monochrome** (default) for roads, borders and place names under weather colours, **Topographic** for map detail, **Satellite** for ground imagery or **Shaded relief** for terrain with 100 m contours. Zoom, recenter on the pin, hide either side panel or use full screen. In **3D**, rotate the map, adjust **Tilt** and reset the bearing to north. Phones use a lighter 3D view. Switch back to 2D for faster panning on slower devices.
 
-Open **Layers → Basemap** for dated imagery. The original **Satellite** option keeps the high-detail Esri photography. Near Switzerland, **Swiss aerial** and **Swiss topo** offer swisstopo coverage where available. Coverage can end at the border.
+Open **Layers → Basemap → Sentinel-2 · 10 m** at zoom 10 or closer for dated satellite images. On a phone, tap the satellite date between the weather clock and the colour key. Tap again to fold the controls. Both clocks keep their own time. Opening either slider closes the other on a phone.
 
-- **Winter satellite** looks for a snowy, well-lit Sentinel-2 view in the two most recent local winter seasons. It checks up to four candidates for clouds, cloud shadow and snow or ice around the map centre. The selected scene can be months old. Check its date before interpreting the snow.
-- **Latest satellite** selects the newest available pass over the centre, even when cloudy. Choose **Latest** to check for a new pass. Publication can lag behind acquisition.
-- Zoom in to level 10 or closer. The arrows and slider above the map change the capture time in UTC, independently of the weather timeline. **Earlier** loads older dates. Tap the date to fold the controls. Shared links include the selected pass. Native colour pixels are 10 m. Zooming closer magnifies them. Clouds, terrain shadow, polar night and gaps in coverage can obscure the ground.
+- **Latest** checks for the newest available pass over the map centre, even when cloudy. Publication can lag behind acquisition.
+- **Best winter** looks for a snowy, well-lit view in the two most recent local winter seasons. It checks up to four candidates for clouds, cloud shadow and snow or ice around the map centre. The selected scene can be months old. Check its date before interpreting the snow.
+- The arrows and slider browse the available captures in UTC. **Earlier** loads older dates. Shared links include the selected pass. Native colour pixels are 10 m. Zooming closer magnifies them. Clouds, terrain shadow, polar night and gaps in coverage can obscure the ground.
+
+The separate **Satellite** option keeps the high-detail Esri photography. Near Switzerland, **Swiss aerial** and **Swiss topo** offer swisstopo coverage where available. Coverage can end at the border.
 
 ![The Nants piste in 3D with slope bands, lifts and a point card reporting 36.4 degrees, south aspect and 1,644 m elevation](docs/screenshots/nants-3d.webp)
 

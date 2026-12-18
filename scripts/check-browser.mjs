@@ -5,6 +5,7 @@ import { randomBytes, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { checkWrappedLayer } from '../tests/layer-layout.browser.mjs';
+import { checkSatellitePicker } from '../tests/satellite-picker.browser.mjs';
 
 const secret = randomBytes(32).toString('base64url');
 const key = createHmac('sha256', secret).update('OpenSkiWeather/invite/v1').digest('base64url');
@@ -713,6 +714,7 @@ async function check(browser, origin, width) {
     assert.equal(await page.evaluate(async p => (await fetch(p)).status, path), 200);
   console.log(width + 'px · Protected assets passed. Checking map controls.');
   await checkMap(page, context, width);
+  await checkSatellitePicker(page, width);
   await checkBuild(page);
   console.log(width + 'px · Map controls and build checks passed. Checking persistent storage and provider filters.');
   await checkLiveCache(page);

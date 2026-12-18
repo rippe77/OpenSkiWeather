@@ -3,7 +3,18 @@
 // but a different observation must never be used to fill its holes.
 const sentinel = (() => {
   const day = 86400000;
-  const isScene = key => key === 'winter' || key === 'latest';
+  const isScene = key => key === 'sentinel';
+  // Old shared views and browser preferences named the two shortcuts as separate basemaps.
+  const basemap = key => key==='winter' || key==='latest' ? 'sentinel' : key;
+  function timeline(previous, additions) {
+    const passes = new Map(previous.map(f=>[f.pass,f]));
+    for (const f of additions) {
+      const old = passes.get(f.pass);
+      if (old?.local && !f.local && old.id===f.id) passes.set(f.pass,{...f,local:old.local});
+      else passes.set(f.pass,f);
+    }
+    return [...passes.values()].sort((a,b)=>a.t-b.t);
+  }
   const base = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/';
   const fields = ['properties.datetime','properties.eo:cloud_cover','properties.s2:snow_ice_percentage',
     'properties.view:sun_elevation','properties.proj:epsg','properties.earthsearch:s3_path',
@@ -109,5 +120,5 @@ const sentinel = (() => {
     }
     return 'https://earth-search.aws.element84.com/v1/search?'+params;
   }
-  return {isScene,address,frames,area,query,rank,day,passTime};
+  return {isScene,basemap,timeline,address,frames,area,query,rank,day,passTime};
 })();

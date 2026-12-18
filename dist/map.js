@@ -58,8 +58,7 @@ const bases = {
   mono: ['World_Street_Map', 19],
   topo: ['World_Topo_Map', 19],
   relief: [null, 17],
-  winter: [null,14],
-  latest: [null,14],
+  sentinel: [null,14],
   swiss: ['swissimage',17],
   swissTopo: ['pixelkarte-farbe',17],
 };

@@ -116,3 +116,23 @@ test('TIFF ranges coalesce, transfer independently, expire at 180 days and rejec
   await assert.rejects(api.range({...block,length:4194305},signal),/Invalid image block/);
   assert.equal(f.requests.length,2);
 });
+
+test('Legacy winter and latest links resolve to the one dated basemap, separate from Esri',()=>{
+  for (const key of ['winter','latest','sentinel']) {
+    assert.equal(sentinel.basemap(key),'sentinel');
+    assert(sentinel.isScene(sentinel.basemap(key)));
+  }
+  assert.equal(sentinel.basemap('imagery'),'imagery');
+  assert.equal(sentinel.isScene('imagery'),false);
+});
+
+test('The timeline merges winter and recent dates once per pass in acquisition order',()=>{
+  const winter={pass:'march',id:'a',t:3,local:{snow:84,cloud:3}};
+  const recent=[{pass:'june',id:'b',t:6},{pass:'july',id:'c',t:7}];
+  const merged=sentinel.timeline(recent,[winter,recent[0]]);
+  assert.deepEqual(Array.from(merged,f=>f.t),[3,6,7]);
+  const earlier=sentinel.timeline(merged,[{pass:'feb',id:'d',t:2},{pass:'march',id:'a',t:3}]);
+  assert.deepEqual(Array.from(earlier,f=>f.t),[2,3,6,7]);
+  assert.equal(earlier[1].local.snow,84);
+  assert.equal(sentinel.timeline(earlier,[{pass:'march',id:'other',t:3}])[1].local,undefined);
+});

@@ -34,7 +34,10 @@ const mapLink = (() => {
       layers:[...active].map(id=>id+'.'+Math.round(100*opacity[id])).join(','),
       focus:layer, ski:ski.map(id=>+($(id).getAttribute('aria-pressed')==='true')).join(''),
     });
-    if (typeof scenes!=='undefined' && scenes.pass()) params.set('scene',scenes.pass());
+    if (typeof scenes!=='undefined' && scenes.pass()) {
+      params.set('scene',scenes.pass());
+      if (scenes.winter()) params.set('season','winter');
+    }
     if (active.has('exposure') && fullExposureDay) params.set('day','1');
     for (const id of Object.keys(periods)) if (active.has(id)) params.set(id,periods[id]);
     if (glReady || relief) params.set('cam',coord([+$('tilt').value,(glReady ? gl.getBearing() : relief.bearing)%360]));
@@ -46,7 +49,7 @@ const mapLink = (() => {
   function restore() {
     if (!initial) return;
     const {params}=initial;
-    const base=params.get('base');
+    const base=sentinel.basemap(params.get('base'));
     if (Object.hasOwn(bases,base)) $('basemap').value=base;
     const stamp=Number(params.get('t'));
     if (Number.isInteger(stamp/3600) && Math.abs(stamp-hour)<=7*86400) offset=(stamp-hour)/3600;

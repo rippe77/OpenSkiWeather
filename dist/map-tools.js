@@ -116,6 +116,14 @@ const mapTools = (() => {
         error.code === 3 ? 'Location timed out. Try again.' : 'Location unavailable. Check device settings.');
     }, {enableHighAccuracy: true, maximumAge: 30000, timeout: 12000});
   }
+  function foldTimeline(compact=true) {
+    $('atlas').classList.toggle('compact-time', compact);
+    for (const button of document.querySelectorAll('.fold-time')) {
+      button.setAttribute('aria-expanded', String(!compact));
+      button.title = (compact ? 'Expand' : 'Minimize') + ' timeline';
+      button.setAttribute('aria-label', button.title);
+    }
+  }
   function setup() {
     $('locate').onclick = locate;
     $('measure').onclick = () => {
@@ -135,34 +143,33 @@ const mapTools = (() => {
         close();
       }
     }, true);
-    const buttons = document.querySelectorAll('.fold-time');
-    function fold(compact) {
-      $('atlas').classList.toggle('compact-time', compact);
-      for (const button of buttons) {
-        button.setAttribute('aria-expanded', String(!compact));
-        button.title = (compact ? 'Expand' : 'Minimize') + ' timeline';
-        button.setAttribute('aria-label', button.title);
-      }
-    }
     let compact = true;
     try { compact = localStorage.getItem('luode-compact-time') !== 'false'; } catch {}
-    fold(compact);
-    for (const button of buttons) button.onclick = () => {
-      compact = !compact;
-      fold(compact);
-      try { localStorage.setItem('luode-compact-time', String(compact)); } catch {}
+    foldTimeline(compact);
+    for (const button of document.querySelectorAll('.fold-time')) button.onclick = () => {
+      const folded = !$('atlas').classList.contains('compact-time');
+      if (!folded) scenes.fold();
+      foldTimeline(folded);
+      try { localStorage.setItem('luode-compact-time', String(folded)); } catch {}
     };
     // Let long layer names wrap without pushing the legend into the open picker.
     const resize = new ResizeObserver(entries => {
       for (const {target} of entries) {
+        if (target.id==='sceneBody' || target.classList.contains('jma-clock')) {
+          const property=target.id==='sceneBody' ? '--scene-height' : '--live-height';
+          $('atlas').style.setProperty(property, target.offsetHeight + 'px');
+          continue;
+        }
         const key = target.id === 'smallLegend';
         if (key || !target.hidden)
           $('atlas').style.setProperty(key ? '--legend-height' : '--clock-height', target.offsetHeight + 'px');
       }
     });
     resize.observe($('smallLegend'));
+    resize.observe($('sceneBody'));
+    resize.observe(document.querySelector('.jma-clock'));
     for (const clock of document.querySelectorAll('.timeline')) resize.observe(clock);
     draw();
   }
-  return { setup, measuring, add, draw, moving, distance };
+  return { setup, foldTimeline, measuring, add, draw, moving, distance };
 })();

@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=39" />
+    <link rel="stylesheet" href="style.css?v=40" />
   </head>
   <body>
     <header>
@@ -188,21 +188,22 @@
         </button>
       </div>
       <section id="scenePicker" aria-label="Sentinel-2 image timeline" hidden>
-        <div class="scene-head">
-          <button id="scenePrev" aria-label="Previous satellite image"><i data-icon="chevron-left"></i></button>
-          <button id="sceneExpand" aria-expanded="true" aria-controls="sceneBody">
-            <i data-icon="satellite"></i><span id="sceneDate"></span><i data-icon="chevron-down"></i>
-          </button>
-          <button id="sceneNext" aria-label="Next satellite image"><i data-icon="chevron-right"></i></button>
-        </div>
-        <div id="sceneBody">
-          <div id="sceneControls">
+        <button id="sceneExpand" aria-expanded="false" aria-controls="sceneBody" aria-describedby="sceneStatus">
+          <i data-icon="satellite"></i>
+          <span id="sceneDate"></span>
+          <span id="sceneShort"></span>
+          <i data-icon="chevron-down"></i>
+        </button>
+        <div id="sceneBody" hidden>
+          <div id="sceneControls" hidden>
+            <button id="scenePrev" aria-label="Previous satellite image"><i data-icon="chevron-left"></i></button>
             <input id="sceneRange" type="range" min="0" max="1" value="0" aria-label="Satellite acquisition time" />
-            <div class="between">
-              <button id="sceneEarlier">Earlier</button>
-              <span>Sentinel-2 · 10 m</span>
-              <button id="sceneLatest">Latest</button>
-            </div>
+            <button id="sceneNext" aria-label="Next satellite image"><i data-icon="chevron-right"></i></button>
+          </div>
+          <div id="sceneActions">
+            <button id="sceneEarlier" title="Load earlier satellite images">Earlier</button>
+            <button id="sceneWinter" title="Find a snowy, clear winter image"><i data-icon="snowflake"></i>Best winter</button>
+            <button id="sceneLatest" title="Check for the newest image">Latest</button>
           </div>
           <div class="scene-message"><span id="sceneStatus" role="status"></span>
             <button id="sceneRetry" hidden>Retry</button>
@@ -220,8 +221,7 @@
           <label
             >Basemap<select id="basemap">
               <option value="imagery">Satellite</option>
-              <option value="winter">Winter satellite</option>
-              <option value="latest">Latest satellite</option>
+              <option value="sentinel">Sentinel-2 · 10 m</option>
               <option value="swiss" hidden>Swiss aerial</option>
               <option value="swissTopo" hidden>Swiss topo</option>
               <option value="mono" selected>Monochrome</option>
@@ -1050,7 +1050,8 @@
         <a href="https://geoservices.ign.fr/rgealti" target="_blank" rel="noopener">IGN France · RGE ALTI</a>
         or the <a href="https://www.kartverket.no/en/api-and-data/terms-of-use" target="_blank" rel="noopener">Norwegian Mapping Authority · Kartverket</a>
         (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
-        Satellite is Esri reference photography. Winter and Latest satellite show dated 10 m Sentinel-2 scenes.
+        Satellite is Esri reference photography. Sentinel-2 shows dated 10 m imagery.
+        Tap the satellite date to browse captures or choose Latest or Best winter.
         The observation date is independent of the forecast. Clouds, terrain shadow, darkness and missing coverage
         can hide snow. The automatic winter choice is an estimate. Swiss aerial and Swiss topo use ©swisstopo.
       </p>
@@ -1076,12 +1077,12 @@
     <script src="mountain-sun.js?v=30"></script>
     <script src="analysis-queue.js?v=35"></script>
     <script src="performance.js?v=31"></script>
-    <script src="satellite-data.js?v=39"></script>
+    <script src="satellite-data.js?v=40"></script>
     <script src="satellite-cache.js?v=39"></script>
-    <script src="satellite.js?v=39"></script>
+    <script src="satellite.js?v=40"></script>
     <script src="photo-tiles.js?v=39"></script>
-    <script src="map-link.js?v=39"></script>
-    <script src="map.js?v=39"></script>
+    <script src="map-link.js?v=40"></script>
+    <script src="map.js?v=40"></script>
     <script src="forecast.js?v=34"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=23"></script>
@@ -1102,10 +1103,10 @@
     <script src="bulletins.js?v=10"></script>
     <script src="live-panel.js?v=18"></script>
     <script src="imagery.js?v=38"></script>
-    <script src="map-tools.js?v=19"></script>
+    <script src="map-tools.js?v=40"></script>
     <script src="sun-overlay.js?v=37"></script>
     <script src="point-analysis.js?v=27"></script>
     <script src="browse-offline.js?v=39"></script>
-    <script src="app.js?v=39"></script>
+    <script src="app.js?v=40"></script>
   </body>
 </html>

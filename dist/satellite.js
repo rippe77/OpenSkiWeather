@@ -2,7 +2,7 @@
 // This clock selects actual overpasses independently of the weather clock.
 const scenes = (() => {
   let first=true, mode, list=[], loaded, index=-1, target=-1, region, lastCenter, worker, workerSignal;
-  let version=0, serial=0, search, changing, timer, page=0, fromDisk=false;
+  let version=0, serial=0, search, changing, timer, earliest, fromDisk=false;
   const calls = new Map(), previews=new Map();
   const utc = t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',
     hour:'2-digit',minute:'2-digit',timeZone:'UTC'})+' UTC';
@@ -50,25 +50,41 @@ const scenes = (() => {
       worker.postMessage({...message,version,ticket});
     });
   }
+  function expand(open) {
+    if (open && smallScreen.matches) mapTools.foldTimeline();
+    $('sceneBody').hidden=!open;
+    $('sceneExpand').setAttribute('aria-expanded',String(open));
+  }
   function ui(message='',retry=false) {
     const f=list[target] || loaded;
-    $('sceneDate').textContent=f ? utc(f.t) : mode==='winter'?'Winter satellite':'Latest satellite';
-    $('sceneStatus').textContent=message || (f ? (fromDisk || !navigator.onLine ? 'Cached · ' : '')+
-      (f.local ? Math.round(f.local.snow)+'% snow/ice · '+Math.round(f.local.cloud)+'% cloud/shadow near centre' :
-        Math.round(f.cloud)+'% cloud in source scene') : '');
+    const zoom=scale()<10, outside=zoom || !region;
+    const stamp=f ? utc(f.t) : 'Sentinel-2';
+    const short=f ? new Date(f.t).toLocaleDateString('en-GB',{
+      day:'numeric',month:'short',year:'numeric',timeZone:'UTC',
+    }).replace(/ (\d{4})$/,'\n$1') : zoom ? 'Zoom in' : changing ? 'Loading…' : 'No image';
+    const status=message || (f ? (fromDisk || !navigator.onLine ? 'Cached · ' : '')+
+      (f.local ? Math.round(f.local.snow)+'% snow/ice · '+Math.round(f.local.cloud)+'% cloud/shadow' :
+        Math.round(f.cloud)+'% cloud in scene') : '');
+    const button=$('sceneExpand');
+    $('sceneDate').textContent=stamp;
+    $('sceneShort').textContent=short;
+    button.title='Satellite image · '+stamp+' · '+status;
+    button.setAttribute('aria-label','Satellite image · '+stamp);
+    $('sceneStatus').dataset.clock=f && !message ? new Date(f.t).toISOString().slice(11,16)+' UTC · ' : '';
+    $('sceneStatus').textContent=status;
     $('sceneRetry').hidden=!retry;
-    $('sceneRetry').textContent=scale()<10?'Zoom in':'Retry';
-    $('sceneControls').hidden=!list.length;
+    $('sceneRetry').textContent=zoom?'Zoom in':'Retry';
+    $('sceneControls').hidden=list.length<2;
+    $('sceneActions').hidden=outside;
     $('scenePrev').disabled=target<=0;
     $('sceneNext').disabled=target>=list.length-1;
     $('sceneRange').max=Math.max(1,list.length-1);
     $('sceneRange').value=Math.max(0,target);
     $('sceneRange').disabled=list.length<2;
-    $('sceneRange').setAttribute('aria-valuetext',f?utc(f.t):'Unavailable');
-    $('sceneEarlier').disabled=!!changing || !list.length || (mode==='winter' && page>=6);
-    $('sceneLatest').disabled=!!changing || !list.length;
-    $('sceneLatest').textContent=mode==='winter'?'Best winter':'Latest';
+    $('sceneRange').setAttribute('aria-valuetext',stamp);
+    $('sceneEarlier').disabled=!!changing || !list.length;
     $('scenePicker').classList.toggle('busy',!!changing);
+    $('scenePicker').classList.toggle('warning',retry || (!changing && !f));
   }
   function keyOf(f,{z,x,y}) { return [f.pass,z,x,y].join('/'); }
   async function render(f,address,signal) {
@@ -84,7 +100,7 @@ const scenes = (() => {
     return value;
   }
   async function paint(key,{z,x,y},ctx,signal) {
-    if (mode!==key || !loaded || z<9) throw Error('Zoom in for Sentinel-2');
+    if (!mode || !sentinel.isScene(key) || !loaded || z<9) throw Error('Zoom in for Sentinel-2');
     const f=loaded;
     const {pixels,count}=await render(f,{x,y,z},signal);
     if (loaded!==f) throw Error('Scene changed');
@@ -122,7 +138,7 @@ const scenes = (() => {
         loaded=f;
         index=i;
         changing=false;
-        showBase(mode);
+        showBase('sentinel');
         sceneCache.savePass(f,region);
         ui();
         browseOffline.remember();
@@ -139,26 +155,29 @@ const scenes = (() => {
     const score=f=>f.local ? f.local.snow*0.65+Math.min(38,f.sun)*0.45-f.local.cloud*1.6 : -200+sentinel.rank(f);
     return shortlist.sort((a,b)=>score(b)-score(a))[0];
   }
-  async function load(earlier=false,force=false,pass=null) {
-    const signal=begin(), center=position(), winter=mode==='winter';
+  async function load({earlier=false,force=false,pass=null,merge=false}={}) {
+    const signal=begin(), center=position(), winter=!earlier && mode==='winter';
     const bounds=sentinel.area(center);
     region=bounds.join(',');
     lastCenter=center;
     ui(earlier?'Finding earlier scenes…':'Searching Sentinel-2…');
     try {
-      const cursor=earlier ? winter?page+1:list[0].t-1200000 : 0;
-      const get=before=>sceneCache.catalog(bounds,center[0],mode,before,signal,force);
-      const results=await Promise.allSettled(winter && !earlier ? [get(0),get(1)] : [get(cursor)]);
+      // A winter shortcut can add dates well before the most recent page.
+      // Keep the continuous catalog cursor separate so we can still fill gaps.
+      const cursor=earlier ? Math.min(earliest ?? Infinity,loaded?.t ?? list[0].t)-1200000 : 0;
+      const get=before=>sceneCache.catalog(bounds,center[0],winter?'winter':'latest',before,signal,force);
+      const results=await Promise.allSettled(winter ? [get(0),get(1)] : [get(cursor)]);
       signal.throwIfAborted();
       const available=results.flatMap(r=>r.value?.features || []);
       const frames=sentinel.frames(available,center);
+      const start=frames[0]?.t;
       if (pass && (!loaded || !navigator.onLine) && !frames.some(f=>f.pass===pass)) {
         const extra=await sceneCache.restorePass(pass,bounds,center,signal).catch(()=>null);
         signal.throwIfAborted();
         if (extra) { frames.push(extra); frames.sort((a,b)=>a.t-b.t); }
       }
       if (!frames.length && results.every(r=>r.status==='rejected')) throw Error('Catalog unavailable');
-      const additions=frames.filter(f=>!earlier || f.t<list[0].t);
+      const additions=frames.filter(f=>!earlier || f.t<cursor);
       if (!additions.length) {
         changing=false;
         target=index;
@@ -169,10 +188,11 @@ const scenes = (() => {
         winter?await best(additions,center,signal):additions.at(-1));
       signal.throwIfAborted();
       fromDisk=results.every(r=>!r.value || r.value.cached);
-      page=earlier?page+1:1;
-      list=earlier ? [...additions,...list] : additions;
+      if (!merge && !earlier) earliest=undefined;
+      if (!winter && start) earliest=Math.min(earliest ?? Infinity,start);
+      list=sentinel.timeline(earlier || merge ? list : [],additions);
       index=loaded?list.findIndex(f=>f.pass===loaded.pass):-1;
-      select(list.indexOf(choice));
+      select(list.findIndex(f=>f.pass===choice.pass));
     } catch { failed(signal); }
   }
   function viewport(force=false,pass=null) {
@@ -197,41 +217,59 @@ const scenes = (() => {
     const moved=region!==sentinel.area(pos).join(',') ||
       (lastCenter && Math.hypot(pos[0]-lastCenter[0],(pos[1]-lastCenter[1])*Math.cos(pos[0]*Math.PI/180))>0.065);
     if (!force && !moved) return;
-    load(false,false,pass || (!force && loaded?.pass));
+    load({pass:pass || (!force && loaded?.pass)});
   }
   function change(key) {
     begin();
     changing=false;
-    mode=sentinel.isScene(key)?key:null;
-    $('scenePicker').hidden=!mode;
+    const initial=first ? mapLink.initial?.params : null;
+    first=false;
+    const active=sentinel.isScene(key);
+    $('scenePicker').hidden=!active;
     loaded=null;
     list=[];
     index=target=-1;
     region=null;
-    const initial=first ? mapLink.initial : null;
-    first=false;
-    if (!mode) { previews.clear(); viewport(); return; }
-    $('sceneExpand').setAttribute('aria-expanded','true');
-    $('sceneBody').hidden=false;
-    const pass=initial?.params.get('base')===key ? initial.params.get('scene') : null;
-    viewport(true,pass);
+    earliest=undefined;
+    mode=null;
+    if (!active) { previews.clear(); viewport(); return; }
+    // Read the old preset name from a link or the pre-merge session preference.
+    const shared=sentinel.basemap(initial?.get('base'))===key;
+    let winter=false;
+    if (shared) winter=initial.get('base')==='winter' || initial.get('season')==='winter';
+    else {
+      try { winter=sessionStorage.getItem('luode-basemap')==='winter'; } catch {}
+    }
+    mode=winter?'winter':'latest';
+    expand(!smallScreen.matches);
+    viewport(true,shared ? initial.get('scene') : null);
+  }
+  function shortcut(name) {
+    mode=name;
+    try { sessionStorage.setItem('luode-basemap',name==='winter'?'winter':'sentinel'); } catch {}
+    load({force:name==='latest',merge:true});
   }
   function setup() {
     $('sceneRange').oninput=e=>select(+e.target.value,180);
     $('scenePrev').onclick=()=>select(target-1,70);
     $('sceneNext').onclick=()=>select(target+1,70);
-    $('sceneExpand').onclick=()=>{
-      const open=$('sceneBody').hidden;
-      $('sceneBody').hidden=!open;
-      $('sceneExpand').setAttribute('aria-expanded',String(open));
+    $('sceneExpand').onclick=()=>expand($('sceneBody').hidden);
+    $('scenePicker').onkeydown=event=>{
+      if (event.key==='Escape' && !$('sceneBody').hidden) {
+        expand(false);
+        $('sceneExpand').focus();
+        event.stopPropagation();
+      }
     };
-    $('sceneEarlier').onclick=()=>load(true);
-    $('sceneLatest').onclick=()=>load(false,true);
+    smallScreen.addEventListener('change',()=>{ if (mode) expand(!smallScreen.matches); });
+    $('sceneEarlier').onclick=()=>load({earlier:true});
+    $('sceneWinter').onclick=()=>shortcut('winter');
+    $('sceneLatest').onclick=()=>shortcut('latest');
     $('sceneRetry').onclick=()=>{
       if (scale()<10) viewLocation(position(),10);
       else viewport(true);
     };
     window.addEventListener('online',()=>{ if (mode) viewport(true,loaded?.pass); });
   }
-  return {change,paint,viewport,setup,pass:()=>loaded?.pass};
+  return {change,paint,viewport,setup,fold:()=>expand(false),pass:()=>loaded?.pass,winter:()=>mode==='winter'};
 })();
