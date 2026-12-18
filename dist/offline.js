@@ -1,58 +1,13 @@
 'use strict';
 const offlineId = new URLSearchParams(location.search).get('offline');
-const offlineMode = offlineId !== null || !navigator.onLine;
+const offlineMode = offlineId !== null && offlineId !== 'browse';
 let offlinePack = null,
   areaWidth = 20,
   downloadController = null,
   offlineBounds;
-let areasDB;
-function openAreasDB() {
-  if (!areasDB)
-    areasDB = new Promise((resolve, reject) => {
-      const req = indexedDB.open('luode-offline', 1);
-      req.onupgradeneeded = () => {
-        req.result.createObjectStore('areas', { keyPath: 'id' });
-        req.result.createObjectStore('data', { keyPath: 'id' });
-      };
-      req.onerror = () => reject(req.error);
-      req.onsuccess = () => resolve(req.result);
-    });
-  return areasDB;
-}
-// The index and the entire pack commit together. A failed refresh never
-// replaces a usable copy with half of a download.
-async function areaTransaction(write, work) {
-  const db = await openAreasDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(['areas', 'data'], write ? 'readwrite' : 'readonly');
-    tx.onabort = () => reject(tx.error || Error('Storage unavailable'));
-    tx.oncomplete = () => resolve(result.result);
-    const result = work(tx.objectStore('areas'), tx.objectStore('data'));
-  });
-}
-async function savedList() {
-  const list = await areaTransaction(false, (areas) => areas.getAll());
-  return list.sort((a, b) => b.at - a.at);
-}
-function getPack(id) {
-  return areaTransaction(false, (_, data) => data.get(id));
-}
-function writePack(meta, data) {
-  return areaTransaction(true, (areas, store) => {
-    store.put(data);
-    areas.put(meta);
-    // Verify inside the transaction so a failed read-back rolls back both stores.
-    const check = store.get(data.id);
-    check.onsuccess = () => {
-      const pack = check.result;
-      if (!pack || pack.at !== meta.at || pack.skiVersion !== data.skiVersion ||
-          pack.ski?.length !== data.ski?.length || pack.grid?.nodes?.length !== data.area.points.length ||
-          Object.keys(pack.tiles || {}).length !== data.area.tiles.length)
-        store.transaction.abort();
-    };
-    return check;
-  });
-}
+function savedList() { return deviceStore.list(); }
+function getPack(id) { return deviceStore.load(id); }
+function writePack(meta, data, signal) { return deviceStore.save(meta, data, signal); }
 function areaPlan(p, km, model = currentModel) {
   const [x, y] = world(L.latLng(p[2], p[3]));
   const circumference = 40075.01669 * Math.cos((p[2] * Math.PI) / 180);
@@ -134,9 +89,13 @@ async function prepareShell() {
     throw Error(msg);
   }
 }
-async function fetchTerrain(address, signal) {
+async function fetchTerrain(address, signal, gsi) {
   const tile = await terrainData.get(address, signal);
   if (!tile.heights.every(Number.isFinite)) throw Error('Terrain incomplete. Try saving again.');
+  if (tile.gsi) {
+    gsi.push(address.x + '/' + address.y);
+    return tile.gsi;
+  }
   return terrainData.png(tile);
 }
 function packEnd(row, at, others = []) {
@@ -204,15 +163,17 @@ async function saveArea(previous = null, weatherOnly = false) {
     const estimate = await navigator.storage?.estimate?.();
     if (estimate?.quota && estimate.quota - estimate.usage < needed.length * 270000 + 4000000)
       throw Error('Insufficient storage. Free some space and try again.');
-    const tiles = previous?.tiles || {},
+    const tiles = previous?.tiles || {}, gsi = previous?.gsi || [],
       nodes = [],
       tasks = [];
-    let ski = previous?.ski ?? null,
+    let ski = previous?.ski ?? null, skiFiles = previous?.skiFiles,
       skiVersion = previous?.skiVersion,
       skiFailed = false;
     if (!weatherOnly) tasks.push(async () => {
       try {
-        const features = await skiData.load(area.bounds, () => !signal.aborted);
+        const chunks = [];
+        const features = await skiData.load(area.bounds, () => !signal.aborted, chunks);
+        skiFiles = chunks;
         ski = features.map((f) => f.record);
         skiVersion = skiData.packVersion;
       } catch {
@@ -236,7 +197,7 @@ async function saveArea(previous = null, weatherOnly = false) {
       });
     for (const tile of needed)
       tasks.push(async () => {
-        tiles[tile.x + '/' + tile.y] = await fetchTerrain(tile, signal);
+        tiles[tile.x + '/' + tile.y] = await fetchTerrain(tile, signal, gsi);
       });
     status.textContent = previous ? 'Updating weather…' : 'Saving terrain and weather…';
     async function next() {
@@ -272,14 +233,13 @@ async function saveArea(previous = null, weatherOnly = false) {
       place: p,
       area,
       ski,
+      skiFiles,
       skiVersion,
       tiles,
+      gsi,
       row,
       grid: surfaceFor(area.plan, nodes, false, at),
     };
-    const bytes =
-      Object.values(tiles).reduce((sum, b) => sum + b.size, 0) +
-      new Blob([JSON.stringify({ row, nodes, ski })]).size;
     const meta = {
       id: data.id,
       model: model.id,
@@ -289,12 +249,11 @@ async function saveArea(previous = null, weatherOnly = false) {
       name: p[0],
       label: locationLabel(p),
       size: area.size,
-      bytes,
       skiIncluded: Array.isArray(ski),
     };
     $('stopArea').hidden = true;
     status.textContent = 'Verifying saved area…';
-    await writePack(meta, data);
+    await writePack(meta, data, signal);
     progress.value = progress.max;
     navigator.storage?.persist?.().catch(() => {});
     status.textContent = previous
@@ -347,7 +306,7 @@ async function listAreas() {
         entry.size +
         ' · ' +
         fmt(entry.bytes / 1048576, 1) +
-        ' MB';
+        ' MiB';
       const updated = document.createElement('div');
       updated.textContent = 'Saved ' + areaTime(entry.at, entry.zone);
       const expiry = document.createElement('div');
@@ -374,10 +333,7 @@ async function listAreas() {
       remove.onclick = async () => {
         if (!confirm('Remove the saved map and forecast for ' + entry.name + ' from this device?')) return;
         try {
-          await areaTransaction(true, (areas, store) => {
-            store.delete(entry.id);
-            return areas.delete(entry.id);
-          });
+          await deviceStore.remove(entry.id);
           if (offlinePack?.id === entry.id) {
             location.replace('./?offline=latest');
             return;
@@ -420,13 +376,15 @@ async function listAreas() {
 }
 function setupAreas() {
   $('offlineButton').onclick = () => {
+    browseOffline.status();
     if (!downloadController) {
       showSize();
       $('areaStatus').textContent =
-        !navigator.onLine && !offlineMode ? 'No connection. Choose a saved area below.' : '';
+        !navigator.onLine && !offlineMode ? 'Offline · Only downloaded data is available.' : '';
     }
     $('saveForm').hidden = !navigator.onLine || offlineMode;
     $('goLive').hidden = !offlineMode;
+    $('browseMap').hidden = !offlineMode;
     $('goLive').disabled = !navigator.onLine;
     $('areas').showModal();
     listAreas();
@@ -436,6 +394,9 @@ function setupAreas() {
   $('saveArea').onclick = () => saveArea();
   $('stopArea').onclick = () => downloadController?.abort();
   $('goLive').onclick = () => location.assign('./');
+  $('browseMap').onclick = () => location.assign('./?offline=browse');
+  $('coverageToggle').onclick = browseOffline.toggleCoverage;
+  $('coverageClose').onclick = browseOffline.hideCoverage;
   for (const button of $('areaSizes').children)
     button.onclick = () => {
       areaWidth = +button.dataset.km;
@@ -447,18 +408,13 @@ function setupAreas() {
     if (!offlineMode) {
       $('saveForm').hidden = !downloadController;
       $('saveArea').disabled = true;
-      $('offlineButton').classList.add('disconnected');
-      $('savedBadge').hidden = false;
-      $('savedBadge').textContent = 'No signal · Open saved areas';
-      document.body.classList.add('disconnected');
+      browseOffline.disconnect();
     }
   });
   window.addEventListener('online', () => {
     $('goLive').disabled = false;
     if (!offlineMode) {
-      $('savedBadge').hidden = true;
-      $('offlineButton').classList.remove('disconnected');
-      document.body.classList.remove('disconnected');
+      browseOffline.reconnect();
       $('saveForm').hidden = false;
       showSize();
     }

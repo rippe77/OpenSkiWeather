@@ -17,7 +17,11 @@ const mapLink = (() => {
     return {center,zoom,pin:['Map point','Shared view',...pin],params,
       camera:camera && camera[0]>=0 ? camera : null};
   }
-  const initial=navigator.onLine && !location.search ? parse(location.hash) : null;
+  function lastMap() {
+    try { return parse(localStorage.getItem('luode-browse-v1') || ''); } catch {}
+  }
+  const initial = (!navigator.onLine || new URLSearchParams(location.search).get('offline') === 'browse')
+    ? lastMap() : !location.search ? parse(location.hash) : null;
   const coord=ll=>ll.map(v=>+v.toFixed(5)).join(',');
   const longitude=x=>((x%360+540)%360)-180;
   const ski=['skiLifts','skiRuns','skiFreeride','skiTouring'];
@@ -75,7 +79,7 @@ const mapLink = (() => {
       fullExposureDay=params.get('day')==='1';
     }
     if (initial.camera) $('tilt').value=initial.camera[0];
-    history.replaceState(null,'',location.pathname);
+    if (navigator.onLine) history.replaceState(null,'',location.pathname);
   }
   function skiSetting(id) {
     const flags=initial?.params.get('ski');

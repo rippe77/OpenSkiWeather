@@ -92,16 +92,20 @@ const weatherCache = (() => {
         const result = run(tx.objectStore(name));
         tx.oncomplete = () => resolve(result?.());
       });
-    } catch {
-      available = false;
+    } catch (error) {
+      if (error?.name === 'QuotaExceededError' && typeof diskSpace !== 'undefined') diskSpace.full();
+      else available = false;
     }
   }
 
   // Bulk key reads avoid one cursor round trip per expired sample. Keep
   // daily summaries on their longer clock and apply the cap oldest first.
   function prune() {
+    clearTimeout(pruneTimer);
     pruneTimer = null;
     const now = Date.now();
+    const pointLimit = typeof diskSpace === 'undefined' ? maxPoints :
+      Math.min(maxPoints, Math.floor(diskSpace.limit('weather') / 8192));
     transaction('requests', 'readwrite', (store) => {
       const old = store.index('at').getAllKeys(IDBKeyRange.upperBound(now - day));
       old.onsuccess = () => old.result.forEach((key) => store.delete(key));
@@ -123,14 +127,18 @@ const weatherCache = (() => {
           return;
         }
         expired.forEach((key) => store.delete(key));
-        if (remaining <= maxPoints) return;
-        const excess = index.getAllKeys(null, remaining - maxPoints);
+        if (remaining <= pointLimit) return;
+        const excess = index.getAllKeys(null, remaining - pointLimit);
         excess.onsuccess = () => excess.result.forEach((key) => store.delete(key));
       };
     });
   }
   function save(table, values) {
     if (!pruneTimer) pruneTimer = setTimeout(prune, 12000);
+    if (typeof diskSpace !== 'undefined') {
+      diskSpace.check();
+      if (table === 'points' && !diskSpace.limit('weather')) return;
+    }
     return transaction(table, 'readwrite', (store) => {
       for (const v of values) store.put(v);
     });
@@ -230,7 +238,7 @@ const weatherCache = (() => {
   }
   // The index scan reads keys only. Decode series only for points inside
   // this map, in the same forecast or history time zone and date window.
-  function nearby(group, wanted, accept, alive, { memoryOnly, known, includeSaved } = {}) {
+  function nearby(group, wanted, accept, alive, { memoryOnly, known, includeSaved, diskOnly } = {}) {
     const prefix = group + '/',
       now = Date.now(), limit = now - (forecast.test(group) ? day : ageLimit(group)) + 1;
     const eligible = includeSaved ? displayable : freshAt;
@@ -249,7 +257,7 @@ const weatherCache = (() => {
       seen.add(entry.key);
       accept(key, entry);
     }
-    for (const entry of memory.values()) take(entry);
+    if (!diskOnly) for (const entry of memory.values()) take(entry);
     if (memoryOnly) return;
     return transaction('points', 'readonly', (store) => {
       const req = store.index('at').getAllKeys(IDBKeyRange.lowerBound(limit));
@@ -353,7 +361,8 @@ const weatherCache = (() => {
       missing = [];
     const stats = { label: mapLabel, total: jobs.length, memory: 0, device: 0, shared: 0, downloaded: 0 };
     let error = null;
-    const keepSaved = !force && forecast.test(group) && (preview || mapLabel === 'Forecast map');
+    const disconnected = globalThis.navigator?.onLine === false;
+    const keepSaved = !force && forecast.test(group) && (preview || mapLabel === 'Forecast map' || disconnected);
     function keep(job, entry) {
       if (!keepSaved || !entry || entry.at <= (saved[job.i]?.at ?? 0)) return;
       if (displayable(job.key, entry.at) &&
@@ -409,6 +418,11 @@ const weatherCache = (() => {
       preview = null;
     }
     if (missing.length) showAvailable();
+    if (disconnected && missing.length) {
+      if (!mapLabel) for (const {i} of missing) entries[i] = fallback(i);
+      if (entries.includes(null)) error = Error('Offline · No cached samples');
+      missing.length = 0;
+    }
     async function batch() {
       const own = [],
         joined = [];
@@ -526,6 +540,7 @@ const weatherCache = (() => {
   }
   return {
     read,
+    prune,
     since,
     displayable,
     freshAt,

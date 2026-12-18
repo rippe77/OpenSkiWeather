@@ -7,7 +7,7 @@ const { createHash } = require('node:crypto');
 const read = (f) => fs.readFileSync(__dirname + '/../dist/' + f, 'utf8');
 const manifest = JSON.parse(read('ski/index.json'));
 function loadModule(fetch) {
-  return vm.runInNewContext(read('ski-data.js') + ';skiData', { fetch, DOMException, AbortSignal, URL });
+  return vm.runInNewContext(read('ski-data.js') + ';skiData', { fetch, DOMException, AbortSignal, URL, navigator: {onLine:true} });
 }
 const ski = loadModule();
 const xy = (lng, lat) => [(180 + lng) / 360, (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2];
@@ -150,7 +150,7 @@ test('Resort views are local, reusable after zoom/pan, and serializable offline'
   const api = loadModule(async (url) => {
     assert.match(url, /^ski\//);
     requests.push(url);
-    return { ok: true, json: () => JSON.parse(read(url)) };
+    return { ok: true, blob: () => new Blob([read(url)]) };
   });
   for (const [name, lng, lat, convention] of [
     ['Levi', 24.84, 67.79, 0],
@@ -190,7 +190,7 @@ test('Resort views are local, reusable after zoom/pan, and serializable offline'
   }
 });
 test('Both route layers retain local descriptions after reopening an area without network access', async () => {
-  const online = loadModule(async (url) => ({ ok: true, json: () => JSON.parse(read(url)) }));
+  const online = loadModule(async (url) => ({ ok: true, blob: () => new Blob([read(url)]) }));
   const offline = loadModule(() => assert.fail('Opening saved route details must not fetch'));
   for (const [layer, lng, lat] of [
     ['touring', 6.42997, 45.15612],
@@ -208,7 +208,7 @@ test('Both route layers retain local descriptions after reopening an area withou
 });
 test('Failed downloads can be retried and cancelled views cannot overwrite current data', async () => {
   let fail = true;
-  const api = loadModule(async (url) => ({ ok: !fail, json: () => JSON.parse(read(url)) }));
+  const api = loadModule(async (url) => ({ ok: !fail, blob: () => new Blob([read(url)]) }));
   const b = view(24.84, 67.79);
   await assert.rejects(api.load(b), /unavailable/);
   fail = false;
@@ -254,7 +254,7 @@ test('MapLibre 5 subscriptions keep ski labels aligned after moving the 3D camer
 });
 
 test('MapLibre reuses its terrain source across all ski layers and saved routes', async () => {
-  const api = loadModule(async (url) => ({ ok: true, json: () => JSON.parse(read(url)) }));
+  const api = loadModule(async (url) => ({ ok: true, blob: () => new Blob([read(url)]) }));
   const b = view(6.87, 45.93);
   const features = await api.load(b);
   const layers = [],

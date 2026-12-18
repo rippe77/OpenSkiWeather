@@ -7,6 +7,7 @@ const env = {
   URLSearchParams,
   AbortSignal,
   liveData: { products: {} },
+  liveCache: { directory: (url, provider, request) => request() },
   layerHelp: { tips: {} },
   apiMonitor: { fetchJSON: async (url) => JSON.parse(read(url)) },
 };

@@ -1,98 +1,14 @@
 'use strict';
-// The replaceable terrain cache has no access to the saved-area database.
-// Keep metadata separate so touching or pruning a tile never reads its PNG.
+// Share decoded terrain and in-flight work. The disk cache and saved
+// areas reference the same immutable files, with separate lifetimes.
 const terrainCache = (() => {
-  const MiB = 1048576, day = 86400000, choices = [100, 250, 500, 1024];
-  const storageKey = 'luode-terrain-limit';
+  const day = 86400000;
   const recent = new Map(), pending = new Map(), pauses = new Map();
-  let db, limit = 250, capacity = Infinity, hits = 0, misses = 0, writes = true;
-  try {
-    const saved = Number(localStorage.getItem(storageKey));
-    if (choices.includes(saved)) limit = saved;
-  } catch {}
-  const budget = () => Math.min(limit * MiB, capacity);
-
-  function transaction(conn, mode, action) {
-    return new Promise((resolve, reject) => {
-      const tx = conn.transaction(['meta', 'png', 'state'], mode);
-      let result;
-      tx.oncomplete = () => resolve(result);
-      tx.onabort = () => reject(tx.error);
-      action(tx.objectStore('meta'), tx.objectStore('png'), tx.objectStore('state'), value => result = value);
-    });
-  }
-  const totals = conn => transaction(conn, 'readonly', (_, __, state, done) => {
-    state.get('total').onsuccess = e => done(e.target.result || { count: 0, bytes: 0 });
-  });
-  // Serialize accounting, replacement and LRU eviction across tabs.
-  function store(conn, record, target = budget()) {
-    return transaction(conn, 'readwrite', (meta, png, state) => {
-      state.get('total').onsuccess = e => {
-        const total = e.target.result || { count: 0, bytes: 0 };
-        function prune() {
-          if (total.bytes <= target && total.count <= 20000) return state.put(total, 'total');
-          meta.index('used').openCursor().onsuccess = event => {
-            const cursor = event.target.result;
-            if (!cursor || (total.bytes <= target && total.count <= 20000)) {
-              state.put(total, 'total');
-              return;
-            }
-            total.bytes -= cursor.value.size;
-            if (cursor.value.size) total.files--;
-            total.count--;
-            png.delete(cursor.primaryKey);
-            cursor.delete();
-            cursor.continue();
-          };
-        }
-        if (!record) return prune();
-        const { blob, ...row } = record;
-        meta.get(row.key).onsuccess = event => {
-          const old = event.target.result;
-          total.bytes += row.size - (old?.size || 0);
-          total.files = (total.files || 0) + Number(row.size > 0) - Number(old?.size > 0);
-          if (!old) total.count++;
-          meta.put(row);
-          png.put(blob, row.key);
-          prune();
-        };
-      };
-    });
-  }
-  async function open() {
-    const conn = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('luode-terrain', 1);
-      request.onupgradeneeded = () => {
-        const d = request.result;
-        d.createObjectStore('meta', { keyPath: 'key' }).createIndex('used', 'used');
-        d.createObjectStore('png');
-        d.createObjectStore('state');
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(Error('Terrain storage blocked'));
-    });
-    conn.onversionchange = () => { conn.close(); db = null; };
-    try {
-      const { quota, usage } = await navigator.storage.estimate();
-      const { bytes } = await totals(conn);
-      if (Number.isFinite(quota - usage)) capacity = Math.max(0, Math.floor((quota - usage + bytes) / 4));
-    } catch {}
-    await store(conn);
-    return conn;
-  }
-  const connect = () => db ??= open().catch(() => null);
-  function lookup(conn, key, touchOnly = false) {
-    return transaction(conn, 'readwrite', (meta, png, _, done) => {
-      meta.get(key).onsuccess = event => {
-        const row = event.target.result;
-        if (!row) return;
-        row.used = Date.now();
-        meta.put(row);
-        if (!touchOnly) png.get(key).onsuccess = e => done({ ...row, blob: e.target.result });
-      };
-    });
-  }
+  let hits = 0, misses = 0;
+  const connect = async () => {
+    try { await deviceStore.open(); return deviceStore; } catch { return null; }
+  };
+  const lookup = (store, key, touch) => store.terrain(key, touch);
   function remember(key, entry) {
     recent.delete(key);
     recent.set(key, entry);
@@ -100,20 +16,8 @@ const terrainCache = (() => {
     return entry.value;
   }
   async function persist(conn, row) {
-    if (!conn || !writes || row.size > budget()) return;
-    try {
-      await store(conn, row);
-    } catch (error) {
-      // Leave space for the user's saved areas even if the quota shrinks.
-      if (error?.name === 'QuotaExceededError') {
-        try {
-          capacity = Math.floor((await totals(conn)).bytes / 2);
-          await store(conn);
-          return;
-        } catch {}
-      }
-      writes = false;
-    }
+    if (!conn) return;
+    try { await conn.put('terrain', row); } catch { /* Continue with the decoded tile. */ }
   }
 
   // Limit requests per origin, including requests queued by a moving map.
@@ -202,7 +106,8 @@ const terrainCache = (() => {
   function reuse(source, row, conn) {
     hits++;
     const key = source.key;
-    if (row.expires <= Date.now() && !refreshing.has(key)) {
+    if (row.expires <= Date.now() && !refreshing.has(key) &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false)) {
       refreshing.add(key);
       download(source, row, new AbortController().signal, conn).catch(() => {
         row.expires = Date.now() + 60000;
@@ -221,6 +126,7 @@ const terrainCache = (() => {
         return reuse(source, { ...row, value }, conn);
       } catch {} // Repair a corrupt record from its original provider.
     }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
     misses++;
     try {
       return await download(source, null, signal, conn);
@@ -279,21 +185,13 @@ const terrainCache = (() => {
   }
   async function usage() {
     const conn = await connect();
-    const stats = conn && await totals(conn).catch(() => null);
-    return { count: stats?.files || 0, bytes: stats?.bytes || 0, persistent: !!stats && writes && budget() > 0,
-      bytesLimit: budget(), limit, hits, misses };
-  }
-  async function resize(size) {
-    if (!choices.includes(size)) return;
-    limit = size;
-    try { localStorage.setItem(storageKey, String(limit)); } catch {}
-    const conn = await connect();
-    if (conn) await store(conn).catch(() => { writes = false; });
+    const stats = conn && await conn.usage('terrain').catch(() => null);
+    return { count: stats?.files || 0, bytes: stats?.bytes || 0, persistent: !!stats, hits, misses };
   }
   function peek(key) {
     const row = cached(key);
     if (row?.expires <= Date.now()) return;
     return row?.value;
   }
-  return { get, usage, resize, peek };
+  return { get, usage, peek };
 })();

@@ -8,9 +8,10 @@ const point = (lat, lng) => ({lat, lng, wrap() { return this; }});
 const solid = value => ({heights: new Float32Array(65536).fill(value)});
 const signal = () => new AbortController().signal;
 
-function fixture(load) {
+function fixture(load, onLine = true) {
   const calls = [];
   const context = {
+    navigator:{onLine},
     L: {GridLayer:{extend: () => {}}}, AbortController, URLSearchParams,
     weatherCache: { lifetime: 3600000 },
     terrainCache: {peek() {}, async get(request) {
@@ -116,10 +117,7 @@ test('Shared requests survive cancellation and denied IndexedDB storage', async 
   assert.equal(await api.get(src,signal()),'one');
   assert.equal(requests,1);
   assert.equal((await api.usage()).persistent,false);
-  await api.resize(500);
-  assert.equal((await api.usage()).bytesLimit,500*1048576);
-  await api.resize(99999);
-  assert.equal((await api.usage()).limit,500);
+  assert.equal(api.resize, undefined);
 });
 
 test('Expired pixels remain usable through a single conditional revalidation', async () => {
@@ -192,4 +190,17 @@ test('Japan preserves negative heights, the explicit missing code and alpha mask
   };
   const data = vm.runInNewContext(layers+'\nterrainData',context);
   await data.get({z:17,x:116748,y:48224});
+});
+
+test('Offline terrain and point readout reuse the coarser backdrop without inventing detail', async () => {
+  const parent = (_,z) => z === '10' ? solid(879) : null;
+  const {data} = fixture(parent,false);
+  const tile = await data.get({z:13,x:4096,y:4096});
+  assert.equal(tile.heights[2243],879);
+  const query = data.point(point(0,0));
+  const result = query.sample(await query.load(signal()));
+  assert.equal(result.elevation,879);
+  assert.equal(Math.round(result.metres),153);
+  await assert.rejects(fixture(parent).data.get({z:13,x:4096,y:4096}), /unavailable/);
+  await assert.rejects(data.get({z:16,x:32768,y:32768}), /unavailable/);
 });

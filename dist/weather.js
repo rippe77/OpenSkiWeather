@@ -603,7 +603,7 @@ async function loadPoint(force = false) {
   }
   if (!force && older && weatherCache.freshAt(forecastGroup(), older.at, Date.now(), ll)) {
     rememberPoint(k, older);
-    pointNote = 'Updated';
+    pointNote = navigator.onLine ? 'Updated' : 'Saved forecast';
     pointChanged();
     return;
   }
@@ -625,7 +625,7 @@ async function loadPoint(force = false) {
     if (seq !== pointSeq) return;
     point = r;
     pointAt = at;
-    pointNote = 'Updated';
+    pointNote = navigator.onLine ? 'Updated' : 'Saved forecast';
     storePoint(k, { at: pointAt, row: r });
   } catch {
     if (seq !== pointSeq) return;
@@ -793,6 +793,8 @@ async function loadGrid(force = false) {
   } finally {
     close();
     if (seq === gridSeq) {
+      if (!navigator.onLine) gridNote = !grid ? 'No cached weather here' :
+        (grid.partial ? 'Partial weather' : 'Cached weather') + ' · ' + areaTime(gridAt, 'UTC');
       useRegionalEstimate();
       activity();
       if (!controller.signal.aborted && grid) gridDetail.refine(plan, b, controller.signal);

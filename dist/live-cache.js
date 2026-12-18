@@ -3,7 +3,8 @@
 // Store only successful public observations and images. Keys are hashes of
 // the exact request (including run, frame, provider and projection).
 const liveCache = (() => {
-  const maxBytes = 32 * 1024 * 1024, maxEntries = 1024;
+  const budget = () => typeof diskSpace === 'undefined' ? 32 * 1048576 : diskSpace.limit('live');
+  const maxEntries = 4096;
   const maxPacked = 4 * 1024 * 1024, maxPackedEntries = 160, tileUnits = light3D ? 72 : 184;
   const stores = { tile: new Map(), radar: new Map(), station: new Map() };
   // Keep the far end of a timeline compressed so it cannot evict the nearest
@@ -23,7 +24,7 @@ const liveCache = (() => {
   }
   let database, writable = false;
   function canPack(bytes, count) {
-    return writable || (bytes <= maxPacked && count <= maxPackedEntries);
+    return (writable && budget() > 0) || (bytes <= maxPacked && count <= maxPackedEntries);
   }
   function open() {
     if (!database) database = new Promise(resolve => {
@@ -86,23 +87,30 @@ const liveCache = (() => {
   function prune(rows, now, remove) {
     let count = 0, bytes = 0;
     for (const row of rows.sort((a,b) => b.at - a.at)) {
-      if (!fresh(row, now) || count >= maxEntries || bytes + row.size > maxBytes) remove(row.key);
+      if (!fresh(row, now) || count >= maxEntries || bytes + row.size > budget()) remove(row.key);
       else { count++; bytes += row.size; }
     }
   }
-  async function write(key, entry) {
-    if (!key || entry?.blob.size > 12000000) return;
+  async function write(key, entry, trimOnly = false) {
+    if ((!key && !trimOnly) || entry?.blob.size > 12000000) return;
     try {
       const db = await open();
       if (!db) return;
+      if (typeof diskSpace !== 'undefined') await diskSpace.check();
       const tx = db.transaction(['meta', 'data'], 'readwrite');
-      tx.onabort = () => { writable = false; };
+      tx.onabort = () => {
+        if (tx.error?.name === 'QuotaExceededError' && typeof diskSpace !== 'undefined') diskSpace.full();
+        else writable = false;
+      };
       const meta = tx.objectStore('meta'), data = tx.objectStore('data');
       const remove = id => { meta.delete(id); data.delete(id); };
-      if (!entry) return remove(key);
-      const {blob, at, expires} = entry;
-      meta.put({key, at, expires, size: blob.size});
-      data.put(entry, key);
+      if (!trimOnly) {
+        if (!entry) return remove(key);
+        const {blob, at, expires} = entry;
+        if (blob.size > budget()) return;
+        meta.put({key, at, expires, size: blob.size, frame:entry.frame});
+        data.put(entry, key);
+      }
       const req = meta.getAll();
       req.onsuccess = () => prune(req.result, Date.now(), remove);
     } catch { writable = false; } // Private mode or storage pressure must not prevent live use.
@@ -151,13 +159,14 @@ const liveCache = (() => {
     packed.delete(id);
     recent.delete(id);
     if (hit) write(key);
+    if (opts.offlineOnly || globalThis.navigator?.onLine === false) throw Error('Image or observation not stored');
     if (reserve && !reserve()) throw Error('Radar request limit');
     return apiMonitor.fetchJSON(url, signal || AbortSignal.timeout(22000),
       {provider, label, format: 'response', reload}, async response => {
         const at = Date.now(), blob = await response.blob();
         const acquired = response.headers.get('layer-time-actual');
         const result = await decode(blob, acquired);
-        const entry = {at, expires: expires(response.headers, at, ttl), acquired, blob};
+        const entry = {at, expires: expires(response.headers, at, ttl), acquired, blob, frame:opts.frame};
         loaded(entry);
         if (entry.expires > Date.now()) write(key, entry);
         return result;
@@ -193,6 +202,45 @@ const liveCache = (() => {
     recent.delete(id);
     write(await digest(id));
   }
+  // Only the bundled public region and station lists. Always ask the server
+  // online so a changed inventory is visible on the next visit.
+  async function directory(file, provider, fetchList) {
+    const key = await digest('directory|' + file);
+    if (!navigator.onLine) {
+      const saved = await lookup(key);
+      if (!saved || !fresh(saved,Date.now())) throw Error('Directory unavailable offline');
+      apiMonitor.reused(provider,'device');
+      return JSON.parse(await saved.blob.text());
+    }
+    const list = await fetchList();
+    if (Array.isArray(list)) {
+      const at = Date.now(), blob = new Blob([JSON.stringify(list)]);
+      write(key,{at,expires:at+86400000,blob});
+    }
+    return list;
+  }
+  // The frame index shares the tile's lifetime. No timeline request, URLs
+  // from disk or station calls are sent to the network during replay.
+  async function frames(layer, provider, kind, addresses) {
+    const db = await open();
+    if (!db) return [];
+    const rows = await new Promise(resolve => {
+      const req = db.transaction('meta').objectStore('meta').getAll();
+      req.onerror = () => resolve([]);
+      req.onsuccess = () => resolve(req.result.filter(item =>
+        fresh(item, Date.now()) && item.frame?.layer === layer));
+    });
+    const keys = new Set(rows.map(item => item.key));
+    const unique = new Map(rows.map(({frame}) => [frame.prefix, frame]));
+    const hits = [];
+    for (const f of unique.values()) {
+      if (![f.t,f.run].every(Number.isFinite) || typeof f.prefix !== 'string') continue;
+      const urls = addresses(f);
+      const hashes = await Promise.all(urls.map(url => digest([kind,provider,url].join('|'))));
+      if (hashes.some(hash => keys.has(hash))) hits.push({...f,offlineOnly:true});
+    }
+    return hits.sort((a,b) => a.t-b.t);
+  }
   async function usage() {
     try {
       const db = await open();
@@ -206,5 +254,6 @@ const liveCache = (() => {
       });
     } catch {}
   }
-  return { read, discard, usage, deadline, tileUnits, recentSize, maxBytes, maxEntries, canPack };
+  return { read, discard, usage, frames, deadline, tileUnits, recentSize, directory, trim:() => write(null,null,true),
+    get maxBytes() { return budget(); }, maxEntries, canPack };
 })();

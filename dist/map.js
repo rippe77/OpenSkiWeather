@@ -31,7 +31,9 @@ const previousView = mapLink.initial || savedView();
 if (previousView)
   place = presets.find((p) => locationKey(p) === locationKey(previousView.pin)) || previousView.pin;
 function rememberView() {
-  if (offlineMode || glReady || relief) return;
+  if (offlineMode) return;
+  browseOffline.remember();
+  if (glReady || relief) return;
   const { lat, lng } = map.getCenter().wrap();
   try {
     sessionStorage.setItem(
@@ -836,6 +838,7 @@ function bindTerrainEvents() {
 }
 async function toggle3D(bearing = -18) {
   if (offlineMode) return;
+  browseOffline.hideCoverage();
   if (glReady || relief || glLoading) {
     end3D();
     return;
@@ -850,7 +853,7 @@ async function toggle3D(bearing = -18) {
     const check = document
       .createElement('canvas')
       .getContext('webgl2', { failIfMajorPerformanceCaveat: true });
-    if (!check) return software3D(bearing);
+    if (!check || (!navigator.onLine && !mapLibrary)) return software3D(bearing);
     check.getExtension('WEBGL_lose_context')?.loseContext();
     await load3D();
     if (boot !== bootGeneration) return;

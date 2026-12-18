@@ -304,7 +304,7 @@ const gridDetail = (() => {
       const missing = targets.filter(needed);
       if (mode === 'fine' && targets.length && !surface.partial)
         progress = { total: targets.length, done: targets.length - missing.length };
-      if (!missing.length || surface.partial) {
+      if (!missing.length || surface.partial || globalThis.navigator?.onLine === false) {
         repaint();
         return;
       }

@@ -66,7 +66,7 @@ const terrainData = (() => {
       const ctx = canvas();
       ctx.drawImage(bitmap, 0, 0);
       const rgba = ctx.getImageData(0, 0, size, size).data;
-      return { heights: gsi ? gsiHeights(rgba) : terrainHeights(rgba), blob: gsi ? null : blob };
+      return { heights: gsi ? gsiHeights(rgba) : terrainHeights(rgba), blob: gsi ? null : blob, gsi: gsi ? blob : null };
     } finally { bitmap.close(); }
   }
   // Existing saved packs and MapLibre both read the Terrarium encoding.
@@ -129,9 +129,9 @@ const terrainData = (() => {
     };
   }
   const saved = new WeakMap();
-  function offline(blob) {
+  function offline(blob, gsi) {
     if (!blob) throw Error('Outside saved area');
-    if (!saved.has(blob)) saved.set(blob, decodeImage(blob, false));
+    if (!saved.has(blob)) saved.set(blob, decodeImage(blob, gsi));
     return saved.get(blob);
   }
 
@@ -150,13 +150,27 @@ const terrainData = (() => {
         (heights[k+size]*(1-dx) + heights[k+size+1]*dx)*dy;
     }
   }
+  // Offline only: use a coarser tile that actually exists on this device.
+  // Never save an enlarged parent as a new high-resolution tile.
+  function available(lat,lng,z,minimum = z-5) {
+    const list = sources(lat,lng,z);
+    if (globalThis.navigator?.onLine !== false) return list;
+    const seen = new Set(list.map(item => item.join('/')));
+    for (let level=z-1; level>=Math.max(0,minimum); level--) {
+      for (const item of sources(lat,lng,level)) {
+        const key = item.join('/');
+        if (!seen.has(key)) { list.push(item); seen.add(key); }
+      }
+    }
+    return list;
+  }
   async function get({ x, y, z }, signal = new AbortController().signal, pack = null) {
     if (![x,y,z].every(Number.isInteger) || z < 0 || z > 17 || x < 0 || y < 0 || Math.max(x,y) >= 2**z)
       throw Error('Invalid terrain address');
-    if (pack) return offline(pack.tiles[x + '/' + y]);
+    if (pack) return offline(pack.tiles[x + '/' + y], pack.gsi?.includes(x + '/' + y));
     const [lat, lng] = coords((x+0.5)/2**z, (y+0.5)/2**z);
     let heights;
-    for (const [name, level] of sources(lat, lng, z)) {
+    for (const [name, level] of available(lat, lng, z)) {
       const factor = 2**(z-level);
       const request = source(name, level, Math.floor(x/factor), Math.floor(y/factor));
       const result = await terrainCache.get(request, signal).catch(() => null);
@@ -198,7 +212,7 @@ const terrainData = (() => {
       async load(signal) {
         const values = new Map();
         await Promise.all([...tiles].map(async ([key, item]) => {
-          const value = pack ? await offline(item) : await terrainCache.get(item, signal);
+          const value = pack ? await offline(item, pack.gsi?.includes(key)) : await terrainCache.get(item, signal);
           values.set(key, value);
         }));
         return values;
@@ -219,7 +233,7 @@ const terrainData = (() => {
   function point(latlng, pack) {
     if (Math.abs(latlng.lat) > 85.051129) return;
     const ll = latlng.wrap(), pos = world(ll);
-    const levels = pack ? [['saved', pack.area.z]] : sources(ll.lat, ll.lng, 17);
+    const levels = pack ? [['saved', pack.area.z]] : available(ll.lat, ll.lng, 17, 8);
     if (pack) {
       const [x,y] = pos.map(v => Math.floor(v * 2**pack.area.z));
       if (!pack.tiles[x + '/' + y]) return;

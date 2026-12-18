@@ -84,8 +84,11 @@ const imageryMap = (() => {
       if (key && !document.hidden && !playing && !pastMap && !movingMap &&
           Date.now() - lastCheck >= (source || product.path === 'snow' ? 300000 : 60000)) refresh();
     }, 30000);
-    window.addEventListener('online', () => { if (key) refresh(); });
-    window.addEventListener('offline', () => stopWarming());
+    window.addEventListener('online', () => { if (key) sync(true); });
+    window.addEventListener('offline', () => {
+      stopWarming();
+      if (key) { pause(); timelineWarning = 'Offline · Saved images'; notice(); refresh(); }
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { stopWarming(); pause(); }
       else if (key && Date.now() - lastCheck > 60000) refresh();
@@ -233,10 +236,11 @@ const imageryMap = (() => {
   }
   function notice(msg = '', retry = false) {
     $('jmaState').textContent = msg || timelineWarning;
-    $('jmaRetry').hidden = !(retry || timelineWarning);
+    $('jmaRetry').hidden = !navigator.onLine || !(retry || timelineWarning);
   }
   function latest() {
-    return frames.findLastIndex((f) => f.t === f.run);
+    const current = frames.findLastIndex((f) => f.t === f.run);
+    return current < 0 && !navigator.onLine ? frames.length - 1 : current;
   }
   function list(url) {
     const hit = catalogs.get(url);
@@ -259,15 +263,38 @@ const imageryMap = (() => {
     task.catch(() => { if (catalogs.get(url)?.task === task) catalogs.delete(url); });
     return task;
   }
+  const frameKey = () => [key,source?.id || product.element].join('/');
+  async function savedFrames() {
+    const bounds = relief?.scene ? reliefBounds(relief.scene) : box();
+    const p = source?.raw ? null : source ? liveData.plan(source,bounds,zoom()) : tilePlan(bounds,zoom());
+    if (!source?.raw && !p) return [];
+    if (p) p.size ??= 256;
+    return liveCache.frames(frameKey(),source?.provider || 'JMA',source?.raw ? 'radar' : 'tile',
+      f => frameURLs(f,p));
+  }
   async function refresh(targetTime) {
     const token = ++session;
     lastCheck = Date.now();
-    const results = await Promise.allSettled(source?.local ? [localMaps.frames(source)] : (source ? [source.url] : indices(product)).map(list));
+    const offline = !navigator.onLine;
+    const results = await Promise.allSettled(offline ? [savedFrames()] : source?.local ? [localMaps.frames(source)] : (source ? [source.url] : indices(product)).map(list));
     if (token !== session || !key || playing) return;
     const data = results.flatMap((r) => r.value || []);
-    const next = source ? data : times(product, data);
-    if (!next.some(f=>f.run===f.t) || Date.now() / 1000 - next.findLast((f) => f.run === f.t).t >
-        (source ? source.maxAge : product.path === 'snow' ? 8100 : product.path === 'nowc' ? 1800 : 3600)) {
+    const next = source || offline ? data : times(product, data);
+    if (offline && !next.length) {
+      clearImage();
+      frames = [];
+      index = -1;
+      $('jmaTicks').replaceChildren();
+      $('jmaPlay').disabled = $('jmaScrub').disabled = $('jmaLive').disabled = true;
+      $('jmaLive').textContent = 'Saved';
+      timelineWarning = 'No saved images here';
+      $('jmaStamp').textContent = 'Offline';
+      if (imageHour != null) { imageHour = null; show(); }
+      notice();
+      return;
+    }
+    if (!offline && (!next.some(f=>f.run===f.t) || Date.now() / 1000 - next.findLast((f) => f.run === f.t).t >
+        (source ? source.maxAge : product.path === 'snow' ? 8100 : product.path === 'nowc' ? 1800 : 3600))) {
       if (!frames.length) $('jmaStamp').textContent = 'No recent frames';
       $('jmaLive').setAttribute('aria-pressed', 'false');
       timelineWarning = frames.length ? 'Update unavailable · check time' : (source?.provider || 'JMA') + ' unavailable';
@@ -277,14 +304,15 @@ const imageryMap = (() => {
     const selectedTime = frames[index]?.t || targetTime;
     frames = next;
     const current = latest();
-    timelineWarning = results.some((r) => r.status === 'rejected') ? 'Limited JMA coverage' : '';
+    timelineWarning = offline ? 'Offline · Saved images' : results.some((r) => r.status === 'rejected') ? 'Limited JMA coverage' : '';
     let pick = current;
     if (!live && selectedTime) {
       for (let i = 0; i < frames.length; ++i)
         if (Math.abs(frames[i].t - selectedTime) < Math.abs(frames[pick].t - selectedTime)) pick = i;
     }
     $('jmaPlay').disabled = $('jmaScrub').disabled = frames.length < 2;
-    $('jmaLive').disabled = false;
+    $('jmaLive').disabled = offline;
+    $('jmaLive').textContent = offline ? 'Saved' : source?.local && (source.daily || ['NASA','NOAA'].includes(source.provider)) ? 'Latest' : 'Live';
     $('jmaScrub').max = Math.max(1,frames.length - 1);
     $('jmaTicks').replaceChildren(...[...new Set([0, current, frames.length - 1])].map((i) => {
       const tick = document.createElement('button');
@@ -346,6 +374,7 @@ const imageryMap = (() => {
     const provider = channel?.provider || 'JMA';
     const opts = {
       provider, label: (channel?.name || product.name) + ' · tile',
+      offlineOnly:f.offlineOnly, frame:{layer:frameKey(),t:f.t,run:f.run,prefix:f.prefix},
       kind: 'tile', units: (size / 256) ** 2, ttl: channel?.daily ? 21600 : 3600,
       reserve: channel?.id === 'radar' ? () => liveData.reserve(Date.now(), job.background) : null,
       signal: job.signal, compact: job.compact,
@@ -803,7 +832,8 @@ const imageryMap = (() => {
       renderLegend();
     } else if (key) {
       clearImage();
-      draw(70);
+      if (!navigator.onLine) { pause(); refresh(); }
+      else draw(70);
     }
   }
   function reproject() {

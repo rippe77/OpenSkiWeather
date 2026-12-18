@@ -10,6 +10,7 @@ function cacheEnvironment() {
   const stats = [],
     clock = { now: () => clock.ms, ms: 100000000 };
   const context = vm.createContext({
+    navigator: {onLine:true},
     Date: clock,
     AbortController,
     setTimeout: () => 0,
@@ -26,8 +27,29 @@ function cacheEnvironment() {
       '\n;({weatherCache,gridPlan,gridCell})',
     context,
   );
-  return { ...api, clock, stats };
+  return { ...api, clock, stats, disconnect() { context.navigator.onLine = false; } };
 }
+
+test('Offline browsing uses matching samples only and honours the forecast display deadline', async () => {
+  const {weatherCache, clock, disconnect} = cacheEnvironment();
+  let calls = 0;
+  const request = (points, fields, group = 'forecast-v1@unknown') => weatherCache.read(points, {
+    group, fields, signal:new AbortController().signal,
+    load:async () => { calls++; return [{hourly:{time:[0],wind:[0]}}]; },
+  });
+  const ll = [[1,2]];
+  await request(ll,['wind']);
+  disconnect();
+  clock.ms += 65*60000;
+  const saved = await request(ll,['wind']);
+  assert.equal(saved.rows[0].hourly.wind[0],0);
+  await assert.rejects(request(ll,['temperature']),/Offline/);
+  await assert.rejects(request(ll,['wind'],'forecast-v1@other'),/Offline/);
+  await assert.rejects(request([[1,3]],['wind']),/Offline/);
+  clock.ms += 55*60000;
+  await assert.rejects(request(ll,['wind']),/Offline/);
+  assert.equal(calls,1);
+});
 test('An overlapping map fetches only missing points and a return trip fetches none', async () => {
   const { weatherCache, gridPlan, clock, stats } = cacheEnvironment();
   let requests = 0;

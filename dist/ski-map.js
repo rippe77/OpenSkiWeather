@@ -172,7 +172,8 @@ const skiMap = (() => {
           $('skiCredit').hidden = false;
         }
         const routes = selected.has('freeride') || selected.has('touring');
-        if (offlineMode && offlinePack.skiVersion !== skiData.packVersion && routes)
+        if (features.partial) notice('Partial ski coverage · Offline');
+        else if (offlineMode && offlinePack.skiVersion !== skiData.packVersion && routes)
           notice('Update this saved area online to include routes and descriptions.');
         else if (!mapped.length) notice('No data mapped here for the selected ski layers.');
         else if (!display.length) notice('Zoom in for more detail');

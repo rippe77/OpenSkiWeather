@@ -6,7 +6,7 @@
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       typeof pointAnalysis === 'undefined' || typeof sunOverlay === 'undefined' ||
-      typeof terrainData === 'undefined' || typeof terrainCache === 'undefined' || !document.getElementById('terrainLimit') ||
+      typeof terrainData === 'undefined' || typeof terrainCache === 'undefined' || typeof deviceStore === 'undefined' || !document.getElementById('coverageToggle') ||
       !sunOverlay.pointTile || !document.getElementById('readElevation') || !document.getElementById('readDem') ||
       typeof analysisQueue === 'undefined' || typeof deviceSpeed === 'undefined' || typeof modelRuns === 'undefined' ||
       !document.getElementById('perfDrag') || !document.getElementById('apiModelRun') ||
@@ -14,7 +14,7 @@
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '37');
+      url.searchParams.set('reloadShell', '38');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -306,7 +306,7 @@ $('retryPoint').onclick = () => loadPoint(true);
   $('buildTime').hidden = false;
   $('apiVersion').textContent = label(revision);
   $('apiVersion').hidden = false;
-  if (offlineMode) {
+  if (offlineMode || !navigator.onLine) {
     status.textContent = 'Offline · Showing saved version';
     return;
   }
@@ -545,6 +545,7 @@ function enableLayer(id, replace = false) {
   layersChanged({reuseGrid: image || (solarLayer(id) && !replace)});
 }
 function layersChanged({reuseGrid = false} = {}) {
+  if (typeof browseOffline !== 'undefined') browseOffline.remember();
   imageryMap.sync();
   renderLayers();
   syncTerrain();
@@ -705,6 +706,8 @@ function init() {
     if (Object.hasOwn(bases, saved)) $('basemap').value = saved;
   } catch {}
   mapLink.restore();
+  const preferredBase = $('basemap').value;
+  if (!navigator.onLine) $('basemap').value = 'relief';
   baseLayer($('basemap').value);
   if (mapLink.initial) syncTerrain();
   skiMap.refresh();
@@ -712,6 +715,7 @@ function init() {
   renderLayers();
   updatePlace(place, false);
   loadGrid();
+  browseOffline.start(preferredBase);
   if (mapLink.initial?.camera) toggle3D(mapLink.initial.camera[1]);
 }
 init();

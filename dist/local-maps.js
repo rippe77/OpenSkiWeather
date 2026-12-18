@@ -2,9 +2,10 @@
 // Fixed origins only. Coalesce identical requests and evict failed attempts.
 const localNet = (() => {
   const cache = new Map();
-  // Exclude personal point lookups, warning bulletins, local inventories
-  // and large historical CSV files from persistent storage.
+  // Exclude personal point lookups, warning bulletins and large
+  // historical CSV files from persistent storage.
   const stations = new Set(['IEM', 'FMI', 'SMHI', 'JMA', 'USDA', 'GeoSphere', 'MeteoSwiss', 'Snowy Hydro']);
+  const directories = new Set(['regions.json','snotel.json','swiss-stations.json','sweden-snow.json']);
   function get(url, provider, ttl = 300, format = 'json', extra = {}) {
     if (stations.has(provider) && url.startsWith('https://') && !url.includes('lat_lon=') &&
         !url.endsWith('_recent.csv') && format !== 'headers') {
@@ -24,12 +25,13 @@ const localNet = (() => {
       apiMonitor.reused?.(provider, 'memory');
       return item.task;
     }
-    const task = apiMonitor.fetchJSON(
+    const request = () => apiMonitor.fetchJSON(
       url,
       AbortSignal.timeout(22000),
       { provider, label: provider + ' · regional data', format, ...extra },
       (d) => d,
     );
+    const task = directories.has(url) ? liveCache.directory(url,provider,request) : request();
     cache.set(url, { task, expires: Date.now() + ttl * 1000 });
     // Keep at most one long MeteoSwiss year-to-date CSV in memory.
     if (url.endsWith('_recent.csv'))
@@ -606,6 +608,7 @@ const localMaps = (() => {
   // Distant times only need the original scan. The worker projects it on demand.
   function fetchScan(s, f, signal, compact = false) {
     return liveCache.read(f.prefix, {
+      offlineOnly:f.offlineOnly, frame:{layer:s.id+'/'+s.id,t:f.t,run:f.run,prefix:f.prefix},
       kind: 'radar', provider: s.provider, label: s.name, ttl: 3600, signal, compact,
     }, async blob => {
       if (blob.size > 12000000) throw Error('Unexpected image size');

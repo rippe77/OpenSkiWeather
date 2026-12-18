@@ -7,6 +7,7 @@ function fixture() {
   const logged = [], hits = [];
   let now = 1800000000000, code = 200, control = '', value = 'data';
   const env = {
+    navigator:{onLine:true},
     Date: {now: () => now, parse: Date.parse},
     crypto, TextEncoder, AbortSignal, setTimeout, clearTimeout, light3D: true,
     // Denied storage must leave memory caching and downloads operational.
@@ -25,6 +26,7 @@ function fixture() {
     'return { prune, expires, read, discard,') + '\nliveCache', env);
   return {
     logged, hits, cache,
+    disconnect() { env.navigator.onLine = false; },
     advance(ms) { now += ms; },
     configure(body, header = '', status = 200) { value = body; control = header; code = status; },
     get: (url, provider = 'FMI') => cache.read(url, {kind: 'station', provider, ttl: 300}, async blob => {
@@ -132,12 +134,25 @@ test('Compact radar reads share downloads, preserve the near scans and forget di
 });
 test('Live storage evicts expired and future entries and enforces both caps newest first', () => {
   const {cache} = fixture();
-  const rows = Array.from({length: 1034}, (_, key) => ({key, size: 10, at: key, expires: 1101}));
+  const rows = Array.from({length: cache.maxEntries+10}, (_, key) => ({key, size: 10, at: key, expires: 5001}));
   const removed = [];
-  cache.prune([...rows, {key:'expired',at:1090,expires:1100}, {key:'future',at:1110,expires:1150}],
-    1100, id => removed.push(id));
+  cache.prune([...rows, {key:'expired',at:4990,expires:5000}, {key:'future',at:5010,expires:5150}],
+    5000, id => removed.push(id));
   assert.deepEqual(removed, ['future','expired',9,8,7,6,5,4,3,2,1,0]);
   const big = [];
   cache.prune(rows.slice(0,4).map(row => ({...row, size: 10000000})), 200, id => big.push(id));
   assert.deepEqual(big, [0]);
+});
+
+test('Offline replay keeps valid observations and never sends missing, expired or replay-only requests', async () => {
+  const f = fixture();
+  await f.get('station');
+  await assert.rejects(f.cache.read('unavailable',{kind:'tile',provider:'Radar',ttl:300,offlineOnly:true},
+    blob => blob.text()),/not stored/);
+  f.disconnect();
+  assert.equal(await f.get('station'),'data');
+  await assert.rejects(f.get('missing'), /not stored/);
+  f.advance(300000);
+  await assert.rejects(f.get('station'), /not stored/);
+  assert.deepEqual(f.logged, ['FMI']);
 });

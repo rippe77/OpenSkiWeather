@@ -64,7 +64,7 @@ async function checkElevation(page, width) {
   const fixture = await terrainFixture(page);
   let tiles = 0;
   await page.route(terrainPattern, route => {
-    tiles++;
+    if (route.request().url().includes('/terrarium/14/')) tiles++;
     return route.fulfill(fixture);
   });
   const x = width / 2 - 60, y = 300;
@@ -313,7 +313,7 @@ async function checkLiveCache(page) {
   await page.waitForFunction(async () => {
     const stats = await liveCache.usage();
     const rows = await weatherCache.requests();
-    return stats?.count === 1 && rows?.some(row => row.provider === 'FMI' && row.outcome === 'OK');
+    return stats?.count >= 2 && rows?.some(row => row.provider === 'FMI' && row.outcome === 'OK');
   });
   assert.equal((await page.reload()).status(), 200);
   assert.deepEqual(await elevation(), ['GSI DEM1A', 130515]);
@@ -336,9 +336,9 @@ async function checkLiveCache(page) {
   assert.equal(await page.locator('#apiCount').innerText(), '2');
   await page.click('[aria-controls="apiCache"]');
   assert.match(await page.locator('#liveHits').innerText(), /1 device/);
-  await page.waitForFunction(() => $('terrainStorage').textContent.includes('250 MiB'));
-  await page.selectOption('#terrainLimit', '500');
-  await page.waitForFunction(() => $('terrainStorage').textContent.includes('500 MiB'));
+  await page.waitForFunction(() => $('terrainStorage').textContent.includes('tile'));
+  assert.equal(await page.locator('#apiCache select').count(),0);
+  assert.match(await page.locator('#deviceUsage').innerText(),/KiB|MiB/);
   assert(await page.locator('#apiPanel').evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.click('[aria-controls="apiPerformance"]');
   await page.waitForFunction(()=>!document.getElementById('sunMode').disabled,null,{timeout:21000});
@@ -414,6 +414,15 @@ async function checkPlayback(page, origin) {
   assert.deepEqual((await state()).pixel, [0, 255, 0, 255]);
   assert.equal(requests.length, count);
   assert.equal(new Set(requests).size, count);
+  await page.evaluate(() => browseOffline.remember());
+  await page.context().setOffline(true);
+  await page.goto(origin + '/');
+  await page.waitForSelector('#jmaCanvas:visible');
+  assert.deepEqual((await state()).pixel,latest.pixel);
+  assert.equal(await page.locator('#jmaScrub').getAttribute('max'),'2');
+  assert.equal(requests.length,count);
+  await page.waitForFunction(() => regionalBulletins.country([68.056,24.039]) === 'FI');
+  await page.context().setOffline(false);
 }
 
 async function checkLongTimeline(page, origin) {
@@ -575,6 +584,70 @@ async function checkAnalysis(page) {
   await page.unroute(forecast);
 }
 
+async function seedOldStorage(page) {
+  await page.evaluate(async () => {
+    function seed(name, populate) {
+      return new Promise((ok,fail) => {
+        const request = indexedDB.open(name,1);
+        request.onupgradeneeded = () => populate(request.result);
+        request.onerror = () => fail(request.error);
+        request.onsuccess = () => { request.result.close(); ok(); };
+      });
+    }
+    await seed('luode-offline',db => {
+      db.createObjectStore('areas',{keyPath:'id'}).put({id:'old',at:10,bytes:5,size:'20 × 20 km'});
+      db.createObjectStore('data',{keyPath:'id'}).put({id:'old',at:10,model:'best_match',
+        area:{bounds:[0.5,0.3,0.51,0.31]}});
+    });
+    await seed('luode-terrain',db => {
+      const meta = db.createObjectStore('meta',{keyPath:'key'});
+      const key = 'global/14/101/201', blob = new Blob(['legacy']);
+      meta.createIndex('used','used');
+      meta.put({key,used:Date.now(),size:blob.size,expires:Date.now()+3600000});
+      db.createObjectStore('png').put(blob,key);
+      db.createObjectStore('state').put({files:1,count:1,bytes:blob.size},'total');
+    });
+  });
+}
+
+async function checkOfflineStorage(page) {
+  await page.waitForFunction(async () => (await deviceStore.keys()).includes('global/14/101/201'));
+  const result = await page.evaluate(async () => {
+    const key = 'global/14/101/201';
+    const blob = (await deviceStore.find(key)).blob;
+    const old = await deviceStore.load('old');
+    const oldBytes = await deviceStore.savedBytes();
+    await deviceStore.remove('old');
+    const row = {snowfall:0};
+    const pack = {
+      at:100, row, grid:{nodes:[row]}, tiles:{'101/201':blob},
+      area:{z:14,bounds:[0,0,1,1],tiles:[key],points:[[0,0]]},
+    };
+    const save = (id,data=pack) => deviceStore.save({id,at:data.at},{...data,id});
+    await save('a');
+    const bytes = await deviceStore.savedBytes();
+    await save('b');
+    const shared = await deviceStore.savedBytes();
+    await deviceStore.remove('a');
+    let failed = false;
+    try { await save('b',{...pack,at:200,grid:{nodes:[]}}); }
+    catch { failed = true; }
+    // Simulate storage pressure. A failed refresh and an evicted browsing
+    // entry must both leave the other area's original snapshot usable.
+    navigator.storage.estimate = async () => ({quota:100,usage:99});
+    await diskSpace.check(true);
+    await deviceStore.put('terrain');
+    delete navigator.storage.estimate;
+    await diskSpace.check(true);
+    const evicted = !await deviceStore.find(key);
+    const saved = await deviceStore.load('b');
+    await deviceStore.remove('b');
+    return [old.model,oldBytes,bytes>0,bytes===shared,failed,evicted,saved.at,saved.grid.nodes[0].snowfall,
+      await saved.tiles['101/201'].text(),await deviceStore.savedBytes()];
+  });
+  assert.deepEqual(result,['best_match',5,true,true,true,true,100,0,'legacy',0]);
+}
+
 async function check(browser, origin, width) {
   const context = await browser.newContext({
     viewport: {width, height: 820}, hasTouch: width < 500, isMobile: width < 500,
@@ -591,6 +664,7 @@ async function check(browser, origin, width) {
   page.on('pageerror', err => errors.push(err.message));
   assert.equal((await page.goto(origin+'/')).status(), 401);
   assert.equal(await page.locator('#title').innerText(), 'Invitation required');
+  await seedOldStorage(page);
   for (const path of ['/app.js', '/ski/index.json', '/sw.js', '/build.json', '/?offline=latest'])
     assert.equal((await context.request.get(origin + path)).status(), 401);
 
@@ -630,7 +704,6 @@ async function check(browser, origin, width) {
   await checkAnalysis(page);
   console.log(width + 'px · Cache, diagnostics, playback and mountain analysis passed. Checking offline startup.');
   await page.evaluate(async () => {
-    await navigator.serviceWorker.register('./sw.js', {scope:'./'});
     await Promise.race([
       navigator.serviceWorker.ready,
       new Promise((_, reject) => setTimeout(() => reject(Error('Offline install failed')), 20000)),
@@ -638,6 +711,24 @@ async function check(browser, origin, width) {
   });
   await page.reload();
   assert(await page.evaluate(() => !!navigator.serviceWorker.controller));
+  await page.selectOption('#basemap','topo',{force:true});
+  await page.evaluate(() => browseOffline.remember());
+  await context.setOffline(true);
+  await page.goto(origin + '/');
+  await page.waitForFunction(() => !navigator.onLine && !!document.getElementById('coverageToggle')?.onclick);
+  assert.equal(page.url(),origin+'/?offline=browse');
+  assert.equal(await page.locator('#basemap').inputValue(),'relief');
+  assert.equal(await page.evaluate(async () => {
+    const sample = terrainData.point(L.latLng(42.875,140.659));
+    return Math.round(sample.sample(await sample.load(new AbortController().signal)).elevation*100);
+  }),130515);
+  await page.click('#offlineButton');
+  await page.click('#coverageToggle');
+  await page.waitForFunction(() => $('coverageStatus').innerText.includes('Zoom'));
+  await page.click('#coverageClose');
+  await checkOfflineStorage(page);
+  await context.setOffline(false);
+  await page.waitForFunction(() => !location.search && $('basemap').value === 'topo' && !$('basemap').disabled);
   await context.setOffline(true);
   await page.goto(origin + '/?offline=latest');
   await page.waitForSelector('#offlineButton', {state:'attached'});
@@ -657,6 +748,7 @@ async function check(browser, origin, width) {
   assert.equal(denied.status(), 401);
   assert.match(denied.headers()['cache-control'], /no-store/);
   assert.equal((await page.goto(origin + '/')).status(), 401);
+  assert.equal((await page.goto(origin + '/?offline=browse')).status(), 401);
   assert.equal(await page.locator('#title').innerText(), 'Invitation required');
   assert.deepEqual(errors, []);
   await context.close();

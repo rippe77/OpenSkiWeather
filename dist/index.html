@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=37" />
+    <link rel="stylesheet" href="style.css?v=38" />
   </head>
   <body>
     <header>
@@ -106,6 +106,15 @@
         <svg id="measurePath" aria-hidden="true"></svg>
         <div id="mapScale" title="Approximate horizontal distance at map centre"></div>
         <div id="gridMarks" aria-hidden="true"></div>
+        <div id="coverageLegend" hidden>
+          <div class="between"><strong>Offline coverage</strong>
+            <button type="button" class="icon" aria-label="Close coverage" id="coverageClose"><i data-icon="x"></i></button>
+          </div>
+          <div class="coverage-keys">
+            <span>Saved area</span><span>Weather expired</span><span>Cached terrain</span><span>Weather sample</span>
+          </div>
+          <small id="coverageStatus" role="status"></small>
+        </div>
         <div id="inspection" role="group" aria-label="Map point readings" hidden>
           <div class="read-head">
             <span id="readCoords"></span
@@ -591,26 +600,17 @@
               </details>
             </div>
             <div class="api-cache">
-              <div class="api-heading">
-                <h3>Terrain</h3>
-                <strong id="terrainHits"></strong>
-              </div>
-              <p id="terrainStorage" class="api-hint"></p>
-              <label class="api-heading">Cache limit
-                <select id="terrainLimit">
-                  <option value="100">100 MiB</option>
-                  <option value="250" selected>250 MiB</option>
-                  <option value="500">500 MiB</option>
-                  <option value="1024">1 GiB</option>
-                </select>
-              </label>
-              <p class="api-hint">Up to 90 days before rechecking. The limit adjusts to available
-                browser storage. Saved offline areas stay separate.</p>
+              <div class="api-heading storage-total"><h3>On this device</h3><strong id="deviceUsage"></strong></div>
+              <div class="api-heading"><span>Terrain <small id="terrainHits"></small></span><strong id="terrainStorage"></strong></div>
+              <div class="api-heading"><span>Ski map</span><strong id="skiStorage"></strong></div>
+              <div class="api-heading"><span>Live data</span><strong id="liveStorage"></strong></div>
+              <div class="api-heading"><span>Saved areas</span><strong id="savedStorage"></strong></div>
+              <small>The browser estimates total site storage. Shared files can appear in several categories.
+                The cache grows automatically. Cleanup keeps saved areas.</small>
             </div>
             <h3>Live data · this page</h3>
             <p class="api-hint">Reused images and regional data. Memory includes shared downloads.</p>
             <div id="liveHits"></div>
-            <p id="liveStorage" class="api-hint"></p>
             <p class="api-hint">Images expire after up to 1 h, daily images after 6 h.
               Stations follow their source refresh interval. Saved offline areas stay separate.</p>
           </section>
@@ -814,7 +814,14 @@
         <div class="eyebrow"><i data-icon="land-plot"></i>On this device</div>
         <button id="closeAreas" class="icon" aria-label="Close offline areas"><i data-icon="x"></i></button>
       </div>
-      <h2 id="areaTitle">Offline areas</h2>
+      <h2 id="areaTitle">Offline maps</h2>
+      <section class="auto-area">
+        <strong id="browseStatus" role="status">Preparing offline startup…</strong>
+        <p>Recent views are saved automatically. Coverage can have gaps and may change as space is reused.
+          Save an area below for a trip.</p>
+        <button id="coverageToggle" aria-pressed="false">Show offline coverage</button>
+        <button id="browseMap" hidden>Open last browsed view</button>
+      </section>
       <div id="saveForm">
         <p>
           Save terrain, all available ski layers, and up to seven days of weather around your selected point.
@@ -924,7 +931,7 @@
         <p>
           Tap or hover over a coloured area to see its JMA range. The other point readings and weather
           layers use the selected Open-Meteo model for the hour shown.
-          JMA maps require a connection and are excluded from offline areas.
+          New JMA frames require a connection. Recent cached images may replay on the browsed map.
         </p>
         <h3>Weather history</h3>
         <p>
@@ -1024,45 +1031,47 @@
       <div id="localBody"></div>
     </dialog>
     <script src="vendor/leaflet.js"></script>
+    <script src="device-store.js?v=38"></script>
     <script src="terrain.js?v=37"></script>
-    <script src="terrain-cache.js?v=37"></script>
-    <script src="terrain-data.js?v=37"></script>
+    <script src="terrain-cache.js?v=38"></script>
+    <script src="terrain-data.js?v=38"></script>
     <script src="inspection.js?v=37"></script>
     <script src="model-runs.js?v=34"></script>
-    <script src="weather-cache.js?v=34"></script>
-    <script src="weather.js?v=35"></script>
+    <script src="weather-cache.js?v=38"></script>
+    <script src="weather.js?v=38"></script>
     <script src="models.js?v=23"></script>
-    <script src="api-monitor.js?v=37"></script>
+    <script src="api-monitor.js?v=38"></script>
     <script src="relief.js?v=37"></script>
     <script src="analysis-core.js?v=27"></script>
     <script src="mountain-sun.js?v=30"></script>
     <script src="analysis-queue.js?v=35"></script>
     <script src="performance.js?v=31"></script>
-    <script src="map-link.js?v=30"></script>
-    <script src="map.js?v=37"></script>
+    <script src="map-link.js?v=38"></script>
+    <script src="map.js?v=38"></script>
     <script src="forecast.js?v=34"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=23"></script>
-    <script src="offline.js?v=37"></script>
+    <script src="offline.js?v=38"></script>
     <script src="vendor/delaunator.min.js"></script>
-    <script src="grid-detail.js?v=34"></script>
-    <script src="ski-data.js?v=19"></script>
-    <script src="ski-map.js?v=30"></script>
+    <script src="grid-detail.js?v=38"></script>
+    <script src="ski-data.js?v=38"></script>
+    <script src="ski-map.js?v=38"></script>
     <script src="model-chooser.js?v=30"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=27"></script>
     <script src="layer-help.js?v=29"></script>
     <script src="jma.js?v=10"></script>
     <script src="live-data.js?v=22"></script>
-    <script src="live-cache.js?v=22"></script>
-    <script src="local-maps.js?v=22"></script>
+    <script src="live-cache.js?v=38"></script>
+    <script src="local-maps.js?v=38"></script>
     <script src="observations.js?v=10"></script>
     <script src="bulletins.js?v=10"></script>
     <script src="live-panel.js?v=18"></script>
-    <script src="imagery.js?v=26"></script>
+    <script src="imagery.js?v=38"></script>
     <script src="map-tools.js?v=19"></script>
     <script src="sun-overlay.js?v=37"></script>
     <script src="point-analysis.js?v=27"></script>
-    <script src="app.js?v=37"></script>
+    <script src="browse-offline.js?v=38"></script>
+    <script src="app.js?v=38"></script>
   </body>
 </html>

@@ -66,10 +66,13 @@ The [point readout](dist/inspection.js) starts on tap or after a 200 ms hover. I
 | IndexedDB `luode-weather` | Shared target of 24,000 entries across model namespaces. Forecasts and elevations follow model availability. Display ends after two update intervals. Routine storage pruning keeps a 24-hour ceiling. Point history and multi-model comparisons use one hour. History grid summaries use 24 hours |
 | IndexedDB `luode-weather/requests` | Rolling request records for diagnostics. Entries include labels, timings, estimated weights and status codes |
 | Session and local storage | View, manual model choice, last verified update per source, basemap, ski preferences, recent point forecasts and radar budget, with different lifetimes |
-| IndexedDB `luode-live` | [Live cache](dist/live-cache.js) for selected public observations and dated weather images. At most 1,024 entries and 32 MiB of payloads. Prune expired records and evict oldest first on write |
-| IndexedDB `luode-terrain` | [Terrain cache](dist/terrain-cache.js) with 48 recent decoded entries in memory. Up to 20,000 metadata entries and 250 MiB of PNGs by default. The selected limit is capped at a quarter of the estimated available browser quota including the previous terrain cache. Evict by last use. Recheck after 90 days or an earlier provider deadline while keeping the previous value available |
-| IndexedDB `luode-offline` | Explicitly saved areas. Metadata and payload commit together. Routine weather eviction leaves them alone |
+| IndexedDB `luode-live` | [Live cache](dist/live-cache.js) for selected public observations and dated weather images. At most 4,096 entries. Frame metadata expires with its payload. Prune expired records and evict oldest first |
+| IndexedDB `luode-offline` | [Device storage](dist/device-store.js) for replaceable terrain and ski data and protected area snapshots. Each browsing category keeps up to 20,000 records. Evict by last use. The [terrain cache](dist/terrain-cache.js) also keeps 48 recent decoded entries in memory. Recheck after 90 days or an earlier provider deadline while keeping the previous value available |
 | Cache Storage `luode-shell-*` | Versioned app assets for offline startup |
+
+The app checks the browser's storage estimate on startup and at most once per 30 seconds during writes. It reserves the smaller of 256 MiB or 20% of the site quota as headroom. The target for browsing data is the smallest of 1,536 MiB, 10% of quota and a third of the remaining space above that reserve. With no estimate it uses 96 MiB. No space is preallocated. A quota error halves the target for the session. The target allocates 45% to terrain, 32% to live data, 8% to ski data and 15% to weather samples estimated at 8 KiB per point. Data sizes exclude storage overhead. The site estimate also includes the shell, saved areas and other browser-managed data.
+
+Version 2 imports the earlier `luode-terrain` cache and still reads self-contained saved areas. A SHA-256 digest identifies each immutable file. The browsing catalog and the saved area manifests reference the same terrain and regional ski files. Saved areas can also share identical weather snapshots. The compressed, expiring weather point cache stays independent. The manifest, file references and saved-area index commit atomically. Removing the last catalog entry and saved reference releases a file.
 
 The `luode` prefix predates the OpenSkiWeather name. Storage is partitioned by browser origin. A new hostname starts with separate storage. Two paths on one hostname can share IndexedDB and cache names, even though worker registration scopes differ.
 
@@ -85,10 +88,10 @@ At each location, request only the missing columns for the selected layers, incl
 
 ## Offline startup
 
-1. [offline.js](dist/offline.js) registers [sw.js](dist/sw.js) on demand, checks the shell and estimates device storage.
+1. [offline.js](dist/offline.js) registers [sw.js](dist/sw.js) automatically during an online visit and checks the shell. [Browsing offline](dist/browse-offline.js) saves the last map parameters locally. On a settled Esri view it can prepare up to twelve coarse elevation tiles for a shaded backdrop. It skips this work on a data-saving or 2G connection.
 2. The area planner aligns the chosen extent to terrain tiles, checks model coverage and requests forecast samples. Refreshes reuse the saved terrain and model. Weather-only updates also retain the existing ski records and their format version.
 3. The app validates the shared forecast horizon, stores the pack and verifies its contents within the same transaction. The earliest applicable model expiry can shorten the seven-day window.
-4. An explicit `?offline=` request uses the cached shell. A failed navigation can redirect to `?offline=latest`. The app reads the saved record, renders local terrain and identifies expired weather. Browser storage may still be cleared.
+4. Failed navigation redirects to `?offline=browse`. Offline browsing restores the last view and reads compatible cached data. A 401 still reaches the user online. Explicit area IDs and `?offline=latest` open the cached shell and saved pack directly. Expired weather leaves the terrain available. Browser storage may still be cleared.
 
 The hosted installer downloads a fresh entry page and compares each asset with the previous shell. It verifies the first 80 bits of SHA-256 against the new filename, including when migrating from query-versioned files. It copies matching bytes, downloads missing or changed files and removes the previous shell only after successful installation. A failed install discards the incomplete shell. The installer leaves saved areas and weather databases alone.
 

@@ -4341,7 +4341,7 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 .speed-list > div { padding: 8px 0; border-top: 1px solid #ffffff19; }
 .speed-list strong { text-align: right; }
 #speedStatus { color: var(--muted); font-size: .78rem; margin: 5px 0 12px; }
-.speed-controls select, #runSpeed, #terrainLimit {
+.speed-controls select, #runSpeed {
   min-height: 36px;
   padding: 6px 9px;
   border-radius: 7px;
@@ -4370,3 +4370,28 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 }
 #copyLink { margin-top: 12px; width: 100%; padding: 10px; background: var(--lime); color: #11201f; border-radius: 8px; font-weight: 650; }
 .history-open #shareMap, .past-map #shareMap { display: none; }
+
+#apiCache .api-heading { margin: 6px 0; font-size: .83rem; }
+#apiCache .storage-total { border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-top: 0; }
+#apiCache #terrainHits { display: inline; }
+#deviceUsage, #browseStatus { color: var(--lime); }
+.auto-area { border: 1px solid #40594e; background: #20342f; border-radius: 10px; padding: 12px; }
+.auto-area p { margin: 6px 0 10px; }
+.auto-area button { background: #354d43; font-weight: 600; border-radius: 7px; padding: 9px 12px; }
+#coverageLegend {
+  position: absolute; z-index: 8; left: 50%; top: 62px; transform: translateX(-50%);
+  width: min(292px, 85vw); padding: 8px 13px 12px; border-radius: 11px; font-size: .86rem;
+  background: #11201ff5; color: #f0f7f0; box-shadow: 0 4px 20px #0005; border: 1px solid #40594e;
+}
+#coverageLegend small { color: #c1d3ce; }
+.coverage-keys { display: grid; grid-template-columns: auto auto; font-size: .78rem; gap: 6px; margin: 4px 0 8px; }
+.coverage-keys span::before {
+  content: ''; display: inline-block; margin-right: 6px; width: 9px; height: 9px; border-radius: 2px; background: #9aeb69;
+}
+.coverage-keys span:nth-child(2)::before { background: #ff6767; }
+.coverage-keys span:nth-child(3)::before { background: #ffca55; }
+.coverage-keys span:nth-child(4)::before { background: #85edff; border-radius: 50%; }
+@media (max-width: 560px) {
+  .disconnected #savedBadge { font-size: .7rem; padding: 6px; }
+  .disconnected #weekToggle { display: none; }
+}

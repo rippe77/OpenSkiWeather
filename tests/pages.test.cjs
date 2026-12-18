@@ -66,7 +66,8 @@ test('Offline navigation and network fallback remain scoped to this project', as
   const redirect = await navigate('./');
   assert.equal(requests, 1);
   assert.equal(redirect.status, 302);
-  assert.equal(redirect.headers.get('location'), site.href + '?offline=latest');
+  assert.equal(redirect.headers.get('location'), site.href + '?offline=browse');
+  assert.equal(await navigate('?offline=browse'), shell);
 });
 
 test('Site contains distributable files and preserves vendor notices', () => {

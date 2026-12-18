@@ -226,13 +226,17 @@ Choose **Compare forecasts · 24 h lead** for temperature, wind or gusts. The ap
 
 ## Offline on a phone
 
+After your first online visit, open **Offline** and look for **Offline startup available**. If you lose reception, the app keeps your current view. Reopening the app offline restores the last map position, forecast pin, model and layers saved in this browser. The app uses locally stored shaded relief in place of Esri basemaps and restores your basemap when you reconnect.
+
+Use **Offline → Show offline coverage** in 2D. Yellow shows browsed terrain available at this zoom or a coarser scale. Blue dots mark compatible weather samples. Green shows saved areas and red shows saved areas whose forecast has expired. Coverage can have gaps. Browsing data can disappear as the app makes room. **Save area** before relying on a map for a trip.
+
 | 1. Save an area | 2. Inspect terrain | 3. Replay the forecast |
 | --- | --- | --- |
 | ![Saved area in Chamonix with forecast expiry and update controls](docs/screenshots/save-area.webp) | ![Offline ski map with Aiguille du Midi cable car details, slope aspect, elevation, temperature and wind](docs/screenshots/offline-inspection.webp) | ![Saved gust forecast with ski routes, maximum sample and hourly slider on a phone](docs/screenshots/offline-gusts.webp) |
 
 1. Open the map in the browser or installed home-screen app you plan to use. Select a point and model while online. Choose **Offline → 10, 20 or 40 km → Save area** and keep the page open. The actual extent follows terrain tile boundaries.
 2. Check the saved size, timestamp and forecast expiry. Use **Open offline**, then reopen the app in airplane mode before leaving. The saved 2D map includes shaded terrain, 100 m contours, all available ski layers and route descriptions, and up to seven days of weather. Use **Update area** online to add descriptions to older downloads. Linked web pages require a connection. Shorter models expire earlier. Values away from the original point use the saved grid.
-3. Reconnect and choose **Update weather** to refresh the saved model forecast while keeping terrain and ski routes. **Update area** refreshes the weather and ski map. **Remove** frees space. Expired forecasts leave terrain available. Live feeds, multi-model comparisons, fresh avalanche reports, 3D and satellite imagery require a connection.
+3. Reconnect and choose **Update weather** to refresh the saved model forecast while keeping terrain and ski routes. **Update area** refreshes the weather and ski map. **Remove** releases files once no other area or cache entry needs them. Expired forecasts leave terrain available. A saved area opens as a 2D map. Return to the browsed map for 3D and any recently cached weather imagery. New observations, satellite basemaps and fresh avalanche bulletins require a connection.
 
 For a home-screen shortcut, use your browser’s install or **Add to Home Screen** option where supported. Downloads belong to the browser profile and site address. A different hostname or app profile has separate storage. Browsers can evict data, so test downloads on the device you will carry.
 
@@ -243,8 +247,8 @@ For a home-screen shortcut, use your browser’s install or **Add to Home Screen
 Open **API** to inspect the last 24 hours in this browser.
 
 - **Requests** shows attempts, successes and errors. Select a source such as Open-Meteo, RainViewer or FMI. **Errors only** shows up to 20 recent failures for that source. The list includes weather images, station feeds, searches and bulletins. Basemap, terrain and ski tiles are excluded.
-- **Cache** shows reuse on the last base grid, storage by model and live data reused from memory and disk during this page visit. The browser keeps up to 600 recent weather points in memory and targets 24,000 entries across models on disk. For a named forecast model, look here for the run time and the next check in UTC.
-- **Cache → Terrain** shows the stored tile count, compressed size, effective limit and reuse during this visit. Choose 100, 250 (default), 500 MiB or 1 GiB. The browser may lower the limit when space is tight. The app rechecks tiles after up to 90 days and removes the least recently used tiles first. Use **Offline** to keep a specific area separately.
+- **Cache** shows reuse on the last base grid, storage by model and live data reused from memory and disk during this page visit. The browser keeps up to 600 recent weather points in memory and keeps up to 24,000 entries across models on disk as space permits. For a named forecast model, look here for the run time and the next check in UTC.
+- **Cache → On this device** shows estimated site storage, terrain, ski data and saved areas. The app grows its cache as you browse and makes room automatically. The site total includes other app data. Shared files can appear in more than one category. The browser reports a storage estimate for this site and cannot measure free space on the whole device. The app removes older browsing data first and keeps your saved areas out of its automatic cleanup.
 - **Quota** estimates Open-Meteo weather calls remaining over the last minute, hour and day. Other providers have their own limits.
 - **Performance** shows which engine calculates **Sun & shade** and **Sun exposure**. Shortly after startup the app runs a local test on synthetic terrain in the background. It checks JavaScript, WebAssembly, WebGPU and WebGL2 and selects the fastest matching implementation. The result lasts up to 24 hours in the same tab. Use **Run test** to repeat the comparison, or select a verified engine manually for this page. The panel also reports weather animation frames per second, active analysis workers and recent map computation times. The benchmark measures sunlight calculations only.
 
@@ -258,7 +262,7 @@ To check 3D performance, drag the WebGL map continuously for a second, release, 
 
 The test makes no forecast requests. An unavailable GPU or blocked WebAssembly module leaves a JavaScript path. If workers are blocked, the map calculates locally without running the benchmark. Near the forecast quota, background detail requests slow down to protect capacity for navigation and point forecasts. Long hourly series use lossless delta compression when it reduces storage.
 
-Recent radar frames, satellite tiles and selected station feeds can use another 32 MiB on the device. Image reuse is limited to one hour, or six hours for daily products. Station data follows each feed’s refresh interval. A shorter provider expiry takes precedence. Live layers still need a connection to find new frames. Saved offline areas stay separate.
+The browsed map can replay recent radar frames, weather satellite tiles and selected observations from this device. Check the timestamp and coverage before using them. Image reuse is limited to one hour, or six hours for daily products. Station data follows each feed’s refresh interval. A shorter provider expiry takes precedence. Live layers still need a connection to find new frames. Saved offline areas stay separate.
 
 If a map stalls, switch to **Base** and check the last response. For HTTP 429, let the cooldown finish before retrying. One HTTP request can count as multiple weather calls. The estimates cover this browser only. Other users on the same network and provider accounting can affect the actual allowance.
 

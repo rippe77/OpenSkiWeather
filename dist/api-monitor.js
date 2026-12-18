@@ -98,6 +98,7 @@ const apiMonitor = (() => {
     { label, points = 1, fields = 1, days = 1, models = 1, provider = 'Weather', format = 'json', reload = false },
     parse,
   ) {
+    if (globalThis.navigator?.onLine === false) throw Error('Offline · No cached response');
     await ready;
     signal.throwIfAborted();
     if (paused(provider))
@@ -281,9 +282,7 @@ const apiMonitor = (() => {
         (m.total > m.memory + m.device + m.downloaded + m.shared ? ' · Incomplete' : '')
       : 'Waiting for a weather layer.';
     $('apiCacheNote').textContent = weatherCache.persistent()
-      ? (cacheCount == null ? 'Up to ' : number(cacheCount) + ' / ') +
-        number(weatherCache.maxPoints) +
-        ' points · History grid 24 h'
+      ? (cacheCount == null ? 'Checking storage…' : number(cacheCount) + ' stored points · History grid 24 h')
       : 'Device storage unavailable · Memory only';
     $('apiModelRun').innerText = offlineMode ? 'Saved area · Manual updates' :
       modelRuns.status(currentModel, place.slice(2, 4));
@@ -292,23 +291,28 @@ const apiMonitor = (() => {
       visibleRevision = logRevision;
     }
   }
-  async function terrainStorage() {
-    const stats = await terrainCache.usage();
+  async function storageSummary() {
+    const [stats, ski, saved, live] = await Promise.all([
+      terrainCache.usage(), deviceStore.usage('ski').catch(() => null),
+      deviceStore.savedBytes().catch(() => null), liveCache.usage(),
+    ]);
     const requests = stats.hits + stats.misses;
-    $('terrainHits').textContent = requests ? Math.round(stats.hits * 100 / requests) + '% reused this page' : '';
-    $('terrainStorage').textContent = stats.persistent
-      ? number(stats.count) + ' tiles · ' + (stats.bytes / 1048576).toFixed(1) + ' / ' +
-        Math.floor(stats.bytesLimit / 1048576) + ' MiB on device'
-      : 'Terrain storage unavailable · Memory only';
-    $('terrainLimit').value = String(stats.limit);
-    $('terrainLimit').disabled = !stats.persistent;
+    const size = value => value == null ? 'Unavailable' : value < 1048576
+      ? number(Math.ceil(value / 1024)) + ' KiB' : (value/1048576).toFixed(1) + ' MiB';
+    $('terrainHits').textContent = requests ? '· ' + Math.round(stats.hits * 100 / requests) + '% reused' : '';
+    const stored = (item,unit) => number(item.count) + ' ' + unit + (item.count === 1 ? '' : 's') +
+      ' · ' + size(item.bytes);
+    $('terrainStorage').textContent = stats.persistent ? stored(stats,'tile') : 'Memory only';
+    $('skiStorage').textContent = ski ? size(ski.bytes) : 'Memory only';
+    $('savedStorage').textContent = size(saved);
+    $('liveStorage').textContent = live ? stored(live,'file') : 'Memory only';
+    try {
+      const {usage} = await navigator.storage.estimate();
+      $('deviceUsage').textContent = size(usage);
+    } catch { $('deviceUsage').textContent = 'Unavailable'; }
   }
   function updateOccupancy() {
-    terrainStorage();
-    liveCache.usage().then(stats => {
-      $('liveStorage').textContent = stats ? stats.count + ' live files · ' +
-        (stats.bytes / 1048576).toFixed(1) + ' / 32 MiB on device' : 'Live storage unavailable · Memory only';
-    });
+    storageSummary();
     weatherCache.counts().then((counts) => {
       const list = $('modelCounts');
       list.replaceChildren();
@@ -340,10 +344,6 @@ const apiMonitor = (() => {
     timer = setInterval(refresh, open ? 1000 : 15000);
   }
   function setup() {
-    $('terrainLimit').onchange = async event => {
-      await terrainCache.resize(Number(event.target.value));
-      terrainStorage();
-    };
     for (const [label, , limit] of limits) {
       const line = document.createElement('div'),
         bar = document.createElement('progress');

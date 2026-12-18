@@ -1,7 +1,7 @@
 'use strict';
-// This worker is installed on demand. Only the local app shell is precached.
+// Install after the first online visit. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-37';
+const version = 'luode-shell-38';
 const assets = [
   './',
   'openskiweather.svg',
@@ -10,19 +10,20 @@ const assets = [
   'openskiweather-512.png',
   'openskiweather-maskable-512.png',
   'manifest.webmanifest',
-  'style.css?v=37',
+  'style.css?v=38',
   'vendor/leaflet.css',
   'vendor/leaflet.js',
   'vendor/maplibre-gl.css',
   'vendor/icons.svg',
+  'device-store.js?v=38',
   'terrain.js?v=37',
-  'terrain-cache.js?v=37',
-  'terrain-data.js?v=37',
+  'terrain-cache.js?v=38',
+  'terrain-data.js?v=38',
   'inspection.js?v=37',
   'model-runs.js?v=34',
-  'weather-cache.js?v=34',
-  'api-monitor.js?v=37',
-  'weather.js?v=35',
+  'weather-cache.js?v=38',
+  'api-monitor.js?v=38',
+  'weather.js?v=38',
   'relief.js?v=37',
   'analysis-core.js?v=27',
   'analysis-queue.js?v=35',
@@ -34,33 +35,34 @@ const assets = [
   'mountain-sun.js?v=30',
   'sun-overlay.js?v=37',
   'point-analysis.js?v=27',
-  'map-link.js?v=30',
-  'map.js?v=37',
+  'map-link.js?v=38',
+  'map.js?v=38',
   'forecast.js?v=34',
   'history.js?v=10',
   'history-map.js?v=23',
-  'offline.js?v=37',
+  'offline.js?v=38',
   'vendor/delaunator.min.js',
-  'grid-detail.js?v=34',
-  'ski-data.js?v=19',
-  'ski-map.js?v=30',
+  'grid-detail.js?v=38',
+  'ski-data.js?v=38',
+  'ski-map.js?v=38',
   'models.js?v=23',
   'model-chooser.js?v=30',
   'layer-support.js?v=27',
   'layer-help.js?v=29',
   'jma.js?v=10',
   'live-data.js?v=22',
-  'live-cache.js?v=22',
-  'local-maps.js?v=22',
+  'live-cache.js?v=38',
+  'local-maps.js?v=38',
   'observations.js?v=10',
   'bulletins.js?v=10',
   'live-panel.js?v=18',
   'radar-worker.js?v=12',
   'vendor/geotiff.js?v=10',
   'vendor/proj4.js?v=10',
-  'imagery.js?v=26',
+  'imagery.js?v=38',
   'map-tools.js?v=19',
-  'app.js?v=37',
+  'browse-offline.js?v=38',
+  'app.js?v=38',
 ];
 const absolute = (path) => new URL(path, self.registration.scope).href;
 const urls = new Set(assets.map(absolute));
@@ -155,7 +157,8 @@ self.addEventListener('fetch', (event) => {
       const key = entry ? absolute('./') : u.href;
       const cached = async () => (await match(await caches.open(version), key)) || Response.error();
       // Opening a pack takes the same cache-only path even on a connected device.
-      if (entry && u.searchParams.has('offline')) return cached();
+      const browse = u.searchParams.get('offline') === 'browse';
+      if (entry && u.searchParams.has('offline') && !browse) return cached();
       if (!entry && event.clientId) {
         const client = await self.clients.get(event.clientId);
         if (client && new URL(client.url).searchParams.has('offline')) return cached();
@@ -164,7 +167,7 @@ self.addEventListener('fetch', (event) => {
         const response = await fetch(req, { signal: AbortSignal.timeout(6000) });
         if (response.ok || response.status < 500) return response;
       } catch {}
-      if (entry) return Response.redirect(absolute('./?offline=latest'), 302);
+      if (entry && !browse) return Response.redirect(absolute('./?offline=browse'), 302);
       return cached();
     })(),
   );

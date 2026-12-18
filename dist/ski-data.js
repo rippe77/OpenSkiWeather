@@ -174,31 +174,49 @@ const skiData = (() => {
       cache.set(file, task);
       return task;
     }
-    const task = fetch('ski/' + file, {
-      cache: file === 'index.json' ? 'no-cache' : 'force-cache',
-      signal: AbortSignal.timeout(16000),
-    })
-      .then((r) => {
-        if (!r.ok) throw Error('Ski map unavailable');
-        return r.json();
-      })
-      .then((v) => (file === 'index.json' ? v : v.map(decode)))
-      .catch((e) => {
-        if (cache.get(file) === task) cache.delete(file);
-        throw e;
-      });
+    const task = (async () => {
+      if (file !== 'index.json' && !/^[0-9a-f]{14}\.json$/.test(file)) throw Error('Invalid ski file');
+      const key = 'ski/' + file, index = file === 'index.json';
+      let saved;
+      try { saved = await deviceStore.find(key); } catch {}
+      const parse = async blob => {
+        const value = JSON.parse(await blob.text());
+        if (index && (!value.index || !Array.isArray(value.files))) throw Error('Invalid ski index');
+        return {value: index ? value : value.map(decode), blob};
+      };
+      if (saved && (!index || !navigator.onLine)) {
+        try { return await parse(saved.blob); } catch {}
+      }
+      if (!navigator.onLine) throw Error('Ski file unavailable offline');
+      const response = await fetch(key, {cache:index ? 'no-cache' : 'force-cache',signal:AbortSignal.timeout(16000)});
+      if (!response.ok) throw Error('Ski map unavailable');
+      const result = await parse(await response.blob());
+      try { await deviceStore.put('ski',{key,blob:result.blob}); } catch {}
+      return result;
+    })().catch(error => {
+      if (cache.get(file) === task) cache.delete(file);
+      throw error;
+    });
     cache.set(file, task);
     while (cache.size > 24) cache.delete(cache.keys().next().value);
     return task;
   }
-  async function load(b, valid = () => true) {
-    const index = await read('index.json');
+  async function load(b, valid = () => true, chunks) {
+    const {value:index} = await read('index.json');
     const todo = files(index, b),
       area = extent(b),
       result = [];
     async function worker() {
       while (todo.length && valid()) {
-        const group = await read(todo.shift());
+        let chunk;
+        try { chunk = await read(todo.shift()); }
+        catch (error) {
+          if (navigator.onLine || chunks) throw error;
+          result.partial = true;
+          continue;
+        }
+        const {value:group,blob} = chunk;
+        chunks?.push(blob);
         for (const f of group) if (intersects(f, area)) result.push(f);
       }
     }
