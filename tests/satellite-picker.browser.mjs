@@ -67,7 +67,14 @@ export async function checkSatellitePicker(page, width) {
   assert.deepEqual(await page.evaluate(() => [layer,...active]), [...before,'contours']);
   assert(await page.evaluate(() => terrains.has('contours') && !inspectionMetrics().includes('contours')));
   assert.match(await page.evaluate(() => mapLink.create()),/contours\.70/);
-  assert(await page.locator('#sceneActions').evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.locator('#sceneActions').evaluate(el => {
+    for (const font of ['', 'DejaVu Sans, monospace', 'monospace']) {
+      el.style.fontFamily = font;
+      if (el.scrollWidth > el.clientWidth || [...el.children].some(b => b.scrollWidth > b.clientWidth))
+        throw Error('Satellite controls overflow in ' + getComputedStyle(el).fontFamily);
+    }
+    el.style.removeProperty('font-family');
+  });
   await page.click('#sceneLatest');
   await waitForPass('20250311');
   assert.equal(await page.getAttribute('#sceneContours','aria-pressed'),'true');
