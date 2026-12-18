@@ -4465,8 +4465,10 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 #sceneRange { width: 100%; min-width: 0; margin: 0; height: 28px; accent-color: var(--lime); }
 #sceneActions { background: #081513aa; border-radius: 9px; padding: 2px; gap: 2px; }
 #sceneActions button { flex: 1; min-height: 27px; color: var(--fg); font-weight: 550; gap: 4px; }
-#sceneActions #sceneWinter { flex: 1.65; }
+#sceneActions #sceneWinter { flex: 1.85; white-space: nowrap; }
 #sceneActions #sceneLatest { color: var(--lime); }
+#sceneActions #sceneContours { flex: 1.4; border: 1px solid #93adab55; }
+#sceneActions #sceneContours[aria-pressed=true] { background: var(--lime); color: #10251c; }
 .scene-message { color: #d3e2dd; font-size: .73rem; line-height: 1.25; text-align: center; padding-top: 5px; }
 #sceneRetry { font-weight: 600; color: var(--lime); padding: 5px; white-space: nowrap; }
 #scenePicker:is(.busy,.warning) :is(#sceneStatus,#sceneExpand) { color: #ffdc8a; }

@@ -22,6 +22,7 @@ const layerHelp = (() => {
     rainSnow: 'Rain and showers during the preceding hour where the model showed snow on the ground one hour earlier.',
     slope: 'Steepness of the terrain from elevation data. Shading starts at 30°. Short, steep sections can be missed at this resolution.',
     aspect: 'Compass direction a slope faces downhill. Shading is shown on slopes of at least 5°.',
+    contours: 'Elevation lines and fixed northwest lighting reveal ridges in bright snow. Every fifth line is darker. Spacing changes with zoom. The shading does not track the sun.',
     sunlight: 'Blue marks shadows cast by terrain within 5 km. Sunlit areas stay transparent. A lighter tint covers the map at night. Clouds, trees and buildings are excluded. Check the point readout for gaps.',
     exposure: 'Hours of direct sun from midnight to the selected time or over the full local day. The map checks terrain within 5 km every 15 minutes under clear skies. Clouds, trees and buildings can reduce actual sunshine. A dash means missing terrain.',
     sinceThaw: 'Snowfall since the last hour above 0 °C in the preceding 72 hours. If there was no thaw, this is the 72-hour snowfall. Air temperature is a proxy for melt.',

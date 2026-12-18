@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=47" />
+    <link rel="stylesheet" href="style.css?v=48" />
   </head>
   <body>
     <header>
@@ -204,6 +204,7 @@
             <button id="sceneEarlier" title="Load earlier satellite images">Earlier</button>
             <button id="sceneWinter" title="Find a snowy, clear winter image"><i data-icon="snowflake"></i>Best winter</button>
             <button id="sceneLatest" title="Check for the newest image">Latest</button>
+            <button id="sceneContours" aria-pressed="false" title="Toggle elevation contours and hillshading">Contours</button>
           </div>
           <div class="scene-message"><span id="sceneStatus" role="status"></span>
             <button id="sceneRetry" hidden>Retry</button>
@@ -627,13 +628,15 @@
             </div>
             <div class="api-cache">
               <div class="api-heading storage-total"><h3>On this device</h3><strong id="deviceUsage"></strong></div>
+              <div class="api-heading"><span>Shared cache</span><strong id="sharedStorage"></strong></div>
               <div class="api-heading"><span>Terrain <small id="terrainHits"></small></span><strong id="terrainStorage"></strong></div>
               <div class="api-heading"><span>Basemaps</span><strong id="photoStorage"></strong></div>
               <div class="api-heading"><span>Sentinel-2</span><strong id="sceneStorage"></strong></div>
               <div class="api-heading"><span>Ski map</span><strong id="skiStorage"></strong></div>
               <div class="api-heading"><span>Live data</span><strong id="liveStorage"></strong></div>
               <div class="api-heading"><span>Saved areas</span><strong id="savedStorage"></strong></div>
-              <small>The browser estimates total site storage. Shared files can appear in several categories.
+              <small>The shared cache grows as you browse. The limit adapts to available space. Sizes are estimates.
+                Site storage includes saved areas and counts shared files only once.
                 Map and terrain tiles stay up to 180 days. Cleanup keeps saved areas.</small>
             </div>
             <h3>Live data · this page</h3>
@@ -1080,33 +1083,33 @@
       <div id="localBody"></div>
     </dialog>
     <script src="vendor/leaflet.js"></script>
-    <script src="device-store.js?v=43"></script>
-    <script src="terrain.js?v=37"></script>
+    <script src="device-store.js?v=48"></script>
+    <script src="terrain.js?v=48"></script>
     <script src="terrain-cache.js?v=45"></script>
     <script src="terrain-coverage.js?v=44"></script>
     <script src="survey-coverage.js?v=45"></script>
     <script src="terrain-surveys.js?v=45"></script>
     <script src="terrain-data.js?v=46"></script>
-    <script src="inspection.js?v=37"></script>
+    <script src="inspection.js?v=48"></script>
     <script src="model-runs.js?v=34"></script>
-    <script src="weather-cache.js?v=38"></script>
-    <script src="weather.js?v=38"></script>
+    <script src="weather-cache.js?v=48"></script>
+    <script src="weather.js?v=48"></script>
     <script src="models.js?v=23"></script>
-    <script src="api-monitor.js?v=39"></script>
-    <script src="relief.js?v=44"></script>
+    <script src="api-monitor.js?v=48"></script>
+    <script src="relief.js?v=48"></script>
     <script src="analysis-core.js?v=27"></script>
     <script src="mountain-sun.js?v=30"></script>
-    <script src="analysis-queue.js?v=35"></script>
+    <script src="analysis-queue.js?v=48"></script>
     <script src="performance.js?v=31"></script>
     <script src="satellite-data.js?v=40"></script>
     <script src="satellite-cache.js?v=42"></script>
     <script src="satellite.js?v=42"></script>
     <script src="photo-tiles.js?v=44"></script>
     <script src="map-link.js?v=44"></script>
-    <script src="map.js?v=45"></script>
+    <script src="map.js?v=48"></script>
     <script src="forecast.js?v=34"></script>
     <script src="history.js?v=10"></script>
-    <script src="history-map.js?v=23"></script>
+    <script src="history-map.js?v=48"></script>
     <script src="offline.js?v=44"></script>
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=38"></script>
@@ -1115,10 +1118,10 @@
     <script src="model-chooser.js?v=30"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=27"></script>
-    <script src="layer-help.js?v=29"></script>
+    <script src="layer-help.js?v=48"></script>
     <script src="jma.js?v=10"></script>
     <script src="live-data.js?v=22"></script>
-    <script src="live-cache.js?v=38"></script>
+    <script src="live-cache.js?v=48"></script>
     <script src="local-maps.js?v=38"></script>
     <script src="observations.js?v=10"></script>
     <script src="bulletins.js?v=10"></script>
@@ -1127,7 +1130,7 @@
     <script src="map-tools.js?v=40"></script>
     <script src="sun-overlay.js?v=37"></script>
     <script src="point-analysis.js?v=27"></script>
-    <script src="browse-offline.js?v=44"></script>
-    <script src="app.js?v=44"></script>
+    <script src="browse-offline.js?v=48"></script>
+    <script src="app.js?v=48"></script>
   </body>
 </html>

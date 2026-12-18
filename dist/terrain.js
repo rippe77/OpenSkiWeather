@@ -28,6 +28,30 @@ function terrainAt(z, x, y, metres, width = 256, height = width) {
   return { angle, aspect, elevation: z[y * width + x] };
 }
 
+// Intervals in vertical metres. Use the tile zoom even when the map
+// magnifies a saved area beyond the resolution of its height grid.
+function contourStep(z) {
+  return z < 10 ? 500 : z < 12 ? 200 : z < 14 ? 100 : z < 16 ? 50 : z < 18 ? 20 : 10;
+}
+
+// Shade faces away from a fixed NW light. Convert height difference to
+// screen pixels so steep slopes don't produce thinner lines. Fade crowded
+// lines before they alias, keeping every fifth contour visible for longer.
+function contourInk(height, east, south, metres, step) {
+  const gradient2 = east * east + south * south;
+  if (!Number.isFinite(height + gradient2) || !gradient2) return 0;
+  const light = (1 + 0.75 * (east + south)) / Math.sqrt(1 + gradient2);
+  const shade = Math.min(0.52, Math.max(0, 0.36 * (1 - light)));
+  const rise = Math.sqrt(gradient2) * metres;
+  const band = Math.round(height / step);
+  const major = band % 5 === 0;
+  const distance = Math.abs(height - band * step) / rise;
+  const coverage = Math.min(1, Math.max(0, (major ? 1.28 : 0.93) - distance));
+  const spacing = step * (major ? 5 : 1) / rise;
+  const line = coverage * Math.min(1, Math.max(0, (spacing - 2) / 4)) * (major ? 0.88 : 0.54);
+  return shade + (1 - shade) * line;
+}
+
 const TerrainSurface = L.GridLayer.extend({
   initialize(options) {
     L.GridLayer.prototype.initialize.call(this, options);
@@ -71,13 +95,23 @@ const TerrainSurface = L.GridLayer.extend({
       try {
         const ctx = tile.getContext('2d', { willReadFrequently: true });
         const img = ctx.createImageData(size, size), rgba = img.data;
+        const step = contourStep(coords.z);
         tile.heights = z;
         for (let y = 0; y < size; y++) {
           const metres = pixelWidth(coords, y);
           for (let x = 0; x < size; x++) {
             const i = y * size + x;
             if (!Number.isFinite(z[i])) continue;
-            if (this.options.kind === 'relief') {
+            if (this.options.kind === 'contours') {
+              const east = (z[x < 255 ? i+1 : i] - z[x ? i-1 : i]) / ((x && x < 255 ? 2 : 1) * metres);
+              const south = (z[y < 255 ? i+256 : i] - z[y ? i-256 : i]) / ((y && y < 255 ? 2 : 1) * metres);
+              rgba[4 * i] = 24;
+              rgba[4 * i + 1] = 48;
+              rgba[4 * i + 2] = 68;
+              rgba[4 * i + 3] = 255 * contourInk(z[i], east, south, metres, step);
+              continue;
+            }
+            if (this.options.kind === 'relief' || this.options.kind === 'hillshade') {
               // Sun from the north-west. Contours follow the stored elevation grid.
               const west = z[i - (x > 0 ? 1 : 0)],
                 north = z[i - (y > 0 ? 256 : 0)];
@@ -89,7 +123,8 @@ const TerrainSurface = L.GridLayer.extend({
               }
               const shade = (0.68 + 0.52 * dx + 0.52 * dy) / Math.sqrt(1 + dx * dx + dy * dy);
               const band = Math.floor(z[i] / 100);
-              const contour = band !== Math.floor(west / 100) || band !== Math.floor(north / 100);
+              const contour = this.options.kind === 'relief' &&
+                (band !== Math.floor(west / 100) || band !== Math.floor(north / 100));
               const level = 132 + 85 * shade - (contour ? (band % 5 === 0 ? 54 : 29) : 0);
               rgba[4 * i] = level - 7;
               rgba[4 * i + 1] = level + 2;

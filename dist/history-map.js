@@ -288,6 +288,16 @@ function renderPastLayers() {
     layerHelp.attach(row, key, true);
     rows.append(row);
   }
+  const row = document.createElement('div'), label = document.createElement('button'),
+    toggle = document.createElement('button');
+  row.className = 'layer-row';
+  label.innerHTML = icon(icons.contours) + layerLabel('contours');
+  label.setAttribute('aria-pressed',String(active.has('contours')));
+  syncLayerToggle(toggle,'contours',active.has('contours'));
+  label.onclick = toggle.onclick = toggleContours;
+  row.append(label,toggle);
+  layerHelp.attach(row,'contours');
+  rows.append(row);
   renderPastLegend();
 }
 function renderPastLegend() {
@@ -411,7 +421,7 @@ function openPastMap() {
     grid: null,
     timer: null,
     priorLayersOpen: !$('layersPane').hidden,
-    terrain: [...active].filter((k) => groups.terrain.includes(k)),
+    terrain: [...active].filter((k) => k !== 'contours' && groups.terrain.includes(k)),
   };
   // A tap on the original pin should reproduce the table without another request.
   pastMap.originalKey = pastKey(pastMap, [place[2], place[3]]);

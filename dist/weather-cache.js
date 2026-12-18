@@ -105,16 +105,17 @@ const weatherCache = (() => {
     pruneTimer = null;
     const now = Date.now();
     const pointLimit = typeof diskSpace === 'undefined' ? maxPoints :
-      Math.min(maxPoints, Math.floor(diskSpace.limit('weather') / 8192));
+      Math.min(maxPoints, Math.floor(diskSpace.limit('weather') / diskSpace.pointBytes));
     transaction('requests', 'readwrite', (store) => {
       const old = store.index('at').getAllKeys(IDBKeyRange.upperBound(now - day));
       old.onsuccess = () => old.result.forEach((key) => store.delete(key));
     });
-    transaction('points', 'readwrite', (store) => {
+    return transaction('points', 'readwrite', (store) => {
       const index = store.index('at');
       const old = index.getAllKeys(IDBKeyRange.upperBound(now - day));
       const hourly = index.getAllKeys(IDBKeyRange.bound(now - day, now - lifetime, true, false));
       const count = store.count();
+      let retained;
       count.onsuccess = () => {
         let remaining = count.result;
         const expired = new Set(old.result);
@@ -122,6 +123,7 @@ const weatherCache = (() => {
         // deadlines are checked on read, without decoding rows during pruning.
         for (const key of hourly.result) if (!forecast.test(key) && ageLimit(key) === lifetime) expired.add(key);
         remaining -= expired.size;
+        retained = Math.min(remaining, pointLimit);
         if (remaining === 0 && count.result) {
           store.clear();
           return;
@@ -131,7 +133,11 @@ const weatherCache = (() => {
         const excess = index.getAllKeys(null, remaining - pointLimit);
         excess.onsuccess = () => excess.result.forEach((key) => store.delete(key));
       };
+      return () => reportPoints(retained);
     });
+  }
+  function reportPoints(count) {
+    if (typeof diskSpace !== 'undefined') diskSpace.report('weather', count * diskSpace.pointBytes);
   }
   function save(table, values) {
     if (!pruneTimer) pruneTimer = setTimeout(prune, 12000);
@@ -141,6 +147,10 @@ const weatherCache = (() => {
     }
     return transaction(table, 'readwrite', (store) => {
       for (const v of values) store.put(v);
+      if (table === 'points' && typeof diskSpace !== 'undefined') {
+        const count = store.count();
+        return () => reportPoints(count.result);
+      }
     });
   }
   function requests() {

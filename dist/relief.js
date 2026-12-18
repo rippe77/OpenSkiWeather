@@ -360,6 +360,8 @@ class ReliefView {
       pixels.fill(0xff000000 | (b << 16) | (g << 8) | r, y * width, (y + 1) * width);
     }
     const skyline = new Int32Array(width).fill(height);
+    const contours = active.has('contours') ? opacity.contours : 0;
+    const interval = contours && contourStep(s.z);
     const slope = active.has('slope') ? opacity.slope * 0.61 : 0,
       aspect = active.has('aspect') ? opacity.aspect * 0.61 : 0;
     const radius = span * 1.12;
@@ -404,8 +406,8 @@ class ReliefView {
           b = (rgba[j + 3] ? rgba[j + 2] : 150) * light;
         if (s.key === 'relief') {
           const band = Math.floor(z / 100);
-          const contour =
-            band !== Math.floor(heights[index - 1] / 100) || band !== Math.floor(heights[index - size] / 100);
+          const contour = !contours &&
+            (band !== Math.floor(heights[index - 1] / 100) || band !== Math.floor(heights[index - size] / 100));
           const level =
             132 +
             (85 * (0.68 + 0.52 * east + 0.52 * south)) / Math.sqrt(1 + slope2) -
@@ -413,6 +415,12 @@ class ReliefView {
           r = level - 7;
           g = level + 2;
           b = level + 4;
+        }
+        if (contours) {
+          const ink = contours * contourInk(elev, east, south, metres, interval);
+          r += (24 - r) * ink;
+          g += (48 - g) * ink;
+          b += (68 - b) * ink;
         }
         if (slope || aspect) {
           const angle = (Math.atan(Math.sqrt(slope2)) * 180) / Math.PI;

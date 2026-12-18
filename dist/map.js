@@ -95,7 +95,8 @@ function baseCredit(key) {
     return '<a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">©swisstopo</a>';
   return mapCredit;
 }
-const baseUrl = key => key==='relief' ? 'luodeterrain://relief/{z}/{x}/{y}' :
+const reliefKind = () => active.has('contours') ? 'hillshade' : 'relief';
+const baseUrl = key => key==='relief' ? 'luodeterrain://' + reliefKind() + '/{z}/{x}/{y}' :
   'luodephoto://' + key + '/' + (sentinel.isScene(key) ? scenes.pass() || 'pending' : 'map') + '/{z}/{x}/{y}';
 function activity() {
   const msg = [gpuNote, tileNote, demNote, sunNote, gridNote, missingNote].filter(Boolean).join(' · ');
@@ -149,7 +150,7 @@ function showBase(k) {
   base =
     k === 'relief'
       ? new TerrainSurface({
-          kind: 'relief',
+          kind: reliefKind(),
           maxNativeZoom: bases[k][1],
           maxZoom: mapLink.maxZoom,
           attribution: demCredit,
@@ -593,7 +594,14 @@ function readTerrain(ll) {
 }
 function syncTerrain() {
   demNote = '';
-  for (const key of ['slope', 'aspect']) {
+  // Shaded relief normally includes 100 m lines. Draw just one set when
+  // the user selects the adjustable, zoom-dependent contours instead.
+  if (base && displayedBase() === 'relief' && base.options.kind !== reliefKind()) {
+    base.options.kind = reliefKind();
+    if (glReady) gl.getSource('base').setTiles([baseUrl('relief')]);
+    else if (!relief) base.redraw();
+  }
+  for (const key of ['contours', 'slope', 'aspect']) {
     if (terrains.has(key) && (!active.has(key) || glReady || relief)) {
       terrains.get(key).remove();
       terrains.delete(key);
@@ -673,6 +681,7 @@ function startMove() {
   $('inspection').hidden = true;
 }
 function viewportChange() {
+  if (layer === 'contours') renderLegend();
   scenes.viewport();
   rememberView();
   movingMap = false;

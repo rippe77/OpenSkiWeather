@@ -61,8 +61,19 @@ export async function checkSatellitePicker(page, width) {
     assert(panel.y + panel.height < chip.y && panel.height < 120);
     assert(panel.x >= 0 && panel.x + panel.width <= width);
   }
+  const before = await page.evaluate(() => [layer,...active]);
+  await page.click('#sceneContours');
+  assert.equal(await page.getAttribute('#sceneContours','aria-pressed'),'true');
+  assert.deepEqual(await page.evaluate(() => [layer,...active]), [...before,'contours']);
+  assert(await page.evaluate(() => terrains.has('contours') && !inspectionMetrics().includes('contours')));
+  assert.match(await page.evaluate(() => mapLink.create()),/contours\.70/);
+  assert(await page.locator('#sceneActions').evaluate(el => el.scrollWidth <= el.clientWidth));
   await page.click('#sceneLatest');
   await waitForPass('20250311');
+  assert.equal(await page.getAttribute('#sceneContours','aria-pressed'),'true');
+  await page.click('#sceneContours');
+  assert.deepEqual(await page.evaluate(() => [layer,...active]), before);
+  assert(await page.evaluate(() => !terrains.has('contours')));
   await page.click('#sceneWinter');
   await waitForPass('20250303');
   assert.match(await page.evaluate(()=>mapLink.create()),/base=sentinel.*scene=GS2A_20250303/);
@@ -93,5 +104,22 @@ export async function checkSatellitePicker(page, width) {
   assert.equal(await page.evaluate(()=>stampTime()),hour);
   await page.selectOption('#basemap','mono',{force:true});
   await page.unroute(route);
+  // The same switch is available with other basemaps and weather fields.
+  await page.evaluate(() => setPane('layers',true));
+  await page.click('#terrainTab');
+  await page.click('[aria-label="Add contours layer"]');
+  assert.deepEqual(await page.evaluate(() => [layer,...active]), [...before,'contours']);
+  await page.locator('#layerRows .layer-row').filter({hasText:'Contours'}).locator('button').first().click();
+  assert.equal(await page.evaluate(() => layer),'contours');
+  await page.evaluate(() => enableLayer('temp',true));
+  assert(await page.evaluate(() => active.has('contours') && active.has('temp') && layer === 'temp'));
+  for (const key of ['imagery','topo','relief']) {
+    await page.selectOption('#basemap',key,{force:true});
+    assert(await page.evaluate(() => map.hasLayer(terrains.get('contours'))));
+  }
+  assert.equal(await page.evaluate(() => base.options.kind),'hillshade');
+  await page.click('[aria-label="Remove contours layer"]');
+  assert.equal(await page.evaluate(() => base.options.kind),'relief');
+  await page.selectOption('#basemap','mono',{force:true});
   // The next check reloads this disposable page.
 }

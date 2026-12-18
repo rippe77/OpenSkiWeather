@@ -170,7 +170,7 @@ const groups = {
   ],
   snow: ['future', 'fresh', 'snow', 'depth', 'snowline', 'freeze', 'wet', 'rainSnow',
     'sinceThaw', 'freshRain', 'cycles', 'drift'],
-  terrain: ['slope', 'aspect', 'sunlight', 'exposure'],
+  terrain: ['contours', 'slope', 'aspect', 'sunlight', 'exposure'],
   live: [...Object.keys(localMaps.products).filter(k=>localMaps.products[k].region), 'radar', 'satellite', 'snowCover', 'imerg'],
   japan: Object.keys(jmaData.products),
 };
@@ -194,6 +194,7 @@ const icons = {
   snowline: 'mountain-snow',
   wet: 'droplets',
   rainSnow: 'cloud-rain',
+  contours: 'layers',
   slope: 'mountain',
   aspect: 'compass',
   sunlight: 'sunrise',
@@ -210,6 +211,7 @@ const notes = {
   cloudBase: 'Estimated condensation level above ground.',
   wet: 'Air temperature adjusted for evaporative cooling.',
   rainSnow: 'Rain and showers where the previous hour had snow cover.',
+  contours: 'Fixed NW lighting · Every fifth line is darker.',
   slope: 'Terrain shaded from 30° in five-degree bands.',
   aspect: 'Downhill direction on slopes of 5° or more.',
   sunlight: 'Blue marks mountain shadows. Sunlit slopes stay clear.',
@@ -233,6 +235,7 @@ const opacity = Object.fromEntries(
     groups.terrain.includes(id) ? 0.9 : id === 'wind' ? 0.4 : id === 'radar' ? 0.88 : id === 'satellite' ? 0.67 : imageryMap.products[id] ? 0.61 : 0.5,
   ]),
 );
+opacity.contours = 0.7;
 opacity.sunlight = 0.4;
 opacity.exposure = 0.65;
 let fullExposureDay = false;
@@ -392,11 +395,14 @@ function renderLegend() {
     if (layer === 'sunlight') {
       $('ramp').style.background += ', repeating-conic-gradient(#4b605e 0 25%, #81928d 0 50%) 0 0 / 8px 8px';
     }
+    const interval = layer === 'contours' && contourStep(offlinePack?.area.z ?? relief?.scene?.z ??
+      Math.min(terrainData.maxZoom, glReady ? Math.round(gl.getZoom() + 1) : map.getZoom()));
     const labels =
       layer === 'wind' || layer === 'gust'
         ? ['0', '10', '20', '30', '40+']
         : layer === 'slope'
           ? ['30°+', '35°+', '40°+', '45°+']
+          : layer === 'contours' ? [interval + ' m', 'Bold ' + interval * 5 + ' m']
           : layer === 'sunlight' ? ['Shade', 'Sun']
           : layer === 'exposure' ? ['0', '3', '6', '9', '12+']
           : layer === 'aspect'
@@ -475,6 +481,7 @@ function renderLayerGroups() {
 }
 function renderLayers() {
   if (pastMap) return renderPastLayers();
+  $('sceneContours').setAttribute('aria-pressed', String(active.has('contours')));
   const scroll = $('layersPane').scrollTop;
   layerHelp.hide();
   livePanel.render();
@@ -502,6 +509,7 @@ function renderLayers() {
       };
       syncLayerToggle(toggle, product ? product.name : defs[id][0].toLowerCase(), active.has(id));
       toggle.onclick = () => {
+        if (id === 'contours') return toggleContours();
         if (active.has(id)) {
           if (product) return imageryMap.exit({keepGroup: true});
           active.delete(id);
@@ -540,12 +548,28 @@ function enableLayer(id, replace = false) {
   // Live and JMA replace the image sequence, not the forecast beneath it.
   const image = !!imageryMap.products[id];
   imageryMap.before(id);
-  if (replace && !image) active.delete(layer);
+  if (replace && !image && id !== 'contours') {
+    // Contours remain a reference when switching the weather field.
+    const previous = layer === 'contours' ? [...active].reverse().find(key => key !== 'contours') : layer;
+    if (previous) active.delete(previous);
+  }
   active.delete(id);
   active.add(id);
   layer = id;
-  layersChanged({reuseGrid: image || (solarLayer(id) && !replace)});
+  layersChanged({reuseGrid: image || id === 'contours' || (solarLayer(id) && !replace)});
 }
+// Keep the selected weather or live layer in focus while comparing scenes.
+function toggleContours() {
+  if (active.has('contours')) {
+    active.delete('contours');
+    if (layer === 'contours') layer = [...active].at(-1) || 'wind';
+  } else {
+    if (!active.size) layer = 'contours';
+    active.add('contours');
+  }
+  layersChanged({reuseGrid:true});
+}
+$('sceneContours').onclick = toggleContours;
 function layersChanged({reuseGrid = false} = {}) {
   if (typeof browseOffline !== 'undefined') browseOffline.remember();
   imageryMap.sync();

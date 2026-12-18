@@ -86,10 +86,12 @@ const liveCache = (() => {
   // Inspect only small metadata records when enforcing the shared disk budget.
   function prune(rows, now, remove) {
     let count = 0, bytes = 0;
+    const limit = budget();
     for (const row of rows.sort((a,b) => b.at - a.at)) {
-      if (!fresh(row, now) || count >= maxEntries || bytes + row.size > budget()) remove(row.key);
+      if (!fresh(row, now) || count >= maxEntries || bytes + row.size > limit) remove(row.key);
       else { count++; bytes += row.size; }
     }
+    return bytes;
   }
   async function write(key, entry, trimOnly = false) {
     if ((!key && !trimOnly) || entry?.blob.size > 12000000) return;
@@ -104,15 +106,23 @@ const liveCache = (() => {
       };
       const meta = tx.objectStore('meta'), data = tx.objectStore('data');
       const remove = id => { meta.delete(id); data.delete(id); };
-      if (!trimOnly) {
-        if (!entry) return remove(key);
+      if (!trimOnly && !entry) remove(key);
+      if (entry) {
         const {blob, at, expires} = entry;
         if (blob.size > budget()) return;
         meta.put({key, at, expires, size: blob.size, frame:entry.frame});
         data.put(entry, key);
       }
       const req = meta.getAll();
-      req.onsuccess = () => prune(req.result, Date.now(), remove);
+      let bytes;
+      req.onsuccess = () => { bytes = prune(req.result, Date.now(), remove); };
+      return new Promise(resolve => {
+        tx.addEventListener('abort', resolve);
+        tx.oncomplete = () => {
+          if (typeof diskSpace !== 'undefined') diskSpace.report('live', bytes);
+          resolve();
+        };
+      });
     } catch { writable = false; } // Private mode or storage pressure must not prevent live use.
   }
   async function lookup(key) {

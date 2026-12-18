@@ -16,7 +16,7 @@ const diskSpace = (() => {
   function allowance({quota, usage} = {}) {
     if (!Number.isFinite(quota) || !Number.isFinite(usage) || quota < 0 || usage < 0) return 96 * MiB;
     const reserve = Math.min(256 * MiB, quota * 0.2);
-    return Math.max(0, Math.floor(Math.min(5120 * MiB, quota * 0.3, (quota - usage - reserve) / 3)));
+    return Math.max(0, Math.floor(Math.min(8192 * MiB, quota * 0.3, (quota - usage - reserve) / 3)));
   }
   async function check(force = false) {
     if (pending) return pending;
@@ -24,8 +24,11 @@ const diskSpace = (() => {
     next = Date.now() + 30000;
     pending = (async () => {
       try {
-        const available = allowance(await navigator.storage.estimate());
-        if (!force && available < ceiling) shrink();
+        const estimate = await navigator.storage.estimate();
+        const available = allowance(estimate);
+        // Other tabs can write to a different database. Reconcile all
+        // three when site usage is high even if the quota hasn't changed.
+        if (!force && (available < ceiling || estimate.usage > available)) shrink();
         ceiling = available;
       } catch {}
     })();
@@ -39,16 +42,28 @@ const diskSpace = (() => {
     next = 0;
     shrink();
   }
-  // An animation cannot displace the entire terrain or route collection.
-  const share = { terrain: 0.45, live: 0.32, ski: 0.08, weather: 0.15 };
-  function limit(kind) {
-    const total = Math.min(ceiling,pressure);
-    const standard = Math.min(1536*MiB,Math.floor(total*0.6));
-    const basemaps = Math.floor((total-standard)/3);
-    if (kind==='basemap') return basemaps;
-    return kind==='satellite' ? total-standard-basemaps : Math.floor(standard*share[kind]);
+  // The three databases have different expiry rules. Only divide capacity
+  // between busy stores. A smaller store lends all its unused space.
+  const sizes = {maps:0, live:0, weather:0};
+  const pool = kind => kind === 'live' || kind === 'weather' ? kind : 'maps';
+  const capacity = () => Math.min(ceiling,pressure);
+  const used = () => sizes.maps + sizes.live + sizes.weather;
+  const pointBytes = 8192; // estimate for a packed point, including its key
+  function report(kind, bytes) {
+    sizes[pool(kind)] = bytes;
+    if (used() > capacity()) shrink();
   }
-  return { check, limit, full, watch:fn => { onShrink = fn; } };
+  function limit(kind) {
+    let remaining = capacity(), busy = 3;
+    const others = Object.keys(sizes).filter(key => key !== pool(kind)).map(key => sizes[key]);
+    for (const bytes of others.sort((a,b) => a-b)) {
+      if (bytes >= remaining / busy) break;
+      remaining -= bytes;
+      busy--;
+    }
+    return Math.floor(remaining / busy);
+  }
+  return { check, limit, report, capacity, used, pointBytes, full, watch:fn => { onShrink = fn; } };
 })();
 
 // One immutable file can be referenced by several saved maps and a replaceable
@@ -139,13 +154,22 @@ const deviceStore = (() => {
     if (row.size) total.files--;
     await release(t, row.id);
   }
+  // Publish only committed totals, including space returned by WebP conversion.
+  async function updateMaps(work) {
+    const bytes = await transaction(stores,'readwrite',work);
+    if (bytes == null) return;
+    diskSpace.report('maps',bytes);
+    return true;
+  }
+  const mapBytes = async t => (await read(t.totals.getAll())).reduce((n,item) => n + item.bytes,0);
   async function discard(key,id) {
-    return transaction(stores,'readwrite',async t => {
+    return updateMaps(async t => {
       const row = await read(t.catalog.get(key));
       if (!row || row.id !== id) return;
       const total = await read(t.totals.get(row.kind));
       await drop(t,total,row);
       t.totals.put(total,row.kind);
+      return mapBytes(t);
     });
   }
   // A background conversion may finish after eviction, refresh or another
@@ -153,7 +177,7 @@ const deviceStore = (() => {
   async function compactScene(key,at,blob) {
     if (!blob?.size || blob.type!=='image/webp') return;
     const id = await identify(blob);
-    return transaction(stores,'readwrite',async t => {
+    return updateMaps(async t => {
       const row = await read(t.catalog.get(key));
       const now = Date.now();
       if (row?.kind!=='satellite' || row.at!==at || row.codec || row.size<=blob.size ||
@@ -164,7 +188,7 @@ const deviceStore = (() => {
       total.bytes += blob.size-row.size;
       t.totals.put(total,row.kind);
       await release(t,row.id);
-      return true;
+      return mapBytes(t);
     });
   }
   async function find(key, touchOnly = false) {
@@ -181,35 +205,67 @@ const deviceStore = (() => {
       return {...row, blob};
     });
   }
-  async function trim(t, kind, total, target) {
-    const index = t.catalog.index('lru');
-    while (total.bytes > target || total.count > 20000) {
-      const rows = await read(index.getAll(IDBKeyRange.bound([kind,0],[kind,Infinity]), 64));
-      if (!rows.length) break;
-      for (const row of rows) {
-        if (total.bytes <= target && total.count <= 20000) break;
-        await drop(t,total,row);
-      }
-    }
-    t.totals.put(total,kind);
-  }
   const empty = () => ({count:0, bytes:0, files:0});
-  const swept = new Set();
+  const kinds = ['terrain','ski','satellite','basemap'];
+  const rangeFor = kind => IDBKeyRange.bound([kind,0],[kind,Infinity]);
+  // Merge the heads of the existing per-kind indexes. No database upgrade
+  // or blob reads are needed to evict the oldest item across all map types.
+  async function trim(t, totals, changed) {
+    const target = diskSpace.limit('maps');
+    let bytes = 0, count = 0;
+    for (const total of Object.values(totals)) {
+      bytes += total.bytes;
+      count += total.count;
+    }
+    const queues = {};
+    while (bytes > target || count > 80000) {
+      const missing = kinds.filter(k => totals[k].count && !queues[k]?.length);
+      if (missing.length) await Promise.all(missing.map(async k => {
+        queues[k] = await read(t.catalog.index('lru').getAll(rangeFor(k), 32));
+      }));
+      let oldest;
+      for (const queue of Object.values(queues)) {
+        if (queue.length && (!oldest || queue[0].used < oldest.used)) oldest = queue[0];
+      }
+      if (!oldest) break;
+      queues[oldest.kind].shift();
+      await drop(t,totals[oldest.kind],oldest);
+      changed.add(oldest.kind);
+      bytes -= oldest.size;
+      count--;
+    }
+    for (const key of changed) t.totals.put(totals[key],key);
+    return bytes;
+  }
+  // Expire across all map types before the first eviction pass. Limit
+  // metadata in memory even when a single source fills the whole pool.
+  let swept = false;
+  async function expire(t, totals, changed) {
+    const now = Date.now();
+    let range;
+    for (;;) {
+      const entries = await read(t.catalog.getAll(range,512));
+      for (const entry of entries) if (deadline(entry) <= now) {
+        await drop(t,totals[entry.kind],entry);
+        changed.add(entry.kind);
+      }
+      if (entries.length < 512) break;
+      range = IDBKeyRange.lowerBound(entries.at(-1).key,true);
+    }
+  }
   async function put(kind, row, migrating = false) {
     await diskSpace.check();
     const target = diskSpace.limit(kind);
     if (row && (!target || row.blob?.size > target)) return;
     const id = row?.blob ? await identify(row.blob) : null;
-    await transaction(stores,'readwrite', async t => {
-      const total = await read(t.totals.get(kind)) || empty();
-      if (!row && !swept.has(kind) && ['terrain','ski','satellite','basemap'].includes(kind)) {
-        const range = IDBKeyRange.bound([kind,0],[kind,Infinity]);
-        const entries = await read(t.catalog.index('lru').getAll(range));
-        const now = Date.now();
-        for (const entry of entries) if (deadline(entry)<=now) await drop(t,total,entry);
-        swept.add(kind);
-      }
+    await updateMaps(async t => {
+      const totals = {};
+      await Promise.all(kinds.map(async k => { totals[k] = await read(t.totals.get(k)) || empty(); }));
+      const changed = new Set();
+      if (!row && !swept) await expire(t,totals,changed);
       if (row) {
+        const total = totals[kind];
+        changed.add(kind);
         const {blob, ...meta} = row;
         if (kind!=='terrain') meta.keepUntil = (meta.at ?? Date.now()) + retention;
         const old = await read(t.catalog.get(row.key));
@@ -222,8 +278,9 @@ const deviceStore = (() => {
         total.bytes += size - (old?.size || 0);
         if (old?.id && old.id !== id) await release(t,old.id);
       }
-      await trim(t,kind,total,target);
+      return trim(t,totals,changed);
     });
+    if (!row) swept = true;
   }
   // The earlier replaceable terrain cache has no user-saved areas. Move
   // newest tiles first, retaining their validators and original deadlines.
@@ -367,5 +424,5 @@ const deviceStore = (() => {
     (await read(t.catalog.index('lru').getAll(IDBKeyRange.bound(['terrain',0],['terrain',Infinity]))))
       .filter(row => row.size && deadline(row)>Date.now()).map(row => row.key));
   return { open, list, load, save, find, put, discard, compactScene, retention, usage, savedBytes, keys, terrain, importTerrain,
-    basemapKeys, remove:id=>commit(id) };
+    basemapKeys, trim:() => put(), remove:id=>commit(id) };
 })();

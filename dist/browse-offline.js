@@ -98,10 +98,9 @@ const browseOffline = (() => {
   function start() {
     started = true;
     window.addEventListener('pagehide',keepView);
-    const trim = () => {
-      for (const kind of ['terrain','ski','satellite','basemap']) deviceStore.put(kind).catch(() => {});
-      liveCache.trim();
-      weatherCache.prune();
+    const trim = async () => {
+      await Promise.all([liveCache.trim(), weatherCache.prune()]);
+      await deviceStore.trim().catch(() => {});
     };
     diskSpace.watch(trim);
     diskSpace.check(true).then(() => {

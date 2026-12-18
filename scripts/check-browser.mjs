@@ -398,7 +398,8 @@ async function checkLiveCache(page) {
   assert.match(await page.locator('#liveHits').innerText(), /1 device/);
   await page.waitForFunction(() => $('terrainStorage').textContent.includes('tile'));
   assert.equal(await page.locator('#apiCache select').count(),0);
-  assert.match(await page.locator('#deviceUsage').innerText(),/KiB|MiB/);
+  assert.match(await page.locator('#deviceUsage').innerText(),/KiB|MiB|GiB/);
+  assert.match(await page.locator('#sharedStorage').innerText(),/[\d.,]+ [KMG]iB \/ [\d.,]+ [KMG]iB/);
   assert(await page.locator('#apiPanel').evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.click('[aria-controls="apiPerformance"]');
   await page.waitForFunction(()=>!document.getElementById('sunMode').disabled,null,{timeout:21000});
@@ -696,16 +697,33 @@ async function checkOfflineStorage(page) {
     // entry must both leave the other area's original snapshot usable.
     navigator.storage.estimate = async () => ({quota:100,usage:99});
     await diskSpace.check(true);
-    await deviceStore.put('terrain');
+    await Promise.all([liveCache.trim(),weatherCache.prune()]);
+    await deviceStore.trim();
+    const evicted = !await deviceStore.find(key);
+    // Fill a small, otherwise empty map pool across categories. Reading
+    // the older ski tile protects it when the terrain tile needs space.
+    navigator.storage.estimate = async () => ({quota:90000,usage:0});
+    await diskSpace.check(true);
+    const size = Math.floor(diskSpace.limit('maps') * 0.4);
+    const file = tag => new Blob([tag,new Uint8Array(size-1)]);
+    await deviceStore.put('ski',{key:'test-ski',blob:file('s')});
+    await deviceStore.put('satellite',{key:'test-scene',blob:file('i')});
+    await new Promise(resolve => setTimeout(resolve,10));
+    await deviceStore.find('test-ski',true);
+    await deviceStore.put('terrain',{key:'test-dem',blob:file('d'),expires:Date.now()+60000});
+    const mixed = Boolean(await deviceStore.find('test-ski') && !await deviceStore.find('test-scene') &&
+      await deviceStore.find('test-dem') && (await deviceStore.usage('satellite')).bytes === 0);
+    navigator.storage.estimate = async () => ({quota:100,usage:99});
+    await diskSpace.check(true);
+    await deviceStore.trim();
     delete navigator.storage.estimate;
     await diskSpace.check(true);
-    const evicted = !await deviceStore.find(key);
     const saved = await deviceStore.load('b');
     await deviceStore.remove('b');
-    return [old.model,oldBytes,bytes>0,bytes===shared,failed,evicted,saved.at,saved.grid.nodes[0].snowfall,
+    return [old.model,oldBytes,bytes>0,bytes===shared,failed,evicted,mixed,saved.at,saved.grid.nodes[0].snowfall,
       await saved.tiles['101/201'].text(),await deviceStore.savedBytes()];
   });
-  assert.deepEqual(result,['best_match',5,true,true,true,true,100,0,'legacy',0]);
+  assert.deepEqual(result,['best_match',5,true,true,true,true,true,100,0,'legacy',0]);
 }
 
 async function check(browser, origin, width) {

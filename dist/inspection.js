@@ -12,6 +12,7 @@ function inspectionMetrics() {
   const secondary = terrain ? ['slope', 'aspect', 'temp', 'wind'] : extraReadings;
   // Image colour bands are not model measurements.
   return [...new Set([layer, ...[...active].reverse(), ...secondary]
+    .filter(id => id !== 'contours')
     .map(id => imageryMap.products[id]?.metric || id))].slice(0, terrain ? 4 : 5);
 }
 function setupReadout() {
@@ -164,7 +165,7 @@ function inspectionValues(get, reading, sun) {
     values[id] = [layerLabel(id), formatted];
   }
   const solar = active.has('sunlight') || active.has('exposure');
-  if (offlinePack || active.has('slope') || active.has('aspect') || solar) {
+  if (offlinePack || active.has('slope') || active.has('aspect') || active.has('contours') || solar) {
     values.sunlight = ['Sun & shade', sun.label || '—'];
     if (active.has('exposure')) values.exposure = [fullExposureDay ? 'Full day sun' : 'Sun exposure', val(sun.hours,'h',2)];
     const valid = Number.isFinite(reading?.elevation) && Number.isFinite(reading?.angle);

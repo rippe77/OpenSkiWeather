@@ -292,7 +292,7 @@ const apiMonitor = (() => {
       visibleRevision = logRevision;
     }
   }
-  async function storageSummary() {
+  async function storageSummary(points) {
     const [stats, ski, saved, live, images, maps] = await Promise.all([
       terrainCache.usage(), deviceStore.usage('ski').catch(() => null),
       deviceStore.savedBytes().catch(() => null), liveCache.usage(),
@@ -301,7 +301,11 @@ const apiMonitor = (() => {
     ]);
     const requests = stats.hits + stats.misses;
     const size = value => value == null ? 'Unavailable' : value < 1048576
-      ? number(Math.ceil(value / 1024)) + ' KiB' : (value/1048576).toFixed(1) + ' MiB';
+      ? number(Math.ceil(value / 1024)) + ' KiB' : value < 1073741824
+        ? (value/1048576).toFixed(1) + ' MiB' : (value/1073741824).toFixed(2) + ' GiB';
+    const mapBytes = [stats, ski, images, maps].reduce((n,item) => n + (item?.bytes || 0),0);
+    const shared = mapBytes + (live?.bytes || 0) + (points || 0) * diskSpace.pointBytes;
+    $('sharedStorage').textContent = size(shared) + ' / ' + size(diskSpace.capacity());
     $('terrainHits').textContent = requests ? '· ' + Math.round(stats.hits * 100 / requests) + '% reused' : '';
     const stored = (item,unit) => number(item.count) + ' ' + unit + (item.count === 1 ? '' : 's') +
       ' · ' + size(item.bytes);
@@ -317,7 +321,6 @@ const apiMonitor = (() => {
     } catch { $('deviceUsage').textContent = 'Unavailable'; }
   }
   function updateOccupancy() {
-    storageSummary();
     weatherCache.counts().then((counts) => {
       const list = $('modelCounts');
       list.replaceChildren();
@@ -333,6 +336,7 @@ const apiMonitor = (() => {
     });
     weatherCache.occupancy().then((count) => {
       cacheCount = count;
+      storageSummary(count);
       refresh();
     });
   }

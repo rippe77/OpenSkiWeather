@@ -149,6 +149,7 @@ const defs = {
     [0, 0.5, 2, 10, 30],
     ['#c6a9c5', '#a498bd', '#7a9fa9', '#649296', '#41636d'],
   ],
+  contours: ['Contours', '', null, [0, 1], ['#9cafbc', '#37566f']],
   slope: ['Slope angle', 'degrees', null, [30, 35, 40, 45], ['#f6d64e', '#f98f36', '#e6554d', '#c7457d']],
   aspect: ['Slope aspect', 'direction', null, [0, 1, 2, 3], ['#5884d6', '#60bfae', '#e0b65b', '#a478c7']],
   sunlight: ['Sun & shade', '', null, [0, 1], ['#162c59', '#00000000']],
