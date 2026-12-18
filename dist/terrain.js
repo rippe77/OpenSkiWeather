@@ -1,5 +1,14 @@
 'use strict';
 // Mapzen Terrarium rasters encode orthometric elevation in metres.
+function terrainHeights(rgba) {
+  const heights = new Float32Array(rgba.length / 4);
+  for (let i = 0; i < heights.length; i++) {
+    const k = i * 4;
+    heights[i] = rgba[k + 3] ? rgba[k] * 256 + rgba[k + 1] + rgba[k + 2] / 256 - 32768 : NaN;
+  }
+  return heights;
+}
+
 function pixelWidth(coords, row) {
   const scale = 2 ** coords.z;
   const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (coords.y + (row + 0.5) / 256)) / scale)));
@@ -52,20 +61,23 @@ const TerrainSurface = L.GridLayer.extend({
         ctx.drawImage(image, 0, 0);
         const img = ctx.getImageData(0, 0, size, size),
           rgba = img.data,
-          z = new Float32Array(size * size);
-        for (let i = 0; i < z.length; i++)
-          z[i] = rgba[4 * i] * 256 + rgba[4 * i + 1] + rgba[4 * i + 2] / 256 - 32768;
+          z = terrainHeights(rgba);
         tile.heights = z;
         for (let y = 0; y < size; y++) {
           const metres = pixelWidth(coords, y);
           for (let x = 0; x < size; x++) {
             const i = y * size + x;
+            if (!Number.isFinite(z[i])) continue;
             if (this.options.kind === 'relief') {
               // Sun from the north-west. Contours follow the stored elevation grid.
               const west = z[i - (x > 0 ? 1 : 0)],
                 north = z[i - (y > 0 ? 256 : 0)];
               const dx = (z[i + (x < 255 ? 1 : 0)] - west) / (2 * metres);
               const dy = (z[i + (y < 255 ? 256 : 0)] - north) / (2 * metres);
+              if (!Number.isFinite(dx + dy)) {
+                rgba[4 * i + 3] = 0;
+                continue;
+              }
               const shade = (0.68 + 0.52 * dx + 0.52 * dy) / Math.sqrt(1 + dx * dx + dy * dy);
               const band = Math.floor(z[i] / 100);
               const contour = band !== Math.floor(west / 100) || band !== Math.floor(north / 100);

@@ -24,6 +24,8 @@ Route descriptions travel with the regional ski records so they also work withou
 
 The ruler handles map taps until closed so measuring a path leaves the forecast point in place. Device location is a one-time request initiated by the user. The [browser checks](../scripts/check-browser.mjs) test the folded and expanded phone layout and use a simulated public location.
 
+Show terrain elevation below the coordinates on every map, independently of the four optional weather readings. The forecast cell and the ground under the pointer can differ considerably on a ridge. Preserve zero and negative heights and leave gaps empty. [Elevation tests](../tests/inspection-elevation.test.cjs) cover a moving pointer, late responses and saved terrain.
+
 ## Preserve detail across zoom levels
 
 Shared forecast views use validated URL fragments. Include only coordinates and display settings. Never include a saved pack, names of private places, access keys or the sender's query string. Opening a view does not change saved ski preferences. Live imagery follows current availability.

@@ -6,13 +6,14 @@
   if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       typeof pointAnalysis === 'undefined' || typeof sunOverlay === 'undefined' ||
+      !sunOverlay.pointTile || !document.getElementById('readElevation') ||
       typeof analysisQueue === 'undefined' || typeof deviceSpeed === 'undefined' || typeof modelRuns === 'undefined' ||
       !document.getElementById('perfDrag') || !document.getElementById('apiModelRun') ||
       !document.getElementById('analysisDialog') || typeof mapLink === 'undefined' || !document.getElementById('shareDialog') ||
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '35');
+      url.searchParams.set('reloadShell', '36');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');

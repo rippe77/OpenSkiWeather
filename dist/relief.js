@@ -41,12 +41,7 @@ function readReliefTile(url, dem, monochrome = false) {
           finish(data);
           return;
         }
-        const heights = new Float32Array(65536);
-        for (let i = 0; i < 65536; i++)
-          heights[i] = data[i * 4 + 3]
-            ? data[i * 4] * 256 + data[i * 4 + 1] + data[i * 4 + 2] / 256 - 32768
-            : NaN;
-        finish(heights);
+        finish(terrainHeights(data));
       } catch {
         finish(null);
       }

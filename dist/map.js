@@ -542,8 +542,11 @@ function paint(stamp, still = false) {
 function readTerrain(ll) {
   if (relief) return relief.reading(ll);
   if (!glReady) return (base?.readingAt ? base : terrains.values().next().value)?.readingAt(map, ll);
+  // The 3D renderer exaggerates height. Inspect only raw terrain samples.
+  if (!heightTiles.size) return;
+  const wrapped = ll.wrap();
   for (let zoom = 14; zoom >= 0; zoom--) {
-    const p = map.project(ll.wrap(), zoom).floor(),
+    const p = map.project(wrapped, zoom).floor(),
       x = Math.floor(p.x / 256),
       y = Math.floor(p.y / 256);
     const z = heightTiles.get([zoom, x, y].join('/'));

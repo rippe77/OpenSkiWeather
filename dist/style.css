@@ -1110,6 +1110,7 @@ dialog h3 {
   font-variant-numeric: tabular-nums;
 }
 .read-head,
+.read-elevation,
 #readMetrics > div {
   display: flex;
   gap: 8px;
@@ -1135,11 +1136,13 @@ dialog h3 {
 #readClose:hover {
   color: var(--lime);
 }
+.read-elevation,
 #readMetrics > div {
   font-size: 13px;
   line-height: 1.55;
   color: #cedad5;
 }
+.read-elevation strong,
 #readMetrics strong {
   font-weight: 550;
   text-align: right;

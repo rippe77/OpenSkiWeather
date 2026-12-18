@@ -47,6 +47,45 @@ async function checkBuild(page) {
   assert.equal(await page.locator('#skiFreeride').getAttribute('aria-pressed'), 'true');
 }
 
+const terrainPattern = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**';
+async function terrainFixture(page) {
+  const png = await page.evaluate(() => {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 256;
+    const ctx = tile.getContext('2d');
+    ctx.fillStyle = 'rgb(135,180,0)'; // 1,972 m above sea level
+    ctx.fillRect(0,0,256,256);
+    return tile.toDataURL().split(',')[1];
+  });
+  return {headers: {'Access-Control-Allow-Origin':'*'}, contentType:'image/png', body:Buffer.from(png,'base64')};
+}
+
+async function checkElevation(page, width) {
+  const fixture = await terrainFixture(page);
+  let tiles = 0;
+  await page.route(terrainPattern, route => {
+    tiles++;
+    return route.fulfill(fixture);
+  });
+  const x = width / 2 - 60, y = 300;
+  const height = page.locator('#readElevation');
+  if (width < 500) await page.touchscreen.tap(x,y);
+  else await page.mouse.move(x,y);
+  await height.getByText('1,972 m', {exact:true}).waitFor();
+  assert.equal(await page.locator('#readClose').isVisible(), width < 500);
+  assert.equal(await page.locator('#readMetrics > div').count(), 4);
+  assert.equal(await page.locator('#inspection').getByText('Elevation', {exact:true}).count(), 1);
+  assert(await page.locator('#inspection').evaluate(el => el.scrollWidth <= el.clientWidth));
+  if (width >= 500) {
+    await page.mouse.click(x,y);
+    await page.locator('#readClose').waitFor();
+    assert.equal(await height.innerText(), '1,972 m');
+  }
+  assert.equal(tiles, 1);
+  await page.click('#readClose');
+  await page.unroute(terrainPattern);
+}
+
 async function checkMap(page, context, width) {
   // Leaflet creates the map before the final scripts install the controls.
   await page.waitForFunction(() => document.getElementById('mapScale')?.textContent &&
@@ -110,6 +149,7 @@ async function checkMap(page, context, width) {
   await page.click('#endTool');
   assert.equal(await page.locator('#measurePath circle').count(), 0);
 
+  await checkElevation(page, width);
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({latitude: 46.8, longitude: 9.8, accuracy: 18});
   await page.click('#locate');
@@ -402,21 +442,13 @@ async function checkAnalysis(page) {
   await page.reload();
   await page.waitForFunction(() => !!document.getElementById('pointAnalysis')?.onclick);
   await page.waitForFunction(()=>document.getElementById('speedStatus').textContent.includes('this tab'));
-  const png = await page.evaluate(() => {
-    const tile = document.createElement('canvas');
-    tile.width = tile.height = 256;
-    const ctx = tile.getContext('2d');
-    ctx.fillStyle = 'rgb(135,180,0)';
-    ctx.fillRect(0,0,256,256);
-    return tile.toDataURL().split(',')[1];
-  });
+  const fixture = await terrainFixture(page);
   const headers = {'Access-Control-Allow-Origin':'*'};
   let requests = 0, tiles = 0;
-  const terrain = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**';
   const forecast = 'https://api.open-meteo.com/v1/forecast?**';
-  await page.route(terrain, route => {
+  await page.route(terrainPattern, route => {
     tiles++;
-    return route.fulfill({headers,contentType:'image/png',body:Buffer.from(png,'base64')});
+    return route.fulfill(fixture);
   });
   await page.route(forecast, route => {
     const query = new URL(route.request().url()).searchParams;
@@ -516,7 +548,7 @@ async function checkAnalysis(page) {
     drawField();
   });
   assert(await page.locator('#exposureCanvas').isHidden());
-  await page.unroute(terrain);
+  await page.unroute(terrainPattern);
   await page.unroute(forecast);
 }
 

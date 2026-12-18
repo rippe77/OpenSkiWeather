@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=30" />
+    <link rel="stylesheet" href="style.css?v=36" />
   </head>
   <body>
     <header>
@@ -110,6 +110,9 @@
           <div class="read-head">
             <span id="readCoords"></span
             ><button type="button" id="readClose" aria-label="Close point readings" hidden>×</button>
+          </div>
+          <div class="read-elevation" title="Terrain height above sea level · Mapzen">
+            <span>Elevation</span><strong id="readElevation">—</strong>
           </div>
           <div id="readSki" hidden>
             <b id="readSkiName"></b>
@@ -668,7 +671,7 @@
         <h2 id="readoutTitle">Map readout</h2>
         <button id="closeReadout" class="icon" aria-label="Close map readout"><i data-icon="x"></i></button>
       </div>
-      <p id="readoutHelp">Hover or tap to see the active layers first. Choose up to four extra readings. The map shows up to five rows and skips duplicates.</p>
+      <p id="readoutHelp">Hover or tap to see terrain elevation in metres above sea level. Below it, active layers appear first. Choose up to four extra weather readings. The map shows up to five layer readings and skips duplicates.</p>
       <div class="between readout-summary">
         <strong id="readoutCount" role="status"></strong>
         <button id="readoutReset">Restore defaults</button>
@@ -998,20 +1001,20 @@
       <div id="localBody"></div>
     </dialog>
     <script src="vendor/leaflet.js"></script>
-    <script src="terrain.js?v=27"></script>
-    <script src="inspection.js?v=34"></script>
+    <script src="terrain.js?v=36"></script>
+    <script src="inspection.js?v=36"></script>
     <script src="model-runs.js?v=34"></script>
     <script src="weather-cache.js?v=34"></script>
     <script src="weather.js?v=35"></script>
     <script src="models.js?v=23"></script>
     <script src="api-monitor.js?v=33"></script>
-    <script src="relief.js?v=12"></script>
+    <script src="relief.js?v=36"></script>
     <script src="analysis-core.js?v=27"></script>
     <script src="mountain-sun.js?v=30"></script>
     <script src="analysis-queue.js?v=35"></script>
     <script src="performance.js?v=31"></script>
     <script src="map-link.js?v=30"></script>
-    <script src="map.js?v=31"></script>
+    <script src="map.js?v=36"></script>
     <script src="forecast.js?v=34"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=23"></script>
@@ -1033,8 +1036,8 @@
     <script src="live-panel.js?v=18"></script>
     <script src="imagery.js?v=26"></script>
     <script src="map-tools.js?v=19"></script>
-    <script src="sun-overlay.js?v=30"></script>
+    <script src="sun-overlay.js?v=36"></script>
     <script src="point-analysis.js?v=27"></script>
-    <script src="app.js?v=35"></script>
+    <script src="app.js?v=36"></script>
   </body>
 </html>

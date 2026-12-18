@@ -8,10 +8,11 @@ let lastLookup = 0;
 const readoutKey = 'luode-readout', defaultReadings = ['temp', 'wind', 'fresh', 'depth'];
 let extraReadings = [...defaultReadings];
 function inspectionMetrics() {
-  const secondary = offlinePack || isTerrain() ? ['elevation', 'slope', 'aspect', 'temp', 'wind'] : extraReadings;
+  const terrain = offlinePack || isTerrain();
+  const secondary = terrain ? ['slope', 'aspect', 'temp', 'wind'] : extraReadings;
   // Image colour bands are not model measurements.
   return [...new Set([layer, ...[...active].reverse(), ...secondary]
-    .map(id => imageryMap.products[id]?.metric || id))].slice(0, 5);
+    .map(id => imageryMap.products[id]?.metric || id))].slice(0, terrain ? 4 : 5);
 }
 function setupReadout() {
   const choices = [...new Set([...groups.sky, ...groups.snow])].filter(id => defs[id]?.[2]);
@@ -96,7 +97,45 @@ function gridReadings(latlng, stamp) {
   };
 }
 
-function inspectionValues(latlng, get) {
+let elevationRequest;
+function cancelElevation() {
+  if (!elevationRequest) return;
+  clearTimeout(elevationRequest.timer);
+  elevationRequest.controller?.abort();
+  elevationRequest = null;
+}
+
+function inspectionElevation(target, terrain) {
+  // Never substitute the coarser forecast cell's elevation for this pixel.
+  const tile = terrain ? null : sunOverlay.pointTile(target.latlng);
+  if (tile?.id !== elevationRequest?.id) cancelElevation();
+  if (!tile) return val(terrain?.elevation, 'm');
+  const reading = tile.sample(elevationRequest?.data);
+  if (reading) return val(reading.elevation, 'm');
+  if (elevationRequest?.failed) return '—';
+  if (!elevationRequest) {
+    const task = elevationRequest = { id: tile.id };
+    async function load() {
+      const { controller, close } = boundedRequest();
+      task.controller = controller;
+      try {
+        task.data = await tile.load(controller.signal);
+        task.failed = !task.data;
+      } catch {
+        task.failed = true;
+      } finally {
+        close();
+        // Resample at the latest pointer position, even within one forecast cell.
+        if (elevationRequest === task) renderInspection();
+      }
+    }
+    if (target.pinned || offlinePack) load();
+    else task.timer = setTimeout(load, 200);
+  }
+  return 'Loading…';
+}
+
+function inspectionValues(get, reading, sun) {
   const values = {};
   for (const [id, [label, unit, key]] of Object.entries(defs)) {
     if (!key) continue;
@@ -120,15 +159,13 @@ function inspectionValues(latlng, get) {
   }
   const solar = active.has('sunlight') || active.has('exposure');
   if (offlinePack || active.has('slope') || active.has('aspect') || solar) {
-    const sun = solar ? sunOverlay.reading(latlng,stampTime()) : {};
     values.sunlight = ['Sun & shade', sun.label || '—'];
     if (active.has('exposure')) values.exposure = [fullExposureDay ? 'Full day sun' : 'Sun exposure', val(sun.hours,'h',2)];
-    const reading = readTerrain(latlng) || sun.terrain;
-    const missing = solar ? '—' : demNote ? 'Unavailable' : 'Loading…';
-    values.elevation = ['Elevation', reading ? val(reading.elevation, 'm') : missing];
-    values.slope = ['Slope angle', reading ? fmt(reading.angle, 1) + '°' : missing];
+    const valid = Number.isFinite(reading?.elevation) && Number.isFinite(reading?.angle);
+    const missing = solar || reading ? '—' : demNote ? 'Unavailable' : 'Loading…';
+    values.slope = ['Slope angle', valid ? fmt(reading.angle, 1) + '°' : missing];
     let aspect = missing;
-    if (reading)
+    if (valid)
       aspect =
         reading.aspect === null
           ? 'Below 5°'
@@ -177,12 +214,16 @@ function renderInspection() {
   const band = imageryMap.reading(latlng);
   $('readJma').hidden = !band;
   $('readJma').textContent = band;
+  const solar = !pastMap && (active.has('sunlight') || active.has('exposure'));
+  const sun = solar ? sunOverlay.reading(latlng, stampTime()) : {};
+  const terrain = readTerrain(latlng) || sun.terrain;
+  $('readElevation').textContent = inspectionElevation(inspection, terrain);
   if (pastMap) return renderPastInspection(panel, cursor, size);
   const stamp = stampTime();
   const row = pinned ? point : forecast;
   const index = row ? sampleAt(row, stamp) : -1;
   const get = index >= 0 ? (key) => readValue(row.hourly, index, key) : gridReadings(latlng, stamp);
-  const values = inspectionValues(latlng, get);
+  const values = inspectionValues(get, terrain, sun);
   const metrics = inspectionMetrics();
   const ll = latlng.wrap();
   $('readCoords').textContent =
@@ -243,6 +284,8 @@ function cancelHover() {
 
 function closeInspection() {
   cancelHover();
+  cancelElevation();
+  if (inspection) map.attributionControl?.removeAttribution(demCredit);
   inspection = null;
   $('inspection').hidden = true;
   $('map').classList.remove('inspecting');
@@ -325,6 +368,7 @@ function inspectPointer(event, picked) {
   }
   cancelHover();
   const target = { latlng, key, pinned: false };
+  if (!inspection) map.attributionControl?.addAttribution(demCredit);
   inspection = target;
   if (pastMap || offlineMode || !currentModel.covers([ll.lat, ll.lng])) return renderInspection();
   target.fields = metricFields(inspectionMetrics());
@@ -345,6 +389,7 @@ function pinInspection(latlng) {
   const ll = latlng.wrap();
   updatePlace(['Map point', 'Selected terrain', ll.lat, ll.lng], false);
   if (typeof livePanel!=='undefined') livePanel.pin();
+  map.attributionControl?.addAttribution(demCredit);
   inspection = { latlng, pinned: true };
   if (pastMap) resolvePastPin(inspection);
   $('map').classList.add('inspecting');

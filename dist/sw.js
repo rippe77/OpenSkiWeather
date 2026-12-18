@@ -1,7 +1,7 @@
 'use strict';
 // This worker is installed on demand. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-35';
+const version = 'luode-shell-36';
 const assets = [
   './',
   'openskiweather.svg',
@@ -10,18 +10,18 @@ const assets = [
   'openskiweather-512.png',
   'openskiweather-maskable-512.png',
   'manifest.webmanifest',
-  'style.css?v=30',
+  'style.css?v=36',
   'vendor/leaflet.css',
   'vendor/leaflet.js',
   'vendor/maplibre-gl.css',
   'vendor/icons.svg',
-  'terrain.js?v=27',
-  'inspection.js?v=34',
+  'terrain.js?v=36',
+  'inspection.js?v=36',
   'model-runs.js?v=34',
   'weather-cache.js?v=34',
   'api-monitor.js?v=33',
   'weather.js?v=35',
-  'relief.js?v=12',
+  'relief.js?v=36',
   'analysis-core.js?v=27',
   'analysis-queue.js?v=35',
   'analysis-worker.js?v=35',
@@ -30,10 +30,10 @@ const assets = [
   'sun-gpu.js?v=30',
   'sun.wasm?v=30',
   'mountain-sun.js?v=30',
-  'sun-overlay.js?v=30',
+  'sun-overlay.js?v=36',
   'point-analysis.js?v=27',
   'map-link.js?v=30',
-  'map.js?v=31',
+  'map.js?v=36',
   'forecast.js?v=34',
   'history.js?v=10',
   'history-map.js?v=23',
@@ -58,7 +58,7 @@ const assets = [
   'vendor/proj4.js?v=10',
   'imagery.js?v=26',
   'map-tools.js?v=19',
-  'app.js?v=35',
+  'app.js?v=36',
 ];
 const absolute = (path) => new URL(path, self.registration.scope).href;
 const urls = new Set(assets.map(absolute));

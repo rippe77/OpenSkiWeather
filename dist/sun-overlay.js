@@ -24,23 +24,33 @@ const sunOverlay = (() => {
       canvas.width = canvas.height = 256;
       const ctx = canvas.getContext('2d',{willReadFrequently:true});
       ctx.drawImage(bitmap,0,0);
-      const data = ctx.getImageData(0,0,256,256).data, heights = new Float32Array(65536);
-      for (let i=0; i<heights.length; i++) {
-        const k = i*4;
-        heights[i] = data[k+3] ? data[k]*256+data[k+1]+data[k+2]/256-32768 : NaN;
-      }
+      const heights = terrainHeights(ctx.getImageData(0,0,256,256).data);
       tiles.set(id,heights);
       while (tiles.size>40) tiles.delete(tiles.keys().next().value);
       return heights;
     } finally { bitmap.close(); }
   }
+  // Keep the address separate from the pixel. A moving pointer can share
+  // a pending tile download while reading a different height on each frame.
+  function pointTile(latlng) {
+    const pack = offlinePack;
+    if ((offlineMode && !pack) || Math.abs(latlng.lat)>85.051129) return;
+    const z = pack?.area.z ?? 13, [px,py] = world(latlng.wrap()).map(v=>Math.floor(v*256*2**z));
+    const x = Math.floor(px/256), y = Math.floor(py/256);
+    const column = x % 2**z;
+    const id = pack ? pack.tiles[column+'/'+y] : [column,y,z].join('/');
+    if (!id) return;
+    return {
+      id,
+      load: signal => tile(column,y,z,pack,signal),
+      sample: (data = tiles.get(id)) => data && terrainAt(data,px-x*256,py-y*256,pixelWidth({y,z},py-y*256)),
+    };
+  }
   async function pointTerrain(ll,signal) {
     const latlng = L.latLng(...ll), loaded = readTerrain(latlng);
     if (loaded) return loaded;
-    const z = offlinePack?.area.z ?? 13, [px,py] = world(latlng).map(v=>Math.floor(v*256*2**z));
-    const x = Math.floor(px/256), y = Math.floor(py/256);
-    const data = await tile(x,y,z,offlinePack,signal);
-    return data && terrainAt(data,px-x*256,py-y*256,pixelWidth({y,z},py-y*256));
+    const point = pointTile(latlng);
+    return point && point.sample(await point.load(signal));
   }
   async function mosaic(bounds,ll,signal) {
     const [w,n,e,s] = bounds, pack = offlinePack;
@@ -178,5 +188,5 @@ const sunOverlay = (() => {
       activity();
     }
   }
-  return {draw,clear,pointTerrain,day,reading};
+  return {draw,clear,pointTile,pointTerrain,day,reading};
 })();

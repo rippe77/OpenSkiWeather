@@ -56,6 +56,8 @@ After a cacheable image is visible, `imagery.js` works outward through the selec
 
 ## Storage and request budgets
 
+The [point readout](dist/inspection.js) uses the visible terrain sample when available. Otherwise it shares the decoded Terrarium tile cache with [sun analysis](dist/sun-overlay.js). A tap starts the lookup immediately. Hover waits 200 ms on a new tile. One download serves all pixels in that tile, and a late response cannot update a different selection. Offline reads use the pack's zoom and tile blobs. Elevation adds no forecast fields or weather requests.
+
 | Store | Contents and lifetime |
 | --- | --- |
 | Memory in [weather-cache.js](dist/weather-cache.js) | Up to 600 recent sample entries plus in-flight request sharing |
