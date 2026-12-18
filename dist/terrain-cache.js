@@ -29,10 +29,11 @@ const terrainCache = (() => {
 
   // Limit requests per origin, including requests queued by a moving map.
   const queues = new Map();
+  const surveys = new Set(['https://datacube.services.geo.ca', 'https://idt2-geoserver.regione.veneto.it']);
   async function schedule(origin, signal, run) {
     if (!queues.has(origin)) queues.set(origin, { active: 0, waiting: [], next: 0 });
     const q = queues.get(origin);
-    if (q.active >= 6) await new Promise(resolve => q.waiting.push(resolve));
+    if (q.active >= (surveys.has(origin) ? 2 : 6)) await new Promise(resolve => q.waiting.push(resolve));
     q.active++;
     try {
       signal.throwIfAborted();
@@ -56,8 +57,8 @@ const terrainCache = (() => {
       const controller = new AbortController();
       const stop = () => controller.abort();
       signal.addEventListener('abort', stop, { once: true });
-      const regional = origin === 'https://tiles.mapterhorn.com';
-      const timer = setTimeout(stop, regional ? 4500 : 10000);
+      const regional = origin === 'https://tiles.mapterhorn.com' || surveys.has(origin);
+      const timer = setTimeout(stop, surveys.has(origin) ? 8000 : regional ? 4500 : 10000);
       try {
         // Use the browser HTTP cache's validators where CORS disallows
         // explicit headers. A conditional 304 keeps the original bytes.
@@ -89,11 +90,13 @@ const terrainCache = (() => {
         }
         else if (response.status === 404 && source.optional) {
           decoded = { blob: null, value: null };
-          ttl = Math.min(ttl, 6 * 3600000);
         } else {
           if (!response.ok) throw Error('Elevation tile unavailable');
           decoded = await decode(await response.blob());
         }
+        // A successful survey response may contain only NoData. Keep its
+        // negative entry as briefly as a missing tile at the survey edge.
+        if (decoded.blob === null) ttl = Math.min(ttl, 6 * 3600000);
         controller.signal.throwIfAborted();
         if (/no-store|no-cache/i.test(control) || !ttl) return decoded.value;
         const row = {

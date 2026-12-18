@@ -1,7 +1,7 @@
 'use strict';
 // Install after the first online visit. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-44';
+const version = 'luode-shell-45';
 const assets = [
   './',
   'openskiweather.svg',
@@ -17,9 +17,11 @@ const assets = [
   'vendor/icons.svg',
   'device-store.js?v=43',
   'terrain.js?v=37',
-  'terrain-cache.js?v=44',
+  'terrain-cache.js?v=45',
   'terrain-coverage.js?v=44',
-  'terrain-data.js?v=44',
+  'survey-coverage.js?v=45',
+  'terrain-surveys.js?v=45',
+  'terrain-data.js?v=45',
   'inspection.js?v=37',
   'model-runs.js?v=34',
   'weather-cache.js?v=38',
@@ -43,7 +45,7 @@ const assets = [
   'satellite-worker.js?v=42',
   'satellite-pack.js?v=42',
   'map-link.js?v=44',
-  'map.js?v=44',
+  'map.js?v=45',
   'forecast.js?v=34',
   'history.js?v=10',
   'history-map.js?v=23',

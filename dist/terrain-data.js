@@ -7,7 +7,8 @@ const terrainData = (() => {
   const labels = {
     dem1a: 'GSI DEM1A', dem5a: 'GSI DEM5A', dem5b: 'GSI DEM5B', dem5c: 'GSI DEM5C',
     dem: 'GSI DEM10B', ign: 'IGN RGE ALTI', dtm: 'Kartverket DTM', global: 'Mapzen',
-    mapterhorn: 'Mapterhorn',
+    mapterhorn: 'Mapterhorn', hrdem: 'NRCan HRDEM 1 m',
+    veneto2: 'Veneto DTM 2 m', veneto5: 'Veneto DTM 5 m',
   };
   // An archive covers many valleys. Its maximum only bounds the search.
   // A 512 px tile at zoom n matches four 256 px tiles at zoom n+1.
@@ -28,7 +29,8 @@ const terrainData = (() => {
       if ((lat >= 30 && lat <= 35.9 && lng >= 129 && lng <= 141.2) ||
           (lat >= 35 && lat <= 41.7 && lng >= 135 && lng <= 142.1) ||
           (lat >= 41.3 && lat <= 45.6 && lng >= 139 && lng <= 146.2)) {
-        if (zoom >= 15) list.push(['dem1a', 17], ['dem5a', 15], ['dem5b', 15], ['dem5c', 15]);
+        if (zoom >= 13) list.push(['dem1a', 17], ['dem5a', 15]);
+        if (zoom >= 15) list.push(['dem5b', 15], ['dem5c', 15]);
         list.push(['dem', 14]);
       } else if (zoom >= 14 && ((lat >= 43.6 && lat <= 46.5 && lng >= 5 && lng <= 7.8) ||
                  (lat >= 42.3 && lat <= 43.3 && lng >= -1.9 && lng <= 3.2))) {
@@ -39,6 +41,7 @@ const terrainData = (() => {
         list.push(['dtm', 16]);
       }
     }
+    list.push(...terrainSurveys.candidates(lat,lng,zoom));
     if (zoom >= 13) {
       const top = Math.min(zoom, regionalZoom(lat,lng));
       for (let level = top; level >= 14; level--) list.push(['mapterhorn', level]);
@@ -58,6 +61,7 @@ const terrainData = (() => {
     if (name.startsWith('dem')) return 'https://cyberjapandata.gsi.go.jp/xyz/' + name + '_png/' + path;
     const n = 2 ** z;
     const bbox = [x, n-y-1, x+1, n-y].map(v => ((v/n - 0.5) * 40075016.68557849).toFixed(5)).join(',');
+    if (name.startsWith('veneto')) return terrainSurveys.veneto(name,bbox);
     if (name === 'ign') return 'https://data.geopf.fr/wms-r?' + new URLSearchParams({
       SERVICE: 'WMS', VERSION: '1.3.0', REQUEST: 'GetMap', LAYERS: 'ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES',
       STYLES: '', CRS: 'EPSG:3857', BBOX: bbox, WIDTH: 256, HEIGHT: 256, FORMAT: 'image/x-bil;bits=32',
@@ -88,6 +92,7 @@ const terrainData = (() => {
       const ctx = canvas(side);
       ctx.drawImage(bitmap, 0, 0);
       const rgba = ctx.getImageData(0, 0, side, side).data;
+      if (side === 768) return { heights: terrainSurveys.venetoHeights(rgba) };
       if (side !== size) return { heights: terrainHeights(rgba) };
       return { heights: gsi ? gsiHeights(rgba) : terrainHeights(rgba), blob: gsi ? null : blob, gsi: gsi ? blob : null };
     } finally { bitmap.close(); }
@@ -110,9 +115,12 @@ const terrainData = (() => {
     return new Promise((ok, fail) => ctx.canvas.toBlob(blob => blob ? ok(blob) : fail(Error('PNG failed'))));
   }
   let tiffLibrary;
-  async function grid(name, blob) {
+  async function grid(name, blob, survey) {
     let heights, missing;
-    if (name === 'ign') {
+    if (name.startsWith('veneto')) {
+      if (blob.type !== 'image/png') throw Error('Expected lossless Veneto terrain');
+      ({ heights } = await decodeImage(blob, false, 768));
+    } else if (name === 'ign') {
       if (blob.size !== length * 4) throw Error('Invalid elevation grid');
       const bytes = new DataView(await blob.arrayBuffer());
       heights = Float32Array.from({ length }, (_, i) => bytes.getFloat32(4*i, true));
@@ -127,21 +135,26 @@ const terrainData = (() => {
       await tiffLibrary;
       const tiff = await GeoTIFF.fromArrayBuffer(await blob.arrayBuffer());
       const image = await tiff.getImage();
-      if (image.getWidth() !== size || image.getHeight() !== size || image.getSamplesPerPixel() !== 1)
+      if (survey) survey.validate(image);
+      if ((!survey && (image.getWidth() !== size || image.getHeight() !== size)) || image.getSamplesPerPixel() !== 1)
         throw Error('Invalid elevation grid');
       missing = image.getGDALNoData();
       heights = await image.readRasters({ interleave: true });
     }
     for (let i = 0; i < heights.length; i++) {
       const value = heights[i];
-      heights[i] = value === missing || value < -500 || value > 9000 ? NaN : Math.round(value * 256) / 256;
+      if (value === missing || value < -500 || value > 9000) heights[i] = NaN;
     }
+    if (survey) heights = survey.sample(heights);
+    if (!heights.some(Number.isFinite)) return { blob: null, value: null };
+    for (let i=0; i<length; i++) heights[i] = Math.round(heights[i]*256)/256;
     const value = { heights };
     value.blob = await png(value);
     return { blob: value.blob, value };
   }
   function source(name, z, x, y) {
     const gsi = name.startsWith('dem');
+    const survey = name === 'hrdem' ? terrainSurveys.canada(x,y) : null;
     const restore = async blob => {
       if (name !== 'mapterhorn') return decodeImage(blob, gsi);
       // Lossy recompression changes the height encoded in each RGB triplet.
@@ -150,10 +163,11 @@ const terrainData = (() => {
       return decodeImage(blob, false, 512);
     };
     return {
-      key: [name,z,x,y].join('/'), optional: name !== 'global', url: address(name,z,x,y), restore,
+      key: [name,z,x,y].join('/'), optional: name !== 'global', url: survey?.url ?? address(name,z,x,y), restore,
       async decode(blob) {
         if (!blob.size || blob.size > 2 * 1048576) throw Error('Invalid terrain tile');
-        return name === 'ign' || name === 'dtm' ? grid(name, blob) : { blob, value: await restore(blob) };
+        if (survey || name.startsWith('veneto') || name === 'ign' || name === 'dtm') return grid(name, blob, survey);
+        return { blob, value: await restore(blob) };
       },
     };
   }

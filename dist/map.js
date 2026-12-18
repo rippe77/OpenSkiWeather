@@ -65,6 +65,8 @@ const bases = {
 const demCredit =
   'DEM: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen</a>' +
   ' · <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a>' +
+  ' · <a href="https://open.canada.ca/data/en/dataset/0fe65119-e96e-4a57-8bfe-9d9245fba06b" target="_blank" rel="noopener">NRCan</a>' +
+  ' · <a href="https://idt2.regione.veneto.it/condizioni_utilizzo_geoportale/" target="_blank" rel="noopener">Veneto</a>' +
   ' · <a href="https://maps.gsi.go.jp/development/ichiran.html#dem" target="_blank" rel="noopener">GSI Japan</a>' +
   ' · <a href="https://geoservices.ign.fr/rgealti" target="_blank" rel="noopener">IGN</a>' +
   ' · <a href="https://www.kartverket.no/en/api-and-data/terms-of-use" target="_blank" rel="noopener">Kartverket</a>';

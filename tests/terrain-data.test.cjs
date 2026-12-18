@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const script = name => fs.readFileSync(__dirname + '/../dist/' + name + '.js', 'utf8');
-const layers = ['terrain', 'weather', 'terrain-coverage','terrain-data'].map(script).join('\n');
+const layers = ['terrain', 'weather', 'terrain-coverage', 'survey-coverage', 'terrain-surveys', 'terrain-data'].map(script).join('\n');
 const point = (lat, lng) => ({lat, lng, wrap() { return this; }});
 const solid = value => ({heights: new Float32Array(65536).fill(value)});
 const signal = () => new AbortController().signal;
@@ -39,12 +39,12 @@ test('A point crosses four tile boundaries, interpolates their centres and compu
 
 test('Zoom gates regional downloads and caps the fallback at the source zoom', async () => {
   const {calls, data} = fixture(() => solid(615));
-  for (const z of [11,12,14,15,16,17]) {
+  for (const z of [11,12,13,14,15,16,17]) {
     const factor = 2 ** (17-z);
     await data.get({z,x: Math.floor(116748/factor),y: Math.floor(48224/factor)});
   }
   assert.deepEqual(calls.map(r => r.key.split('/').slice(0,2).join('/')), [
-    'global/11','dem/12','dem/14','dem1a/15','dem1a/16','dem1a/17',
+    'global/11','dem/12','dem1a/13','dem1a/14','dem1a/15','dem1a/16','dem1a/17',
   ]);
   assert.match(calls.at(-1).url, /\/dem1a_png\/17\/116748\/48224.png$/);
   await data.get({z:17,x:60000,y:60000});
@@ -328,4 +328,110 @@ test('Recently used terrain cannot stay visible beyond 180 days without a succes
   advance(86400000);
   assert.equal(api.peek(src.key),undefined);
   assert.equal(await api.get(src,signal()),'2');
+});
+
+test('Canadian survey requests use the native 1 m terrain model only at close zooms and inside coverage',async()=>{
+  const {data,calls}=fixture(name=>name==='mapterhorn' ? wide(640) : solid(1778));
+  await data.get({x:11265,y:21950,z:16});
+  assert(!calls.some(req=>req.key.startsWith('hrdem/')));
+  const tile = data.point(point(50.963080,-118.118999));
+  const result = tile.sample(await tile.load(signal()));
+  assert.equal(result.source,'NRCan HRDEM 1 m');
+  assert.equal(calls.at(-1).key,'hrdem/17/22530/43901');
+  const url = new URL(calls.at(-1).url);
+  assert.equal(url.host,'datacube.services.geo.ca');
+  assert.equal(url.searchParams.get('identifier'),'dtm');
+  assert.equal(url.searchParams.get('GridOffsets'),'1,-1');
+  // Independently projected with GDAL / PROJ, including the CSRS datum shift.
+  assert.equal(url.searchParams.get('boundingbox'),'-1577391.5,507224.5,-1577142.5,507473.5,urn:ogc:def:crs:EPSG::3979');
+  await data.get({x:22530,y:43901,z:17});
+  assert.equal(calls.at(-1).url,url.href);
+  for (const [lat,lon] of [[51.089416,-115.764803],[39.62,-106.373],[67.78,24.86]]) {
+    await data.point(point(lat,lon)).load(signal());
+    assert(!calls.at(-1).key.startsWith('hrdem/'));
+  }
+  const sparse = fixture(name=>name==='hrdem' ? null : wide(1281));
+  const whistler = sparse.data.point(point(50.088825,-122.941913));
+  assert.equal(whistler.sample(await whistler.load(signal())).source,'Mapterhorn');
+  assert.match(sparse.calls[0].key,/^hrdem\//);
+});
+
+const surveys = vm.runInNewContext(layers+'\nterrainSurveys',{
+  L:{GridLayer:{extend(){}}}, weatherCache:{lifetime:3600000}, URLSearchParams,
+});
+test('Canada Atlas Lambert grid is validated before resampling and gaps stay missing',()=>{
+  const grid=surveys.canada(22530,43901);
+  const image={
+    getOrigin:()=>[-1577392,507474],getResolution:()=>[1,-1],
+    getSampleFormat:()=>3,getBitsPerSample:()=>32,
+    getWidth:()=>250,getHeight:()=>250,getGeoKeys:()=>({ProjectedCSTypeGeoKey:3979}),
+  };
+  grid.validate(image);
+  assert.throws(()=>grid.validate({...image,getOrigin:()=>[-1577392,507475]}),/HRDEM/);
+  assert.throws(()=>grid.validate({...image,getResolution:()=>[2,-2]}),/HRDEM/);
+  assert.throws(()=>grid.validate({...image,getSampleFormat:()=>1}),/HRDEM/);
+  const east=Float32Array.from({length:250**2},(_,i)=>i%250);
+  const north=Float32Array.from(east,(_,i)=>Math.floor(i/250));
+  const i=128*256+128;
+  assert(Math.abs(grid.sample(east)[i]-124.91157)<0.005);
+  assert(Math.abs(grid.sample(north)[i]-124.73376)<0.005);
+  east[124*250+124]=NaN;
+  assert(Number.isNaN(grid.sample(east)[i]));
+  assert(grid.sample(north).every(Number.isFinite));
+});
+
+test('Veneto uses the Cortina survey before the regional DTM and leaves other Alpine sources alone',async()=>{
+  const {calls,data}=fixture(name=>name==='veneto2'?null:name==='veneto5'?solid(1224):wide(2000));
+  const tile=data.point(point(46.538013,12.140773));
+  assert.equal(tile.sample(await tile.load(signal())).source,'Veneto DTM 5 m');
+  assert.deepEqual(calls.map(r=>r.key.split('/').slice(0,2).join('/')),['veneto2/16','veneto5/15']);
+  const urls=calls.map(r=>new URL(r.url));
+  assert.equal(urls[0].host,'idt2-geoserver.regione.veneto.it');
+  assert.deepEqual(urls.map(url=>url.searchParams.get('layers')),['rv:DTM_2m_clip','rv:DTM_RV_5m_3003']);
+  for (const url of urls) {
+    assert.equal(url.searchParams.get('width'),'768');
+    assert.equal(url.searchParams.get('format'),'image/png');
+    assert.match(url.searchParams.get('sld_body'),/extended="true"/);
+  }
+  await assert.rejects(calls[0].decode(new Blob(['bad'],{type:'text/xml'})),/lossless/);
+  for(const [lat,lon] of [[46.6,11.83],[46.65,11.32],[47.13,10.26]]) {
+    await data.point(point(lat,lon)).load(signal());
+    assert.match(calls.at(-1).key,/^mapterhorn/);
+  }
+  assert.equal(surveys.candidates(46.54,12.14,14).length,0);
+});
+
+test('Veneto height codes are continuous, preserve the alpha mask and reject unrelated imagery',()=>{
+  const rgba=new Uint8ClampedArray(768*768*4);
+  function paint(i,r,g,b) {
+    for(let y=0;y<3;y++) for(let x=0;x<3;x++) rgba.set([r,g,b,255],(768*y+3*i+x)*4);
+  }
+  paint(0,2,0,0);
+  paint(1,5,254,0);
+  paint(2,5,255,1);
+  paint(3,8,255,255);
+  paint(4,85,0,103);
+  paint(5,11,0,255);
+  rgba[5*12+3]=0;
+  const heights=surveys.venetoHeights(rgba);
+  assert.equal(heights[0],0);
+  assert(Math.abs(heights[1]-44.824)<0.001 && Math.abs(heights[2]-45.176)<0.001);
+  assert.equal(heights[3],90);
+  assert(Math.abs(heights[4]-1241.824)<0.001);
+  assert(Number.isNaN(heights[5]));
+  paint(0,112,112,112);
+  assert.throws(()=>surveys.venetoHeights(rgba),/encoding/);
+});
+
+test('Empty survey rasters expire after six hours and give newly published heights a chance',async()=>{
+  let calls=0;
+  const {api,advance}=cache(async()=>{calls++;return new Response('tile')});
+  const source={...fixtureSource('blank'),optional:true,
+    decode:async blob=>calls===1?{blob:null,value:null}:{blob,value:'fresh'}};
+  assert.equal(await api.get(source,signal()),null);
+  advance(5*3600e3);
+  assert.equal(await api.get(source,signal()),null);
+  assert.equal(calls,1);
+  advance(3600e3);
+  assert.equal(await api.get(source,signal()),'fresh');
 });

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = ['terrain', 'terrain-coverage', 'terrain-data', 'weather', 'sun-overlay', 'inspection'].map(name =>
+const source = ['terrain', 'terrain-coverage', 'survey-coverage', 'terrain-surveys', 'terrain-data', 'weather', 'sun-overlay', 'inspection'].map(name =>
   fs.readFileSync(__dirname + '/../dist/' + name + '.js', 'utf8')).join('\n');
 const step = 360 / (256 * 2 ** 14);
 const point = (lng, pinned = false, z = 14) => ({

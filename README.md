@@ -132,22 +132,25 @@ Winter map saves space by compressing viewed Sentinel-2 colour blocks in the bac
 <details>
 <summary>Elevation sources and ski area coverage</summary>
 
-[Mapterhorn](https://mapterhorn.com/) combines public elevation surveys. The app uses its regional grids from zoom 13. It also reads national services directly in Japan (GSI from zoom 12), the French Alps and Pyrenees (IGN from zoom 14) and mainland Norway (Kartverket from zoom 14). [Mapzen](https://registry.opendata.aws/terrain-tiles/) supplies worldwide terrain. Where regional grids run out, global data may miss ridges, gullies and short steep sections.
+[Mapterhorn](https://mapterhorn.com/) combines public elevation surveys. The app uses its regional grids from zoom 13. It also reads surveys directly in Japan (GSI from zoom 12), the French Alps and Pyrenees (IGN from zoom 14), mainland Norway (Kartverket from zoom 14), the Veneto Alps (from zoom 15) and Canada (NRCan from zoom 17). A tap or hover checks the finest local grid independently of the camera zoom. [Mapzen](https://registry.opendata.aws/terrain-tiles/) supplies worldwide terrain. Where regional grids run out, global data may miss ridges, gullies and short steep sections.
 
 | Region | Nominal horizontal spacing of available sources |
 | --- | --- |
 | Finland | National Land Survey of Finland 2 m via GeoCubes and Mapterhorn, including Lapland and the eastern ski areas |
 | Sweden, Norway | Lantmäteriet and Kartverket 1 m where available on the mainland |
 | Iceland, Scotland | 10 m in Iceland, local 1 m surveys in Scotland |
-| Alps | Austria and Bavaria 1 m, Switzerland 0.5–2 m, France 0.5–5 m, northern Italy 2–10 m, Slovenia around 1 m |
+| Alps | Austria and Bavaria 1 m, Switzerland 0.5–2 m, France 0.5–5 m, Slovenia around 1 m |
+| Italy | Veneto DTM 2 m near Cortina from zoom 16, 5 m around Civetta and Marmolada from zoom 15. Other areas include Aosta 2 m, South Tyrol 2.5 m, Trentino 5 m and TINITALY 10 m |
 | Pyrenees | Spain 2 m with some 0.5 m surveys, France 0.5–5 m |
 | Central Europe and the Tatras | Slovakia 1 m, Poland 1–5 m, Czechia 5 m, parts of Romania 0.5 m |
-| USA, Canada | USGS 10 m and regional 1 m, Canadian HRDEM 2 m where available |
-| Japan | GSI 1, 5 or 10 m depending on survey coverage |
+| USA, Canada | USGS 10 m and regional 1 m. Canadian HRDEM 1 m at locations including Revelstoke, Fernie and Mont Tremblant, plus 2 m via Mapterhorn. Gaps remain on Whistler Blackcomb and around Banff |
+| Japan | GSI 1 m DEM1A where surveyed, including points at Niseko, Rusutsu and Hakuba. Zoom 13 and above tries the lidar surveys first. Other grids have 5 or 10 m spacing |
 | New Zealand, Australia | Regional 1 m in New Zealand, 5 m in Australia and 2 m in parts of Tasmania |
 | Elsewhere | Mapzen with variable source detail and a global Mapterhorn backup based on Copernicus GLO-30 |
 
 These are source grid spacings. The delivered pixel spacing depends on latitude, zoom and coverage. For example, a 512 px tile at provider zoom 14 near Levi samples the 2 m Finnish model about every 1.8 m. Interpolation adds no survey detail. Vertical error varies with source and terrain. Check the [coverage map](https://mapterhorn.com/coverage), [source licences](https://mapterhorn.com/attribution) and [provider register](DATA_SOURCES.md#maps-and-terrain).
+
+The Mapterhorn map covers its own archive. Direct surveys can be newer. Check the source beside a point height. Recently viewed fine terrain can be reused offline from the browsing cache. A saved area retains its own grid at up to zoom 14.
 
 </details>
 
