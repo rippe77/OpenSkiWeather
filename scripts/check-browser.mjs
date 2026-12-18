@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { checkWrappedLayer } from '../tests/layer-layout.browser.mjs';
 import { checkSatellitePicker } from '../tests/satellite-picker.browser.mjs';
 import { checkImageryCache } from '../tests/imagery-cache.browser.mjs';
+import { checkTopoMaps, checkLocalMapOffline } from '../tests/topo-maps.browser.mjs';
 
 const secret = randomBytes(32).toString('base64url');
 const key = createHmac('sha256', secret).update('OpenSkiWeather/invite/v1').digest('base64url');
@@ -775,6 +776,7 @@ async function check(browser, origin, width) {
   console.log(width + 'px · Protected assets passed. Checking map controls.');
   await checkMap(page, context, width);
   await checkImageryCache(page, await terrainFixture(page));
+  await checkTopoMaps(page, await terrainFixture(page),terrainPattern);
   await checkSatellitePicker(page, width);
   await checkBuild(page);
   console.log(width + 'px · Map controls and build checks passed. Checking persistent storage and provider filters.');
@@ -791,6 +793,7 @@ async function check(browser, origin, width) {
   });
   await page.reload();
   assert(await page.evaluate(() => !!navigator.serviceWorker.controller));
+  await checkLocalMapOffline(page,origin);
   const topo=await terrainFixture(page,'rgb(24,62,81)');
   const route='https://server.arcgisonline.com/**/World_Topo_Map/**';
   let requested=0;

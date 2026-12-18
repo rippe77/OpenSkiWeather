@@ -276,7 +276,9 @@ const liveCache = (() => {
     const list = await fetchList();
     if (Array.isArray(list)) {
       const at = Date.now(), blob = new Blob([JSON.stringify(list)]);
-      write(key,{at,expires:at+86400000,blob});
+      // Country outlines also gate saved basemap choices on an offline reload.
+      const ttl = file === 'regions.json' ? 180 * 86400000 : 86400000;
+      write(key,{at,expires:at+ttl,blob});
     }
     return list;
   }

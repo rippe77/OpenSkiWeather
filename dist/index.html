@@ -223,11 +223,11 @@
             >Basemap<select id="basemap">
               <option value="imagery">Satellite</option>
               <option value="sentinel" title="Sentinel-2 · 10 m">Winter map</option>
-              <option value="swiss" hidden>Swiss aerial</option>
-              <option value="swissTopo" hidden>Swiss topo</option>
               <option value="mono" selected>Monochrome</option>
               <option value="topo">Topographic</option>
+              <option value="opentopo">OpenTopoMap</option>
               <option value="relief">Shaded relief</option>
+              <optgroup id="localBasemaps" label="Local maps" hidden></optgroup>
             </select></label
           >
         </div>
@@ -1095,9 +1095,13 @@
         Satellite is Esri reference photography. Winter map automatically picks a snowy, well-lit
         Sentinel-2 image at 10 m resolution. Tap the date to browse captures or choose Latest or Best winter.
         The observation date is independent of the forecast. Clouds, terrain shadow, darkness and missing coverage
-        can hide snow. The automatic winter choice is an estimate. Swiss aerial and Swiss topo use ©swisstopo.
+        can hide snow. The automatic winter choice is an estimate. Swiss aerial, Swiss topo and Swiss Winter use ©swisstopo.
+        Swiss Winter is a seasonal map style. It does not show measured snow cover.
       </p>
-      <p>Maps © Esri and contributors · Leaflet · MapLibre · Lucide icons.</p>
+      <p>Choose OpenTopoMap or a regional map under Layers → Basemap. Local choices depend on the map view.
+        MML Topo, Plan IGN and GSI Japan may require a connection. MapAnt vegetation can be outdated.
+        Printed map elevations may use feet. Point readings use metres.</p>
+      <p>Monochrome, Topographic and Satellite © Esri and contributors · Leaflet · MapLibre · Lucide icons.</p>
     </dialog>
     <dialog id="localDialog" aria-labelledby="localTitle">
       <div class="pane-head"><h2 id="localTitle"></h2><button class="icon" aria-label="Close details" id="localClose"><i data-icon="x"></i></button></div>
@@ -1123,11 +1127,12 @@
     <script src="performance.js?v=50"></script>
     <script src="satellite-data.js?v=40"></script>
     <script src="satellite-cache.js?v=50"></script>
-    <script src="satellite.js?v=50"></script>
-    <script src="photo-tiles.js?v=50"></script>
+    <script src="satellite.js?v=51"></script>
+    <script src="topo-maps.js?v=51"></script>
+    <script src="photo-tiles.js?v=51"></script>
     <script src="map-link.js?v=44"></script>
     <script src="particles.js?v=50"></script>
-    <script src="map.js?v=50"></script>
+    <script src="map.js?v=51"></script>
     <script src="forecast.js?v=50"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=50"></script>
@@ -1139,19 +1144,19 @@
     <script src="model-chooser.js?v=30"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=27"></script>
-    <script src="layer-help.js?v=48"></script>
+    <script src="layer-help.js?v=51"></script>
     <script src="jma.js?v=10"></script>
     <script src="live-data.js?v=22"></script>
-    <script src="live-cache.js?v=50"></script>
+    <script src="live-cache.js?v=51"></script>
     <script src="local-maps.js?v=50"></script>
     <script src="observations.js?v=10"></script>
-    <script src="bulletins.js?v=10"></script>
-    <script src="live-panel.js?v=18"></script>
+    <script src="bulletins.js?v=51"></script>
+    <script src="live-panel.js?v=51"></script>
     <script src="imagery.js?v=38"></script>
     <script src="map-tools.js?v=40"></script>
     <script src="sun-overlay.js?v=37"></script>
     <script src="point-analysis.js?v=27"></script>
     <script src="browse-offline.js?v=50"></script>
-    <script src="app.js?v=50"></script>
+    <script src="app.js?v=51"></script>
   </body>
 </html>

@@ -2,9 +2,9 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync(__dirname + '/../dist/photo-tiles.js', 'utf8');
+const source = ['topo-maps.js','photo-tiles.js'].map(file=>fs.readFileSync(__dirname+'/../dist/'+file,'utf8')).join('\n');
 const day = 86400000;
-function setup(control='public, max-age=86400') {
+function setup(control='public, max-age=86400',extra={}) {
   const saved = new Map(), requests=[], paints=[];
   const deviceStore = {
     retention:180*day,
@@ -20,14 +20,14 @@ function setup(control='public, max-age=86400') {
     if (typeof code==='function') await code(url);
     if (!code) throw Error('Disconnected');
     return new Response('image'+requests.length,{status:typeof code==='function'?200:code,
-      headers:{'Content-Type':'image/png','Cache-Control':control}});
+      headers:{'Content-Type':'image/png','Cache-Control':control,...extra}});
   };
   const ctx={drawImage:(bitmap,...coords)=>paints.push([bitmap.data,...coords])};
   function open() {
-    const api=vm.runInNewContext(source+'\nphotoTiles',{
+    const api=vm.runInNewContext(source+'\nObject.assign(bases,topoMaps.bases);photoTiles',{
       L:{GridLayer:{extend:()=>class {}}},deviceStore,URL,AbortController,setTimeout,clearTimeout,
       Date:class extends Date {static now(){return now;}},navigator,fetch,
-      bases:{mono:['World_Street_Map',19],imagery:['World_Imagery',19],swiss:['swissimage',17]},sentinel:{isScene:()=>false},
+      bases:{mono:['World_Street_Map',19],imagery:['World_Imagery',19]},sentinel:{isScene:()=>false},
       TerrainSurface:class {
         createTile(pos,done) {
           if (backdrop) done(null,{data:'terrain'});
@@ -233,5 +233,52 @@ test('A rate limit pauses other Esri requests even when a parent preview is avai
   f.advance(60001);
   f.respond(200);
   assert.equal(await draw('imagery'),false);
+  assert.equal(f.requests.length,3);
+});
+
+test('Viewed regional maps retain separate credits, URLs, and offline images',async()=>{
+  const f=setup(), draw=f.open(), pos={z:15,x:17092,y:11656};
+  await draw('swissTopo',pos);
+  await draw('swisswinter',pos);
+  assert.equal(f.saved.size,2);
+  f.navigator.onLine=false;
+  await f.open()('swissTopo',pos);
+  assert.equal(f.paints.at(-1)[0],'image1');
+  await f.open()('swisswinter',pos);
+  assert.equal(f.paints.at(-1)[0],'image2');
+  assert.equal(f.requests.length,2);
+});
+
+test('Only eligible map responses enter the device cache, including absolute Expires and open Toporama',async()=>{
+  for (const [id,control,stored] of [['finland','no-store',0],['mapant','',1],['canada','',1],
+    ['canada','max-age=0',0],['canada','no-store',0],['japan','',0],['france','private, max-age=1200',0]]) {
+    const f=setup(control,id==='mapant'?{Expires:new Date(day).toUTCString()}:{});
+    const tiles={canada:[14,2595,5550],japan:[14,14593,6028],france:[14,8504,5832]};
+    const [z,x,y]=tiles[id] || [15,18642,7890];
+    await f.open()(id,{z,x,y});
+    assert.equal(f.saved.size,stored,id);
+    if (stored) {
+      f.navigator.onLine=false;
+      assert.equal(await f.open()(id,{z,x,y}),false);
+      f.advance(day+1);
+      assert.equal(await f.open()(id,{z,x,y}),'stale');
+    }
+  }
+});
+
+test('Community tile queues cap parallel downloads, cancel a pan and leave other providers responsive',async()=>{
+  const f=setup(), draw=f.open(), gate=Promise.withResolvers(), controller=new AbortController();
+  f.respond(url=>url.includes('opentopomap') ? gate.promise : null);
+  const a=draw('opentopo',{z:9,x:255,y:220});
+  const b=draw('opentopo',{z:9,x:256,y:220});
+  const c=draw('opentopo',{z:9,x:257,y:220},controller.signal);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.requests.length,2);
+  controller.abort();
+  await assert.rejects(c,{name:'AbortError'});
+  await draw('mono');
+  assert.equal(f.requests.length,3);
+  gate.resolve();
+  await Promise.all([a,b]);
   assert.equal(f.requests.length,3);
 });

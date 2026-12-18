@@ -7,7 +7,7 @@
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       typeof pointAnalysis === 'undefined' || typeof sunOverlay === 'undefined' ||
       typeof terrainCoverage === 'undefined' || typeof terrainData === 'undefined' || typeof terrainCache === 'undefined' || typeof deviceStore === 'undefined' ||
-      typeof photoTiles === 'undefined' || typeof scenes === 'undefined' || typeof sentinel === 'undefined' ||
+      typeof topoMaps === 'undefined' || typeof photoTiles === 'undefined' || !document.getElementById('localBasemaps') || typeof scenes === 'undefined' || typeof sentinel === 'undefined' ||
       typeof sceneCache === 'undefined' || !document.getElementById('sceneWinter') ||
       !sunOverlay.pointTile || !document.getElementById('readElevation') || !document.getElementById('readDem') ||
       typeof analysisQueue === 'undefined' || typeof deviceSpeed === 'undefined' || typeof modelRuns === 'undefined' ||
@@ -723,7 +723,8 @@ function init() {
   gridDetail.setup();
   skiMap.setup(mapLink.skiSetting);
   layerHelp.setup();
-  livePanel.setup();
+  prepareBasemaps();
+  livePanel.setup(refreshBasemaps);
   imageryMap.setup();
   modelChooser.setup(mapLink.initial?.params.get('m'));
   $('basemap').value = 'mono';
@@ -733,7 +734,7 @@ function init() {
     if (Object.hasOwn(bases, saved)) $('basemap').value = saved;
   } catch {}
   mapLink.restore();
-  baseLayer($('basemap').value);
+  baseLayer(updateBasemaps());
   if (mapLink.initial) syncTerrain();
   skiMap.refresh();
   imageryMap.sync();

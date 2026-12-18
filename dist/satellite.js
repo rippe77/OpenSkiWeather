@@ -204,11 +204,6 @@ const scenes = (() => {
   }
   function viewport(force=false,pass=null) {
     const pos=position();
-    const inSwiss=pos[0]>=45.8 && pos[0]<=47.82 && pos[1]>=5.94 && pos[1]<=10.5;
-    for (const id of ['swiss','swissTopo']) {
-      const option=$('basemap').querySelector('[value="'+id+'"]');
-      option.hidden=!inSwiss && $('basemap').value!==id;
-    }
     if (!mode) return;
     if (scale()<10 || pos[0]>84 || pos[0]<-56) {
       begin();

@@ -105,7 +105,7 @@ Both layers assume clear skies and use the solar angle at the centre of the view
 
 ## Terrain and ski maps
 
-Choose **Monochrome** (default) for roads, borders and place names under weather colours, **Topographic** for map detail, **Satellite** for ground imagery or **Shaded relief** for terrain with 100 m contours. Zoom, recenter on the pin, hide either side panel or use full screen. In **3D**, rotate the map, adjust **Tilt** and reset the bearing to north. Phones use a lighter 3D view. Switch back to 2D for faster panning on slower devices.
+Choose **Monochrome** (default) for roads, borders and place names under weather colours, **Topographic** for Esri cartography, **OpenTopoMap** for a worldwide contour map, **Satellite** for ground imagery or **Shaded relief** for terrain with 100 m contours. Zoom, recenter on the pin, hide either side panel or use full screen. In **3D**, rotate the map, adjust **Tilt** and reset the bearing to north. Phones use a lighter 3D view. Switch back to 2D for faster panning on slower devices.
 
 Open **Layers → Basemap → Winter map** at zoom 10 or closer. Each time you open the map it runs **Best winter** on Sentinel-2 imagery for the area. A shared link or offline view with a specific capture keeps that date when available. On a phone, tap the satellite date between the weather clock and the colour key. Tap again to fold the controls. Both clocks keep their own time. Opening either slider closes the other on a phone.
 
@@ -114,9 +114,22 @@ Open **Layers → Basemap → Winter map** at zoom 10 or closer. Each time you o
 - **Best winter** looks for a snowy, well-lit view in the two most recent local winter seasons. It checks up to four candidates for clouds, cloud shadow and snow or ice around the map centre. The selected scene can be months old. Check its date before interpreting the snow.
 - The arrows and slider browse the available captures in UTC. **Earlier** loads older dates. Shared links include the selected pass. Native colour pixels are 10 m. Zooming closer magnifies them. Clouds, terrain shadow, polar night and gaps in coverage can obscure the ground.
 
-The separate **Satellite** option keeps the high-detail Esri photography. Near Switzerland, **Swiss aerial** and **Swiss topo** offer swisstopo coverage where available. Coverage can end at the border.
+The separate **Satellite** option keeps the high-detail Esri photography.
 
 Winter map saves space by compressing viewed Sentinel-2 colour blocks in the background. The first download and the snow and cloud classifications stay unchanged. A cached view can have small colour differences. Older blocks are eligible when you view them again. If WebP encoding is unavailable, the browser keeps the original blocks.
+
+### Local basemaps
+
+Open **Layers → Basemap** at zoom 7 or closer. The **Local maps** section follows the map view independently of the forecast pin. Near a border you may see both countries. Choose a map manually. Leaving its area or zoom range restores the last global basemap. A local map can have gaps at the edge of coverage.
+
+| Location | Map choices |
+| --- | --- |
+| Finland | **MML Topo** at zoom 11+ uses the 2025 map series. **MapAnt** shows laser-derived orienteering detail with 2.5 m contours at close zooms. Vegetation and paths may be out of date. |
+| Mainland Norway | **Norway Topo** and the traditional **Norway Raster** |
+| Switzerland | **Swiss topo**, **Swiss aerial** and **Swiss Winter**. The winter colours do not show current snow conditions. |
+| France, Austria, South Tyrol, Spain | **Plan IGN**, **Austria**, **South Tyrol** and **IGN Spain**, each within its own area |
+| Japan | **GSI Japan** at zoom 9+, with Japanese labels |
+| Canada and USA | **Toporama** and **USGS Topo**. Check the printed units on the US map. The app's own elevations remain in metres. |
 
 ![The Nants piste in 3D with slope bands, lifts and a point card reporting 36.4 degrees, south aspect and 1,644 m elevation](docs/screenshots/nants-3d.webp)
 
@@ -263,7 +276,7 @@ Choose **Compare forecasts · 24 h lead** for temperature, wind or gusts. The ap
 
 ## Offline on a phone
 
-After your first online visit, open **Offline** and look for **Offline startup available**. You can pan, zoom and switch between previously viewed Esri and Swiss basemaps without a connection. The app looks for the selected map at the current zoom first. It can crop a coarser tile or combine smaller, more detailed tiles from the same map. Where images are missing, the app uses cached shaded relief if available. Areas you have never viewed can be blank. On reconnect, the map fills gaps and replaces previews with the requested detail.
+After your first online visit, open **Offline** and look for **Offline startup available**. You can pan, zoom and switch between previously viewed basemaps when the provider allows caching. Plan on having a connection for MML Topo, Plan IGN and GSI Japan. Hosted basemaps are excluded from saved area downloads. The app looks for the selected map at the current zoom first. It can crop a coarser tile or combine smaller, more detailed tiles from the same map. Where images are missing, the app uses cached shaded relief if available. Areas you have never viewed can be blank. On reconnect, the map fills gaps and replaces previews with the requested detail.
 
 Reopening the app offline restores the last map position, forecast pin, model and layers saved in this browser. Offline startup restores the selected basemap from this browser’s cache. Previously viewed Sentinel-2 dates can reopen from this browser's cache if the matching image blocks are still available. Other dates or zoom levels can have gaps.
 
@@ -285,10 +298,10 @@ For a home-screen shortcut, use your browser’s install or **Add to Home Screen
 
 Open **API** to inspect the last 24 hours in this browser.
 
-- **Requests** shows attempts, successes and errors. Select a source such as Open-Meteo, RainViewer or FMI. **Errors only** shows up to 20 recent failures for that source. The list includes weather images, station feeds, searches and bulletins. Sentinel-2 searches and image requests are included. Esri, Swiss, terrain and ski tiles are excluded.
+- **Requests** shows attempts, successes and errors. Select a source such as Open-Meteo, RainViewer or FMI. **Errors only** shows up to 20 recent failures for that source. The list includes weather images, station feeds, searches and bulletins. Sentinel-2 searches and image requests are included. Hosted basemap, terrain and ski tiles are excluded.
 - **Cache** shows reuse on the last base grid, storage by model and live data reused from memory and disk during this page visit. The browser keeps up to 600 recent weather points in memory and keeps up to 24,000 entries across models on disk as space permits. For a named forecast model, look here for the run time and the next check in UTC.
 - **Cache → On this device** shows estimated site storage, the shared cache size and its current limit. Maps, terrain, ski data and Sentinel-2 share one pool. Space used by forecasts and live data adjusts with demand. The cache grows as you browse, up to **8 GiB** or **30% of the browser's site quota**, whichever is smaller. Limited headroom lowers the limit further. The app allocates nothing in advance. It removes the least recently used map entries first and keeps saved areas out of automatic cleanup. Shared files can appear in more than one category.
-- Browsed maps, terrain, ski data and dated satellite images can stay for **up to 180 days**. Reading an entry does not extend its lifetime. Earlier provider freshness deadlines still trigger checks. On a slow connection, **Cached map** indicates a previously viewed tile or a less detailed version. Only the current view requests Esri and Swiss tiles. Their temporary cache stays separate from saved areas. Clearing site data removes these images. Forecasts, radar and observations keep their shorter lifetimes.
+- Browsed maps, terrain, ski data and dated satellite images can stay for **up to 180 days**. Reading an entry does not extend its lifetime. Earlier provider freshness deadlines still trigger checks. On a slow connection, **Cached map** indicates a previously viewed tile or a less detailed version. Only the current view requests hosted basemap tiles. Their temporary cache stays separate from saved areas. Clearing site data removes these images. Forecasts, radar and observations keep their shorter lifetimes.
 - **Quota** estimates Open-Meteo weather calls remaining over the last minute, hour and day. Other providers have their own limits.
 - **Performance** runs two independent tests on synthetic terrain in the background. **Sun & shade** and **Sun exposure** use the fastest verified daylight engine available among JavaScript, WebAssembly, WebGPU and WebGL2. You can override this choice for the current page. **Contours** automatically uses WebAssembly if every pixel matches JavaScript and it is over 10% faster. The tab keeps both rankings for up to 24 hours. **Run test** repeats both comparisons.
 

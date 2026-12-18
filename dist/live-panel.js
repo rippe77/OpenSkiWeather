@@ -707,13 +707,14 @@ const livePanel = (() => {
     mode = 'maps';
     picked = false;
   }
-  function setup() {
+  function setup(onRegionsReady) {
     if (offlineMode) return;
     reports
       .setup()
       .catch(() => {})
       .finally(() => {
         ready = true;
+        onRegionsReady();
         if (group === 'live' && !pastMap) renderLayers();
         else render();
         updateBulletin(place);

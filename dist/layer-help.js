@@ -138,7 +138,7 @@ const layerHelp = (() => {
     for (const [el, id, title] of [['fresh','fresh','Past 24h snowfall'],['nextSnow','future','Next 24h snowfall']])
       pointTip($(el).parentElement, id, title);
     const controls = {
-      basemap: 'Choose a background map. Satellite is reference photography. The Live tab shows recent weather imagery.',
+      basemap: 'Choose a background map. Local maps appear near their coverage. Leaving it restores your last global map. Satellite is reference photography. Live shows recent weather imagery.',
       opacity: 'Blend the active layer with the map beneath it.',
       gridMin: 'Find the lowest model sample in this map view.',
       gridMax: 'Find the highest model sample in this map view.',

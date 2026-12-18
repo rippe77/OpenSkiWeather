@@ -18,13 +18,18 @@ const photoTiles = (() => {
     memory.set(key,record);
     return {blob:record.blob,stale};
   }
-  function lifetime(response,at) {
+  function lifetime(response,at,style) {
     const control = response.headers.get('cache-control') || '';
-    const seconds = Number(/(?:^|,)\s*max-age\s*=\s*"?(\d+)/i.exec(control)?.[1]);
+    if (/no-store|no-cache|private/i.test(control)) return 0;
+    const max = /(?:^|,)\s*max-age\s*=\s*"?(\d+)/i.exec(control);
     const time = Date.parse(response.headers.get('date'));
     const age = Math.max(Number(response.headers.get('age') || 0),Number.isFinite(time)?(at-time)/1000:0);
-    if (/no-store|no-cache|private/i.test(control) || !(seconds>age)) return 0;
-    return at+Math.min(seconds-age,deviceStore.retention/1000)*1000;
+    // MapAnt provides an absolute Expires time. Toporama is open data,
+    // refreshed daily here only when the server omits all freshness hints.
+    const expiry = response.headers.get('expires');
+    const until = max ? at+(Number(max[1])-age)*1000 : expiry ? Date.parse(expiry) :
+      style==='canada' && !control ? at+86400000 : 0;
+    return until>at ? Math.min(until,at+deviceStore.retention) : 0;
   }
   function keep(key,entry) {
     const {blob}=entry;
@@ -40,12 +45,7 @@ const photoTiles = (() => {
   function address(key,{z,x,y}) {
     if (!Object.hasOwn(bases,key) || !bases[key][0] || ![x,y,z].every(Number.isInteger) ||
         z<0 || z>19 || x<0 || y<0 || x>=2**z || y>=2**z) throw Error('Invalid map tile');
-    if (key==='swiss' || key==='swissTopo') {
-      const n=2**z, lat=y=>Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI;
-      if ((x+1)*360/n-180 < 5.94 || x*360/n-180 > 10.5 || lat(y)<45.8 || lat(y+1)>47.82)
-        throw Error('Outside Switzerland');
-      return 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.'+bases[key][0]+'/default/current/3857/'+z+'/'+x+'/'+y+'.jpeg';
-    }
+    if (topoMaps.get(key)) return topoMaps.address(key,{z,x,y});
     // At close zooms Esri can otherwise return a successful grey placeholder.
     const query=key==='imagery' && z>=18 ? '?blankTile=false' : '';
     return 'https://server.arcgisonline.com/ArcGIS/rest/services/'+bases[key][0]+'/MapServer/tile/'+z+'/'+y+'/'+x+query;
@@ -62,13 +62,45 @@ const photoTiles = (() => {
       return {blob:row.blob,stale:true,id:row.id};
     }
   }
-  async function fetchTile(url,job) {
+  // Only network misses wait. Different map services have independent queues.
+  // A cancelled pan should never send the remaining view to the provider.
+  const pools=new Map();
+  async function fetchTile(url,job,style) {
     const {signal}=job.controller, host=new URL(url).hostname;
     const previous=await stored(url);
     signal.throwIfAborted();
     if (!navigator.onLine) throw Error('Basemap offline');
     if (previous && !previous.stale) return previous;
     job.previous=previous;
+    const limit=topoMaps.get(style)?.parallel || 6;
+    let pool=pools.get(host);
+    if (!pool) pools.set(host,pool={active:0,waiting:[]});
+    if (pool.active>=limit) {
+      await new Promise((resolve,reject)=>{
+        const cancel=()=>{
+          pool.waiting.splice(pool.waiting.indexOf(resume),1);
+          reject(signal.reason);
+        };
+        const resume=()=>{
+          signal.removeEventListener('abort',cancel);
+          resolve();
+        };
+        pool.waiting.push(resume);
+        signal.addEventListener('abort',cancel,{once:true});
+      });
+    } else pool.active++;
+    const timer=setTimeout(()=>job.controller.abort(),9000);
+    try {
+      signal.throwIfAborted();
+      return await download(url,job,style,host,previous);
+    } finally {
+      clearTimeout(timer);
+      if (pool.waiting.length) pool.waiting.shift()();
+      else pool.active--;
+    }
+  }
+  async function download(url,job,style,host,previous) {
+    const {signal}=job.controller;
     if (cooldown.get(host)>Date.now()) throw Error('Basemap paused');
     const at = Date.now();
     const response = await fetch(url,{signal,credentials:'omit',cache:previous?'no-cache':'default'});
@@ -77,7 +109,7 @@ const photoTiles = (() => {
       cooldown.set(host,Date.now()+Math.max(60000,+retry*1000 || Date.parse(retry)-Date.now() || 0));
     }
     const key='map/'+url;
-    const expires=lifetime(response,at);
+    const expires=lifetime(response,at,style);
     job.gap=response.status===404 && url.endsWith('?blankTile=false');
     if ((!response.ok && response.status<500) || (response.ok && !expires)) {
       job.refused=true;
@@ -121,7 +153,8 @@ const photoTiles = (() => {
   }
   // Crop only a parent of this exact provider, style and location.
   async function parent(key,{z,x,y},depth=2,keys,signal) {
-    for (let d=1;d<=depth && d<=z;d++) {
+    const min=topoMaps.get(key)?.min || 0;
+    for (let d=1;d<=depth && z-d>=min;d++) {
       signal?.throwIfAborted();
       const n=2**d;
       const url=address(key,{z:z-d,x:Math.floor(x/n),y:Math.floor(y/n)});
@@ -144,7 +177,7 @@ const photoTiles = (() => {
         if (parts.some(p=>p.quadrant===quadrant && p.side===128)) continue;
         let url;
         try { url=address(key,{z:level,x:x*n+col,y:y*n+row}); }
-        catch { continue; } // A finer Swiss tile can be outside coverage.
+        catch { continue; } // A finer regional tile can be outside coverage.
         const hit=local(url,keys);
         if (hit) candidates.push(Promise.resolve(hit).then(item=>item &&
           {...item,quadrant,side,left:col*side,top:row*side}));
@@ -212,10 +245,8 @@ const photoTiles = (() => {
     let job=pending.get(url);
     if (!job) {
       const controller = new AbortController();
-      const timer=setTimeout(()=>controller.abort(),9000);
       job={controller,users:0};
-      job.task=fetchTile(url,job).finally(()=>{
-        clearTimeout(timer);
+      job.task=fetchTile(url,job,key).finally(()=>{
         if (pending.get(url)===job) pending.delete(url);
       });
       pending.set(url,job);

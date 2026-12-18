@@ -295,5 +295,5 @@ const regionalBulletins = (() => {
       (r) => r.geometry && ['Polygon', 'MultiPolygon'].includes(r.geometry.type) && activeAt(r.start, r.end),
     );
   }
-  return { country, setup, link, links, extras, levels, colors, contains, areas, time, activeAt, europe };
+  return { country, hasRegions:()=>regions.length>0, setup, link, links, extras, levels, colors, contains, areas, time, activeAt, europe };
 })();

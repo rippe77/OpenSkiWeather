@@ -1,7 +1,7 @@
 'use strict';
 // Install after the first online visit. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-50';
+const version = 'luode-shell-51';
 const assets = [
   './',
   'openskiweather.svg',
@@ -40,15 +40,16 @@ const assets = [
   'point-analysis.js?v=27',
   'satellite-data.js?v=40',
   'satellite-cache.js?v=50',
-  'satellite.js?v=50',
-  'photo-tiles.js?v=50',
+  'satellite.js?v=51',
+  'topo-maps.js?v=51',
+  'photo-tiles.js?v=51',
   'satellite-worker.js?v=50',
   'satellite-pack.js?v=42',
   'map-link.js?v=44',
   'particles.js?v=50',
   'terrain-worker.js?v=50',
   'contours.wasm?v=50',
-  'map.js?v=50',
+  'map.js?v=51',
   'forecast.js?v=50',
   'history.js?v=10',
   'history-map.js?v=50',
@@ -60,21 +61,21 @@ const assets = [
   'models.js?v=23',
   'model-chooser.js?v=30',
   'layer-support.js?v=27',
-  'layer-help.js?v=48',
+  'layer-help.js?v=51',
   'jma.js?v=10',
   'live-data.js?v=22',
-  'live-cache.js?v=50',
+  'live-cache.js?v=51',
   'local-maps.js?v=50',
   'observations.js?v=10',
-  'bulletins.js?v=10',
-  'live-panel.js?v=18',
+  'bulletins.js?v=51',
+  'live-panel.js?v=51',
   'radar-worker.js?v=50',
   'vendor/geotiff.js?v=10',
   'vendor/proj4.js?v=10',
   'imagery.js?v=38',
   'map-tools.js?v=40',
   'browse-offline.js?v=50',
-  'app.js?v=50',
+  'app.js?v=51',
 ];
 const absolute = (path) => new URL(path, self.registration.scope).href;
 const urls = new Set(assets.map(absolute));

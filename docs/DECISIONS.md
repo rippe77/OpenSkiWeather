@@ -40,6 +40,8 @@ Compress only the display colours of a viewed Sentinel-2 block. WebP at quality 
 
 Keep the chosen basemap through an outage, including after a reload. Use eligible viewed tiles from the same style across zoom levels. Fall back to local relief per missing tile so one gap cannot hide the entire satellite view. Restrict reuse to the temporary browser cache and keep acquisitions on demand. Check provider directives before using older data. The [tile tests](../tests/photo-tiles.test.cjs) cover cropping, mosaics, expiry and recovery.
 
+Offer regional maps only when the camera is in their area. The forecast pin can be far away. Use the existing Natural Earth outlines and check nearby points at close zooms for cross-border trips. Keep the choice manual and remember the previous global basemap. Never switch from one national provider to another without a selection. The Finnish WMTS returns successful but empty images outside each map series’ scale range. Request 1:250 000 at zoom 11, 1:100 000 at 12, 1:50 000 at 13–14 and the basic map at 15–16. Magnify the last level for closer views. See [coverage and address tests](../tests/topo-maps.test.cjs) and [browser checks](../tests/topo-maps.browser.mjs).
+
 ## Preserve detail across zoom levels
 
 Repeated timeline steps often have identical sample positions. Reuse geometry only while the projection, ordered coordinates, grid layout, coverage and missing base nodes match. A valid zero stays visible even next to missing data. Release previous frame buffers only after replacing them. Recheck history, changes in layer count, sample refinements and camera movement in the [optimization tests](../tests/optimizations.test.cjs).

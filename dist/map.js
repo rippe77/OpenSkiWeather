@@ -59,8 +59,7 @@ const bases = {
   topo: ['World_Topo_Map', 19],
   relief: [null, terrainData.maxZoom],
   sentinel: [null,14],
-  swiss: ['swissimage',17],
-  swissTopo: ['pixelkarte-farbe',17],
+  ...topoMaps.bases,
 };
 const demCredit =
   'DEM: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen</a>' +
@@ -91,8 +90,7 @@ const terrains = new Map(),
 function baseCredit(key) {
   if (key==='relief') return demCredit;
   if (sentinel.isScene(key)) return '<a href="https://dataspace.copernicus.eu/" target="_blank" rel="noopener">Modified Copernicus Sentinel data</a> · AWS';
-  if (key==='swiss' || key==='swissTopo')
-    return '<a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">©swisstopo</a>';
+  if (topoMaps.get(key)) return topoMaps.get(key).credit;
   return mapCredit;
 }
 const reliefKind = () => active.has('contours') ? 'hillshade' : 'relief';
@@ -108,6 +106,7 @@ function glBaseSource(key) {
     tiles: [baseUrl(key)],
     maxzoom: bases[key][1],
     tileSize: 256,
+    ...(topoMaps.get(key)?.bounds ? {bounds:topoMaps.get(key).bounds} : {}),
     attribution: baseCredit(key),
   };
 }
@@ -137,7 +136,49 @@ function switchGlBase(key) {
 function displayedBase() {
   return base?.options.key || 'relief';
 }
+// A regional option never selects itself. Keep the last global choice when
+// leaving its footprint, even after reopening a tab or restoring a shared map.
+let globalBase = 'mono';
+function prepareBasemaps() {
+  try {
+    const saved = sessionStorage.getItem('luode-global-base');
+    if (Object.hasOwn(bases,saved) && !topoMaps.get(saved)?.country) globalBase=saved;
+  } catch {}
+  // Allow the session / shared view to restore its id before filtering.
+  for (const [id,m] of topoMaps.entries)
+    if (m.country) $('localBasemaps').append(new Option(m.title,id));
+}
+function updateBasemaps() {
+  const menu=$('basemap'), group=$('localBasemaps'), key=menu.value;
+  const zoom=Math.round(glReady ? gl.getZoom()+1 : map.getZoom());
+  const view=glReady ? gl.getBounds() : map.getBounds();
+  const options=topoMaps.choices(zoom, localNet.center(), view, regionalBulletins, key);
+  // Remove unavailable options, including on mobile pickers that ignore hidden.
+  const signature=options.map(([id,disabled])=>id+Number(disabled)).join(',');
+  if (signature!==group.dataset.options) {
+    group.dataset.options=signature;
+    group.hidden=!options.length;
+    group.replaceChildren(...options.map(([id,disabled])=>{
+      const m=topoMaps.get(id);
+      const option=new Option(m.title+(disabled?' · zoom '+m.min+'+':''),id);
+      option.disabled=disabled;
+      return option;
+    }));
+  }
+  menu.value=topoMaps.get(key)?.country && !options.some(([id,disabled])=>key===id && !disabled)
+    ? globalBase : key;
+  return menu.value;
+}
+function refreshBasemaps() {
+  if (offlineMode || !base) return;
+  const before=$('basemap').value;
+  if (updateBasemaps()!==before) $('basemap').dispatchEvent(new Event('change'));
+}
 function baseLayer(k) {
+  if (!topoMaps.get(k)?.country) {
+    globalBase=k;
+    try { sessionStorage.setItem('luode-global-base',k); } catch {}
+  }
   scenes.change(k);
   if (!sentinel.isScene(k)) showBase(k);
   else if (!base || sentinel.isScene(base.options.key) || !navigator.onLine) showBase('relief');
@@ -625,6 +666,7 @@ function startMove() {
 }
 function viewportChange() {
   if (layer === 'contours') renderLegend();
+  refreshBasemaps();
   scenes.viewport();
   rememberView();
   movingMap = false;
