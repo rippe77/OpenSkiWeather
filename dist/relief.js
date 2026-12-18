@@ -2,7 +2,7 @@
 // Reuse decoded tiles across pans, zooms and switches between 2D and 3D.
 // A tile costs 256 KiB. Discard old entries at about 24 MiB.
 const reliefTiles = new Map();
-function readReliefTile(url, dem, monochrome = false) {
+function readReliefTile(url, monochrome = false) {
   const prior = reliefTiles.get(url);
   if (prior) {
     reliefTiles.delete(url);
@@ -30,18 +30,14 @@ function readReliefTile(url, dem, monochrome = false) {
         const ctx = tile.getContext('2d', { willReadFrequently: true });
         ctx.drawImage(image, 0, 0, 256, 256);
         const data = ctx.getImageData(0, 0, 256, 256).data;
-        if (!dem) {
-          // Convert the street tiles once, before caching and applying terrain overlays.
-          if (monochrome) {
-            for (let i = 0; i < data.length; i += 4) {
-              const gray = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-              data[i] = data[i + 1] = data[i + 2] = (gray * 0.9 + 12.75) * 0.94;
-            }
+        // Convert the street tiles once, before caching and applying terrain overlays.
+        if (monochrome) {
+          for (let i = 0; i < data.length; i += 4) {
+            const gray = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+            data[i] = data[i + 1] = data[i + 2] = (gray * 0.9 + 12.75) * 0.94;
           }
-          finish(data);
-          return;
         }
-        finish(terrainHeights(data));
+        finish(data);
       } catch {
         finish(null);
       }
@@ -185,7 +181,7 @@ class ReliefView {
     const token = ++this.serial,
       key = $('basemap').value;
     const valid = () => token === this.serial && relief === this;
-    const z = Math.min(bases[key][1], 14, map.getZoom()),
+    const z = Math.min(bases[key][1], 17, map.getZoom()),
       tiles = 2 ** z;
     const center = map.project(map.getCenter(), z);
     const span = (light3D ? 440 : 640) / 2 ** (map.getZoom() - z);
@@ -234,7 +230,7 @@ class ReliefView {
         for (const dem of sources) {
           const id = (dem ? 'h' : 'c') + x + '/' + y;
           if (ready.has(id)) continue;
-          const url = L.Util.template(dem ? terrainURL : baseUrl(key), address);
+          const url = dem ? address : L.Util.template(baseUrl(key), address);
           jobs.push({ url, dem, x, y, id, priority: (near ? 0 : 10) + distance + (dem ? 0 : 0.45), near });
         }
       }
@@ -276,7 +272,9 @@ class ReliefView {
     const next = async () => {
       while (jobs.length && valid()) {
         const { url, dem, x, y, id, near } = jobs.shift();
-        const data = await readReliefTile(url, dem, key === 'mono');
+        const data = dem
+          ? await terrainData.get(url).then(tile => tile.heights, () => null)
+          : await readReliefTile(url, key === 'mono');
         if (!valid()) return;
         if (data) {
           const stride = dem ? 256 : 1024,

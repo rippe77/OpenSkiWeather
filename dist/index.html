@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=36" />
+    <link rel="stylesheet" href="style.css?v=37" />
   </head>
   <body>
     <header>
@@ -111,8 +111,8 @@
             <span id="readCoords"></span
             ><button type="button" id="readClose" aria-label="Close point readings" hidden>×</button>
           </div>
-          <div class="read-elevation" title="Terrain height above sea level · Mapzen">
-            <span>Elevation</span><strong id="readElevation">—</strong>
+          <div class="read-elevation" title="Terrain height above sea level">
+            <span>Elevation<small id="readDem"></small></span><strong id="readElevation">—</strong>
           </div>
           <div id="readSki" hidden>
             <b id="readSkiName"></b>
@@ -590,6 +590,23 @@
                 <div id="modelCounts"></div>
               </details>
             </div>
+            <div class="api-cache">
+              <div class="api-heading">
+                <h3>Terrain</h3>
+                <strong id="terrainHits"></strong>
+              </div>
+              <p id="terrainStorage" class="api-hint"></p>
+              <label class="api-heading">Cache limit
+                <select id="terrainLimit">
+                  <option value="100">100 MiB</option>
+                  <option value="250" selected>250 MiB</option>
+                  <option value="500">500 MiB</option>
+                  <option value="1024">1 GiB</option>
+                </select>
+              </label>
+              <p class="api-hint">Up to 90 days before rechecking. The limit adjusts to available
+                browser storage. Saved offline areas stay separate.</p>
+            </div>
             <h3>Live data · this page</h3>
             <p class="api-hint">Reused images and regional data. Memory includes shared downloads.</p>
             <div id="liveHits"></div>
@@ -992,6 +1009,12 @@
           >elevation sources</a
         >. Slope shading starts at 30°. Aspect shows downhill direction from 5°. Resolution varies regionally
         and with zoom. Terrain is exaggerated vertically by 15% in 3D. Slope angles use unscaled elevation.
+        Point heights use the nearest four grid samples. Detailed maps and points may use
+        adapted elevation tiles from the
+        <a href="https://maps.gsi.go.jp/development/ichiran.html#dem" target="_blank" rel="noopener">Geospatial Information Authority of Japan</a>,
+        <a href="https://geoservices.ign.fr/rgealti" target="_blank" rel="noopener">IGN France · RGE ALTI</a>
+        or the <a href="https://www.kartverket.no/en/api-and-data/terms-of-use" target="_blank" rel="noopener">Norwegian Mapping Authority · Kartverket</a>
+        (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
         Satellite imagery is a reference basemap.
       </p>
       <p>Maps © Esri and contributors · Leaflet · MapLibre · Lucide icons.</p>
@@ -1001,24 +1024,26 @@
       <div id="localBody"></div>
     </dialog>
     <script src="vendor/leaflet.js"></script>
-    <script src="terrain.js?v=36"></script>
-    <script src="inspection.js?v=36"></script>
+    <script src="terrain.js?v=37"></script>
+    <script src="terrain-cache.js?v=37"></script>
+    <script src="terrain-data.js?v=37"></script>
+    <script src="inspection.js?v=37"></script>
     <script src="model-runs.js?v=34"></script>
     <script src="weather-cache.js?v=34"></script>
     <script src="weather.js?v=35"></script>
     <script src="models.js?v=23"></script>
-    <script src="api-monitor.js?v=33"></script>
-    <script src="relief.js?v=36"></script>
+    <script src="api-monitor.js?v=37"></script>
+    <script src="relief.js?v=37"></script>
     <script src="analysis-core.js?v=27"></script>
     <script src="mountain-sun.js?v=30"></script>
     <script src="analysis-queue.js?v=35"></script>
     <script src="performance.js?v=31"></script>
     <script src="map-link.js?v=30"></script>
-    <script src="map.js?v=36"></script>
+    <script src="map.js?v=37"></script>
     <script src="forecast.js?v=34"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=23"></script>
-    <script src="offline.js?v=27"></script>
+    <script src="offline.js?v=37"></script>
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=34"></script>
     <script src="ski-data.js?v=19"></script>
@@ -1036,8 +1061,8 @@
     <script src="live-panel.js?v=18"></script>
     <script src="imagery.js?v=26"></script>
     <script src="map-tools.js?v=19"></script>
-    <script src="sun-overlay.js?v=36"></script>
+    <script src="sun-overlay.js?v=37"></script>
     <script src="point-analysis.js?v=27"></script>
-    <script src="app.js?v=36"></script>
+    <script src="app.js?v=37"></script>
   </body>
 </html>

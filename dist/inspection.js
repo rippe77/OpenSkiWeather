@@ -107,11 +107,17 @@ function cancelElevation() {
 
 function inspectionElevation(target, terrain) {
   // Never substitute the coarser forecast cell's elevation for this pixel.
-  const tile = terrain ? null : sunOverlay.pointTile(target.latlng);
+  const tile = sunOverlay.pointTile(target.latlng);
+  target.ground = null;
   if (tile?.id !== elevationRequest?.id) cancelElevation();
   if (!tile) return val(terrain?.elevation, 'm');
   const reading = tile.sample(elevationRequest?.data);
-  if (reading) return val(reading.elevation, 'm');
+  if (reading) {
+    target.ground = reading;
+    return val(reading.elevation, 'm');
+  }
+  // The pointer can cross a NoData boundary within the same tile.
+  if (elevationRequest?.data) cancelElevation();
   if (elevationRequest?.failed) return '—';
   if (!elevationRequest) {
     const task = elevationRequest = { id: tile.id };
@@ -132,7 +138,7 @@ function inspectionElevation(target, terrain) {
     if (target.pinned || offlinePack) load();
     else task.timer = setTimeout(load, 200);
   }
-  return 'Loading…';
+  return Number.isFinite(terrain?.elevation) ? '≈ ' + val(terrain.elevation, 'm') : 'Loading…';
 }
 
 function inspectionValues(get, reading, sun) {
@@ -218,12 +224,17 @@ function renderInspection() {
   const sun = solar ? sunOverlay.reading(latlng, stampTime()) : {};
   const terrain = readTerrain(latlng) || sun.terrain;
   $('readElevation').textContent = inspectionElevation(inspection, terrain);
+  const ground = inspection.ground;
+  $('readDem').textContent = ground?.source ? ' · ' + ground.source : '';
+  $('readElevation').parentElement.title = ground?.source
+    ? ground.source + ' · ' + fmt(ground.metres, 1) + ' m grid · interpolated height above sea level'
+    : 'Terrain height above sea level';
   if (pastMap) return renderPastInspection(panel, cursor, size);
   const stamp = stampTime();
   const row = pinned ? point : forecast;
   const index = row ? sampleAt(row, stamp) : -1;
   const get = index >= 0 ? (key) => readValue(row.hourly, index, key) : gridReadings(latlng, stamp);
-  const values = inspectionValues(get, terrain, sun);
+  const values = inspectionValues(get, ground || terrain, sun);
   const metrics = inspectionMetrics();
   const ll = latlng.wrap();
   $('readCoords').textContent =

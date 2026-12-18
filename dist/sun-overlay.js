@@ -2,55 +2,22 @@
 // Terrarium heights stay local. Keep a small decoded tile pool for pans,
 // and reuse a single projected height field across all timeline frames.
 const sunOverlay = (() => {
-  const tiles = new Map(), range = 5000;
+  const range = 5000;
   let frame, pointMosaic, revision = 0;
   async function tile(x,y,z,pack,signal) {
     const n = 2 ** z;
     if (y<0 || y>=n) return;
     x = (x%n+n)%n;
-    const key = [x,y,z].join('/');
-    const blob = pack?.tiles[x+'/'+y];
-    if (pack && !blob) return;
-    const loaded = base?.loadedHeights?.get(key) || terrains.get('slope')?.loadedHeights.get(key) ||
-      terrains.get('aspect')?.loadedHeights.get(key);
-    if (loaded) return loaded;
-    if (!pack && heightTiles.has([z,x,y].join('/'))) return heightTiles.get([z,x,y].join('/'));
-    const id = blob || key;
-    if (tiles.has(id)) return tiles.get(id);
-    const bitmap = await createImageBitmap(blob || await fetchTerrain({x,y,z},signal));
-    try {
-      signal.throwIfAborted();
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 256;
-      const ctx = canvas.getContext('2d',{willReadFrequently:true});
-      ctx.drawImage(bitmap,0,0);
-      const heights = terrainHeights(ctx.getImageData(0,0,256,256).data);
-      tiles.set(id,heights);
-      while (tiles.size>40) tiles.delete(tiles.keys().next().value);
-      return heights;
-    } finally { bitmap.close(); }
+    return (await terrainData.get({ x, y, z }, signal, pack)).heights;
   }
-  // Keep the address separate from the pixel. A moving pointer can share
-  // a pending tile download while reading a different height on each frame.
   function pointTile(latlng) {
-    const pack = offlinePack;
-    if ((offlineMode && !pack) || Math.abs(latlng.lat)>85.051129) return;
-    const z = pack?.area.z ?? 13, [px,py] = world(latlng.wrap()).map(v=>Math.floor(v*256*2**z));
-    const x = Math.floor(px/256), y = Math.floor(py/256);
-    const column = x % 2**z;
-    const id = pack ? pack.tiles[column+'/'+y] : [column,y,z].join('/');
-    if (!id) return;
-    return {
-      id,
-      load: signal => tile(column,y,z,pack,signal),
-      sample: (data = tiles.get(id)) => data && terrainAt(data,px-x*256,py-y*256,pixelWidth({y,z},py-y*256)),
-    };
+    if (!offlineMode || offlinePack) return terrainData.point(latlng, offlinePack);
   }
   async function pointTerrain(ll,signal) {
-    const latlng = L.latLng(...ll), loaded = readTerrain(latlng);
-    if (loaded) return loaded;
-    const point = pointTile(latlng);
-    return point && point.sample(await point.load(signal));
+    const point = pointTile(L.latLng(...ll));
+    if (!point) return;
+    const reading = point.sample() || point.sample(await point.load(signal));
+    if (Number.isFinite(reading?.elevation)) return reading;
   }
   async function mosaic(bounds,ll,signal) {
     const [w,n,e,s] = bounds, pack = offlinePack;

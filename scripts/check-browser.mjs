@@ -48,15 +48,15 @@ async function checkBuild(page) {
 }
 
 const terrainPattern = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**';
-async function terrainFixture(page) {
-  const png = await page.evaluate(() => {
+async function terrainFixture(page, color = 'rgb(135,180,0)') { // Terrarium 1,972 m above sea level
+  const png = await page.evaluate(color => {
     const tile = document.createElement('canvas');
     tile.width = tile.height = 256;
     const ctx = tile.getContext('2d');
-    ctx.fillStyle = 'rgb(135,180,0)'; // 1,972 m above sea level
+    ctx.fillStyle = color;
     ctx.fillRect(0,0,256,256);
     return tile.toDataURL().split(',')[1];
-  });
+  }, color);
   return {headers: {'Access-Control-Allow-Origin':'*'}, contentType:'image/png', body:Buffer.from(png,'base64')};
 }
 
@@ -74,7 +74,8 @@ async function checkElevation(page, width) {
   await height.getByText('1,972 m', {exact:true}).waitFor();
   assert.equal(await page.locator('#readClose').isVisible(), width < 500);
   assert.equal(await page.locator('#readMetrics > div').count(), 4);
-  assert.equal(await page.locator('#inspection').getByText('Elevation', {exact:true}).count(), 1);
+  assert.equal(await page.locator('#inspection .read-elevation').count(), 1);
+  assert.equal((await page.locator('#readDem').innerText()).trim(), '· Mapzen');
   assert(await page.locator('#inspection').evaluate(el => el.scrollWidth <= el.clientWidth));
   if (width >= 500) {
     await page.mouse.click(x,y);
@@ -281,6 +282,21 @@ async function checkMap(page, context, width) {
 }
 
 async function checkLiveCache(page) {
+  const gsi = 'https://cyberjapandata.gsi.go.jp/xyz/dem1a_png/17/116748/48224.png';
+  const tile = await terrainFixture(page, 'rgb(1,253,211)');
+  let downloads = 0;
+  await page.route(gsi, route => {
+    downloads++;
+    // Signed 24-bit GSI centimetres, 1,305.15 m.
+    return route.fulfill(tile);
+  });
+  const elevation = () => page.evaluate(async () => {
+    const sample = terrainData.point(L.latLng(42.875, 140.659));
+    const reading = sample.sample(await sample.load(new AbortController().signal));
+    return [reading.source, Math.round(reading.elevation * 100)];
+  });
+  assert.deepEqual(await elevation(), ['GSI DEM1A', 130515]);
+  assert.equal(downloads, 1);
   let calls = 0;
   await page.route('https://fixture.invalid/**', route => {
     calls++;
@@ -300,6 +316,9 @@ async function checkLiveCache(page) {
     return stats?.count === 1 && rows?.some(row => row.provider === 'FMI' && row.outcome === 'OK');
   });
   assert.equal((await page.reload()).status(), 200);
+  assert.deepEqual(await elevation(), ['GSI DEM1A', 130515]);
+  assert.equal(downloads, 1);
+  await page.unroute(gsi);
   assert.deepEqual(await read(), {wind: 0});
   assert.equal(calls, 1);
   await page.evaluate(async () => {
@@ -317,6 +336,10 @@ async function checkLiveCache(page) {
   assert.equal(await page.locator('#apiCount').innerText(), '2');
   await page.click('[aria-controls="apiCache"]');
   assert.match(await page.locator('#liveHits').innerText(), /1 device/);
+  await page.waitForFunction(() => $('terrainStorage').textContent.includes('250 MiB'));
+  await page.selectOption('#terrainLimit', '500');
+  await page.waitForFunction(() => $('terrainStorage').textContent.includes('500 MiB'));
+  assert(await page.locator('#apiPanel').evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.click('[aria-controls="apiPerformance"]');
   await page.waitForFunction(()=>!document.getElementById('sunMode').disabled,null,{timeout:21000});
   const scores=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('luode-sun-speed-v1')).results);

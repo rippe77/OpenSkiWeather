@@ -5,7 +5,6 @@ let offlinePack = null,
   areaWidth = 20,
   downloadController = null,
   offlineBounds;
-const offlineURLs = new Map();
 let areasDB;
 function openAreasDB() {
   if (!areasDB)
@@ -136,19 +135,9 @@ async function prepareShell() {
   }
 }
 async function fetchTerrain(address, signal) {
-  const response = await fetch(L.Util.template(terrainURL, address), { signal });
-  if (!response.ok) throw Error('Terrain unavailable. Try saving again.');
-  const blob = await response.blob();
-  const img = new Image();
-  const url = URL.createObjectURL(blob);
-  try {
-    img.src = url;
-    await img.decode();
-    if (img.naturalWidth !== 256 || img.naturalHeight !== 256) throw Error('Invalid terrain tile.');
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-  return blob;
+  const tile = await terrainData.get(address, signal);
+  if (!tile.heights.every(Number.isFinite)) throw Error('Terrain incomplete. Try saving again.');
+  return terrainData.png(tile);
 }
 function packEnd(row, at, others = []) {
   const date = historyDate(row.timezone);
@@ -549,7 +538,6 @@ async function startOffline() {
     pack.grid.clip = pack.area.bounds;
     offlinePack = pack;
     modelChooser.restore(pack.model || 'best_match');
-    for (const [key, blob] of Object.entries(pack.tiles)) offlineURLs.set(key, URL.createObjectURL(blob));
     const [west, north, east, south] = pack.area.bounds;
     offlineBounds = L.latLngBounds(coords(west, south), coords(east, north));
     const z = pack.area.z;

@@ -292,7 +292,19 @@ const apiMonitor = (() => {
       visibleRevision = logRevision;
     }
   }
+  async function terrainStorage() {
+    const stats = await terrainCache.usage();
+    const requests = stats.hits + stats.misses;
+    $('terrainHits').textContent = requests ? Math.round(stats.hits * 100 / requests) + '% reused this page' : '';
+    $('terrainStorage').textContent = stats.persistent
+      ? number(stats.count) + ' tiles · ' + (stats.bytes / 1048576).toFixed(1) + ' / ' +
+        Math.floor(stats.bytesLimit / 1048576) + ' MiB on device'
+      : 'Terrain storage unavailable · Memory only';
+    $('terrainLimit').value = String(stats.limit);
+    $('terrainLimit').disabled = !stats.persistent;
+  }
   function updateOccupancy() {
+    terrainStorage();
     liveCache.usage().then(stats => {
       $('liveStorage').textContent = stats ? stats.count + ' live files · ' +
         (stats.bytes / 1048576).toFixed(1) + ' / 32 MiB on device' : 'Live storage unavailable · Memory only';
@@ -328,6 +340,10 @@ const apiMonitor = (() => {
     timer = setInterval(refresh, open ? 1000 : 15000);
   }
   function setup() {
+    $('terrainLimit').onchange = async event => {
+      await terrainCache.resize(Number(event.target.value));
+      terrainStorage();
+    };
     for (const [label, , limit] of limits) {
       const line = document.createElement('div'),
         bar = document.createElement('progress');

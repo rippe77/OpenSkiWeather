@@ -34,7 +34,10 @@ const TerrainSurface = L.GridLayer.extend({
     this.loadedHeights = new Map();
     const key = ({ x, y, z }) => [x, y, z].join('/');
     this.on('tileload', (e) => this.loadedHeights.set(key(e.coords), e.tile.heights));
-    this.on('tileunload', (e) => this.loadedHeights.delete(key(e.coords)));
+    this.on('tileunload', (e) => {
+      e.tile.controller?.abort();
+      this.loadedHeights.delete(key(e.coords));
+    });
   },
   readingAt(map, latlng) {
     const zoom = Math.max(
@@ -49,19 +52,25 @@ const TerrainSurface = L.GridLayer.extend({
     const row = pixel.y - y * 256;
     return terrainAt(heights, pixel.x - x * 256, row, pixelWidth({ y, z: zoom }, row));
   },
-  createTile(coords, done) {
+  createTile(coords, done, signal) {
     const tile = document.createElement('canvas'),
       size = 256;
     tile.width = tile.height = size;
-    const image = new Image();
-    image.crossOrigin = 'anonymous';
-    image.onload = () => {
+    if (!signal) {
+      tile.controller = new AbortController();
+      signal = tile.controller.signal;
+    }
+    // Leaflet has already removed an unloaded tile. Calling done for it
+    // would report a failed download during normal zooming. MapLibre
+    // supplies its own signal and still needs its protocol promise settled.
+    const failed = error => {
+      if (!tile.controller?.signal.aborted) done(error, tile);
+    };
+    terrainData.get(coords, signal, offlinePack).then(({ heights: z }) => {
+      if (signal.aborted) return failed(signal.reason);
       try {
         const ctx = tile.getContext('2d', { willReadFrequently: true });
-        ctx.drawImage(image, 0, 0);
-        const img = ctx.getImageData(0, 0, size, size),
-          rgba = img.data,
-          z = terrainHeights(rgba);
+        const img = ctx.createImageData(size, size), rgba = img.data;
         tile.heights = z;
         for (let y = 0; y < size; y++) {
           const metres = pixelWidth(coords, y);
@@ -123,22 +132,7 @@ const TerrainSurface = L.GridLayer.extend({
         tile.getContext('2d').clearRect(0, 0, size, size);
         done(e, tile);
       }
-    };
-    image.onerror = () => done(new Error('Elevation tile unavailable'), tile);
-    if (offlineMode) {
-      const url = offlineURLs.get(coords.x + '/' + coords.y);
-      if (url) image.src = url;
-      else queueMicrotask(() => done(Error('Outside saved area'), tile));
-      return tile;
-    }
-    image.src =
-      'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' +
-      coords.z +
-      '/' +
-      coords.x +
-      '/' +
-      coords.y +
-      '.png';
+    }, failed);
     return tile;
   },
 });

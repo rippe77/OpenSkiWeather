@@ -1142,6 +1142,10 @@ dialog h3 {
   line-height: 1.55;
   color: #cedad5;
 }
+#readDem {
+  color: #bcd1ca;
+  font-size: 11px;
+}
 .read-elevation strong,
 #readMetrics strong {
   font-weight: 550;
@@ -4337,7 +4341,7 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 .speed-list > div { padding: 8px 0; border-top: 1px solid #ffffff19; }
 .speed-list strong { text-align: right; }
 #speedStatus { color: var(--muted); font-size: .78rem; margin: 5px 0 12px; }
-.speed-controls select, #runSpeed {
+.speed-controls select, #runSpeed, #terrainLimit {
   min-height: 36px;
   padding: 6px 9px;
   border-radius: 7px;

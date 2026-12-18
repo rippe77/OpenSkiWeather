@@ -3,10 +3,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = ['terrain', 'weather', 'sun-overlay', 'inspection'].map(name =>
+const source = ['terrain', 'terrain-data', 'weather', 'sun-overlay', 'inspection'].map(name =>
   fs.readFileSync(__dirname + '/../dist/' + name + '.js', 'utf8')).join('\n');
-const point = (lng, pinned = false) => ({
-  latlng: { lat: 0, lng, wrap() { return this; } }, pinned,
+const step = 360 / (256 * 2 ** 14);
+const point = (lng, pinned = false, z = 14) => ({
+  latlng: { lat: -step * 2 ** (14-z), lng: lng + step * 0.5 * 2 ** (14-z), wrap() { return this; } }, pinned,
 });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
@@ -15,19 +16,25 @@ function fixture(pack = null) {
   let target;
   const pixels = new Uint8ClampedArray(256 * 256 * 4);
   // Three adjacent pixels at sea level, below sea level and in the mountains.
-  pixels.set([128,0,0,255, 127,226,0,255, 137,46,0,255]);
+  for (let i=0; i<2; i++) pixels.set([128,0,0,255, 127,226,0,255, 137,46,0,255, 137,46,0,255], i*1024);
+  const loaded = new Map();
   const ctx = {
     L: { GridLayer: {extend: layer => layer} }, URLSearchParams, AbortController,
     offlineMode: !!pack, offlinePack: pack, base: null, terrains: new Map(), heightTiles: new Map(),
     weatherCache: { lifetime: 3600000 },
     setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
-    fetchTerrain(address, signal) {
-      const job = Promise.withResolvers();
-      downloads.push({ ...job, address, signal });
-      return job.promise;
+    terrainCache: {
+      peek: key => loaded.get(key),
+      async get(request, signal) {
+        const job = Promise.withResolvers();
+        downloads.push({ ...job, request, signal });
+        const tile = await request.restore(await job.promise);
+        loaded.set(request.key, tile);
+        return tile;
+      },
     },
-    createImageBitmap: async () => ({close() {}}),
+    createImageBitmap: async () => ({ width: 256, height: 256, close() {}}),
     document: { createElement: () => ({getContext: () => ({
       drawImage() {}, getImageData: () => ({data: pixels}),
     })}) },
@@ -49,7 +56,7 @@ function fixture(pack = null) {
 
 test('Hover samples the latest pixel from one shared tile and preserves zero and negative heights', async () => {
   const f = fixture();
-  const step = 360 / (256 * 2 ** 13);
+
   assert.equal(f.read(point(0)), 'Loading…');
   assert.equal(f.downloads.length, 0);
   f.hover();
@@ -59,6 +66,7 @@ test('Hover samples the latest pixel from one shared tile and preserves zero and
   await flush();
   assert.deepEqual(f.updates, ['-30 m']);
   assert.equal(f.read(point(0)), '0 m');
+  assert.equal(f.read(point(step * 1.5)), '1,160 m');
   assert.equal(f.read(point(step * 2)), '2,350 m');
   assert.equal(f.read(point(step * 3)), '—');
   f.close();
@@ -91,8 +99,8 @@ test('Pinning loads immediately, superseded or closed requests cannot repaint th
 test('Use visible terrain immediately and keep failed elevation independent of the model height', async () => {
   const f = fixture(), pin = point(0, true);
   pin.forecast = { elevation: 2800 };
-  assert.equal(f.read(pin, {elevation: 1357.6}), '1,358 m');
-  assert.equal(f.downloads.length, 0);
+  assert.equal(f.read(pin, {elevation: 1357.6}), '≈ 1,358 m');
+  assert.equal(f.downloads.length, 1);
   f.read(pin);
   f.downloads[0].reject(Error('Tile unavailable'));
   await flush();
@@ -103,7 +111,7 @@ test('Use visible terrain immediately and keep failed elevation independent of t
 
 test('Offline inspection reads the saved zoom and never fetches beyond the pack', async () => {
   const f = fixture({ area: { z: 10 }, tiles: { '512/512': {} } });
-  assert.equal(f.read(point(0)), 'Loading…');
+  assert.equal(f.read(point(0, false, 10)), 'Loading…');
   await flush();
   assert.deepEqual(f.updates, ['0 m']);
   assert.equal(f.read(point(1)), '—');

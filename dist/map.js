@@ -55,11 +55,13 @@ const bases = {
   imagery: ['World_Imagery', 19],
   mono: ['World_Street_Map', 19],
   topo: ['World_Topo_Map', 19],
-  relief: [null, 14],
+  relief: [null, 17],
 };
-const terrainURL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 const demCredit =
-  'DEM: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen &amp; sources</a>';
+  'DEM: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen</a>' +
+  ' · <a href="https://maps.gsi.go.jp/development/ichiran.html#dem" target="_blank" rel="noopener">GSI Japan</a>' +
+  ' · <a href="https://geoservices.ign.fr/rgealti" target="_blank" rel="noopener">IGN</a>' +
+  ' · <a href="https://www.kartverket.no/en/api-and-data/terms-of-use" target="_blank" rel="noopener">Kartverket</a>';
 const mapCredit =
   'Tiles © <a target="_blank" rel="noopener" href="https://www.esri.com/">Esri &amp; contributors</a>';
 let marker,
@@ -545,7 +547,7 @@ function readTerrain(ll) {
   // The 3D renderer exaggerates height. Inspect only raw terrain samples.
   if (!heightTiles.size) return;
   const wrapped = ll.wrap();
-  for (let zoom = 14; zoom >= 0; zoom--) {
+  for (let zoom = 17; zoom >= 0; zoom--) {
     const p = map.project(wrapped, zoom).floor(),
       x = Math.floor(p.x / 256),
       y = Math.floor(p.y / 256);
@@ -572,7 +574,7 @@ function syncTerrain() {
           type: 'raster',
           tiles: ['luodeterrain://' + key + '/{z}/{x}/{y}'],
           tileSize: 256,
-          maxzoom: 14,
+          maxzoom: 17,
         });
         gl.addLayer(
           { id: key, type: 'raster', source: key },
@@ -585,7 +587,7 @@ function syncTerrain() {
         const surface = new TerrainSurface({
           kind: key,
           zIndex: 4,
-          maxNativeZoom: offlinePack?.area.z ?? 14,
+          maxNativeZoom: offlinePack?.area.z ?? 17,
           ...(offlinePack ? localTileOptions() : {}),
           maxZoom: 17,
           attribution: demCredit,
@@ -663,11 +665,17 @@ async function load3D() {
       const js = document.createElement('script');
       js.src = 'vendor/maplibre-gl.js';
       js.onload = () => {
-        maplibregl.addProtocol('luodeterrain', async ({ url }) => {
+        maplibregl.addProtocol('luodeterrain', async ({ url }, controller) => {
           const [kind, z, x, y] = url.slice('luodeterrain://'.length).split('/');
+          const address = { z: +z, x: +x, y: +y };
+          if (kind === 'heights') {
+            const tile = await terrainData.get(address, controller.signal, offlinePack);
+            const blob = await terrainData.png(tile);
+            return { data: await blob.arrayBuffer() };
+          }
           const tile = await new Promise((ok, fail) =>
-            new TerrainSurface({ kind }).createTile({ z: +z, x: +x, y: +y }, (err, item) =>
-              err ? fail(err) : ok(item),
+            new TerrainSurface({ kind }).createTile(address, (err, item) =>
+              err ? fail(err) : ok(item), controller.signal,
             ),
           );
           heightTiles.set([z, x, y].join('/'), tile.heights);
@@ -873,9 +881,9 @@ async function toggle3D(bearing = -18) {
           base: glBaseSource(baseKey),
           heights: {
             type: 'raster-dem',
-            tiles: [terrainURL],
+            tiles: ['luodeterrain://heights/{z}/{x}/{y}'],
             tileSize: 256,
-            maxzoom: 14,
+            maxzoom: 17,
             encoding: 'terrarium',
             attribution: demCredit,
           },

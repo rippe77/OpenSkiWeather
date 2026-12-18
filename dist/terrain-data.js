@@ -1,0 +1,255 @@
+'use strict';
+// Provider pixels are samples at cell centres on a Web Mercator grid.
+// Map layers request their display zoom. A point uses only the few native
+// tiles around its coordinates, regardless of the visible map scale.
+const terrainData = (() => {
+  const size = 256, length = size * size;
+  const labels = {
+    dem1a: 'GSI DEM1A', dem5a: 'GSI DEM5A', dem5b: 'GSI DEM5B', dem5c: 'GSI DEM5C',
+    dem: 'GSI DEM10B', ign: 'IGN RGE ALTI', dtm: 'Kartverket DTM', global: 'Mapzen',
+  };
+  // Coarse request filters only. The provider's actual coverage and NoData
+  // mask determine which samples can be used, including at national borders.
+  function sources(lat, lng, zoom) {
+    const list = [];
+    if (zoom >= 12) {
+      if ((lat >= 30 && lat <= 35.9 && lng >= 129 && lng <= 141.2) ||
+          (lat >= 35 && lat <= 41.7 && lng >= 135 && lng <= 142.1) ||
+          (lat >= 41.3 && lat <= 45.6 && lng >= 139 && lng <= 146.2)) {
+        if (zoom >= 15) list.push(['dem1a', 17], ['dem5a', 15], ['dem5b', 15], ['dem5c', 15]);
+        list.push(['dem', 14]);
+      } else if (zoom >= 14 && ((lat >= 43.6 && lat <= 46.5 && lng >= 5 && lng <= 7.8) ||
+                 (lat >= 42.3 && lat <= 43.3 && lng >= -1.9 && lng <= 3.2))) {
+        list.push(['ign', 16]);
+      } else if (zoom >= 14 && lat >= 57.8 && lat <= 71.3 && lng >= 4 &&
+                 lng <= (lat < 63 ? 12.5 : lat < 66 ? 15.5 : lat < 68.5 ? 18.5 : 31.2) &&
+                 lng >= (lat < 65 ? 4 : lat < 68.5 ? 10 : 14)) {
+        list.push(['dtm', 16]);
+      }
+    }
+    list.push(['global', 14]);
+    return list.map(([name, max]) => [name, Math.min(zoom, max)]);
+  }
+  function address(name, z, x, y) {
+    const path = [z, x, y].join('/') + '.png';
+    if (name === 'global') return 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + path;
+    if (name.startsWith('dem')) return 'https://cyberjapandata.gsi.go.jp/xyz/' + name + '_png/' + path;
+    const n = 2 ** z;
+    const bbox = [x, n-y-1, x+1, n-y].map(v => ((v/n - 0.5) * 40075016.68557849).toFixed(5)).join(',');
+    if (name === 'ign') return 'https://data.geopf.fr/wms-r?' + new URLSearchParams({
+      SERVICE: 'WMS', VERSION: '1.3.0', REQUEST: 'GetMap', LAYERS: 'ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES',
+      STYLES: '', CRS: 'EPSG:3857', BBOX: bbox, WIDTH: 256, HEIGHT: 256, FORMAT: 'image/x-bil;bits=32',
+    });
+    if (name === 'dtm') return 'https://hoydedata.no/arcgis/rest/services/DTM/ImageServer/exportImage?' +
+      new URLSearchParams({ f: 'image', bbox, bboxSR: 3857, imageSR: 3857, size: '256,256', format: 'tiff',
+        pixelType: 'F32', compression: 'None', interpolation: 'RSP_BilinearInterpolation' });
+    throw Error('Unknown terrain provider');
+  }
+  function gsiHeights(rgba) {
+    const heights = new Float32Array(rgba.length / 4);
+    for (let i = 0; i < heights.length; i++) {
+      const k = i * 4, v = rgba[k] * 65536 + rgba[k+1] * 256 + rgba[k+2];
+      const metres = (v > 0x800000 ? v - 0x1000000 : v) / 100;
+      heights[i] = rgba[k+3] && v !== 0x800000 && metres >= -500 && metres <= 9000 ? metres : NaN;
+    }
+    return heights;
+  }
+  function canvas() {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = size;
+    return tile.getContext('2d', { willReadFrequently: true });
+  }
+  async function decodeImage(blob, gsi) {
+    const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none' });
+    try {
+      if (bitmap.width !== size || bitmap.height !== size) throw Error('Invalid terrain tile');
+      const ctx = canvas();
+      ctx.drawImage(bitmap, 0, 0);
+      const rgba = ctx.getImageData(0, 0, size, size).data;
+      return { heights: gsi ? gsiHeights(rgba) : terrainHeights(rgba), blob: gsi ? null : blob };
+    } finally { bitmap.close(); }
+  }
+  // Existing saved packs and MapLibre both read the Terrarium encoding.
+  async function png(tile) {
+    if (tile.blob) return tile.blob;
+    const ctx = canvas(), image = ctx.createImageData(size, size);
+    for (let i = 0; i < length; i++) {
+      const h = tile.heights[i];
+      if (!Number.isFinite(h)) continue;
+      const v = Math.round((h + 32768) * 256);
+      const k = 4*i;
+      image.data[k] = v >> 16;
+      image.data[k+1] = (v >> 8) & 255;
+      image.data[k+2] = v & 255;
+      image.data[k+3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+    return new Promise((ok, fail) => ctx.canvas.toBlob(blob => blob ? ok(blob) : fail(Error('PNG failed'))));
+  }
+  let tiffLibrary;
+  async function grid(name, blob) {
+    let heights, missing;
+    if (name === 'ign') {
+      if (blob.size !== length * 4) throw Error('Invalid elevation grid');
+      const bytes = new DataView(await blob.arrayBuffer());
+      heights = Float32Array.from({ length }, (_, i) => bytes.getFloat32(4*i, true));
+    } else {
+      if (!tiffLibrary) tiffLibrary = new Promise((ok, fail) => {
+        const script = document.createElement('script');
+        script.src = 'vendor/geotiff.js?v=10';
+        script.onload = ok;
+        script.onerror = () => { tiffLibrary = null; fail(Error('TIFF decoder unavailable')); };
+        document.head.append(script);
+      });
+      await tiffLibrary;
+      const tiff = await GeoTIFF.fromArrayBuffer(await blob.arrayBuffer());
+      const image = await tiff.getImage();
+      if (image.getWidth() !== size || image.getHeight() !== size || image.getSamplesPerPixel() !== 1)
+        throw Error('Invalid elevation grid');
+      missing = image.getGDALNoData();
+      heights = await image.readRasters({ interleave: true });
+    }
+    for (let i = 0; i < heights.length; i++) {
+      const value = heights[i];
+      heights[i] = value === missing || value < -500 || value > 9000 ? NaN : Math.round(value * 256) / 256;
+    }
+    const value = { heights };
+    value.blob = await png(value);
+    return { blob: value.blob, value };
+  }
+  function source(name, z, x, y) {
+    const gsi = name.startsWith('dem');
+    const restore = blob => decodeImage(blob, gsi);
+    return {
+      key: [name,z,x,y].join('/'), optional: name !== 'global', url: address(name,z,x,y), restore,
+      async decode(blob) {
+        if (!blob.size || blob.size > 2 * 1048576) throw Error('Invalid terrain tile');
+        return name === 'ign' || name === 'dtm' ? grid(name, blob) : { blob, value: await restore(blob) };
+      },
+    };
+  }
+  const saved = new WeakMap();
+  function offline(blob) {
+    if (!blob) throw Error('Outside saved area');
+    if (!saved.has(blob)) saved.set(blob, decodeImage(blob, false));
+    return saved.get(blob);
+  }
+
+  // Fill gaps from coarser sources only. Never persist an upscaled fallback
+  // under the key of a failed or incomplete higher-resolution provider.
+  function fill(output, heights, factor, x, y) {
+    const startX = (x % factor) * size, startY = (y % factor) * size;
+    for (let i = 0; i < length; i++) {
+      if (Number.isFinite(output[i])) continue;
+      if (factor === 1) { output[i] = heights[i]; continue; }
+      const u = Math.max(0, Math.min(255, (startX + i%size + 0.5)/factor - 0.5));
+      const v = Math.max(0, Math.min(255, (startY + Math.floor(i/size) + 0.5)/factor - 0.5));
+      const col = Math.min(254, Math.floor(u)), row = Math.min(254, Math.floor(v));
+      const k = row * size + col, dx = u-col, dy = v-row;
+      output[i] = (heights[k]*(1-dx) + heights[k+1]*dx)*(1-dy) +
+        (heights[k+size]*(1-dx) + heights[k+size+1]*dx)*dy;
+    }
+  }
+  async function get({ x, y, z }, signal = new AbortController().signal, pack = null) {
+    if (![x,y,z].every(Number.isInteger) || z < 0 || z > 17 || x < 0 || y < 0 || Math.max(x,y) >= 2**z)
+      throw Error('Invalid terrain address');
+    if (pack) return offline(pack.tiles[x + '/' + y]);
+    const [lat, lng] = coords((x+0.5)/2**z, (y+0.5)/2**z);
+    let heights;
+    for (const [name, level] of sources(lat, lng, z)) {
+      const factor = 2**(z-level);
+      const request = source(name, level, Math.floor(x/factor), Math.floor(y/factor));
+      const result = await terrainCache.get(request, signal).catch(() => null);
+      signal.throwIfAborted();
+      if (!result) continue;
+      if (!heights && factor === 1 && result.heights.every(Number.isFinite)) return result;
+      heights ??= new Float32Array(length).fill(NaN);
+      fill(heights, result.heights, factor, x, y);
+      if (heights.every(Number.isFinite)) break;
+    }
+    if (!heights?.some(Number.isFinite)) throw Error('Elevation tile unavailable');
+    return { heights };
+  }
+
+  function neighbourhood(pos, name, z, pack) {
+    const scale = 2 ** z, width = scale * size;
+    const gx = pos[0]*width - 0.5, gy = pos[1]*width - 0.5;
+    const left = Math.floor(gx), top = Math.floor(gy), tiles = new Map();
+    const corners = [];
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+      const px = (left+i+width)%width, py = Math.min(width-1, Math.max(0, top+j));
+      const x = Math.floor(px/size), y = Math.floor(py/size), key = x + '/' + y;
+      if (!tiles.has(key)) tiles.set(key, pack ? pack.tiles[key] : source(name, z, x, y));
+      corners.push([key, (py%size)*size + px%size]);
+    }
+    const dx = gx-left, dy = gy-top;
+    return {
+      id: [name, z, ...tiles.keys()].join('/'),
+      warm() {
+        if (pack) return;
+        const values = new Map();
+        for (const [key, request] of tiles) {
+          const value = terrainCache.peek(request.key);
+          if (value === undefined) return;
+          values.set(key, value);
+        }
+        return values;
+      },
+      async load(signal) {
+        const values = new Map();
+        await Promise.all([...tiles].map(async ([key, item]) => {
+          const value = pack ? await offline(item) : await terrainCache.get(item, signal);
+          values.set(key, value);
+        }));
+        return values;
+      },
+      read(values) {
+        const [a,b,c,d] = corners.map(([key,i]) => values?.get(key)?.heights[i]);
+        if (![a,b,c,d].every(Number.isFinite)) return;
+        const elevation = (a*(1-dx)+b*dx)*(1-dy) + (c*(1-dx)+d*dx)*dy;
+        const metres = pixelWidth({ z, y: 0 }, gy);
+        const east = ((b-a)*(1-dy) + (d-c)*dy)/metres;
+        const south = ((c-a)*(1-dx) + (d-b)*dx)/metres;
+        const angle = Math.atan(Math.hypot(east,south)) * 180/Math.PI;
+        const aspect = angle >= 5 ? (Math.atan2(-east,south)*180/Math.PI+360)%360 : null;
+        return { elevation, angle, aspect, source: pack ? 'Saved terrain' : labels[name], metres };
+      },
+    };
+  }
+  function point(latlng, pack) {
+    if (Math.abs(latlng.lat) > 85.051129) return;
+    const ll = latlng.wrap(), pos = world(ll);
+    const levels = pack ? [['saved', pack.area.z]] : sources(ll.lat, ll.lng, 17);
+    if (pack) {
+      const [x,y] = pos.map(v => Math.floor(v * 2**pack.area.z));
+      if (!pack.tiles[x + '/' + y]) return;
+    }
+    const groups = levels.map(([name,z]) => neighbourhood(pos, name, z, pack));
+    return {
+      id: groups.map(group => group.id).join('|'),
+      async load(signal) {
+        const result = [];
+        for (const group of groups) {
+          const data = await group.load(signal).catch(() => null);
+          signal.throwIfAborted();
+          result.push(data);
+          if (group.read(data)) break;
+        }
+        return result;
+      },
+      sample(data) {
+        for (const [i,group] of groups.entries()) {
+          const values = data && i < data.length ? data[i] : group.warm();
+          if (!values) {
+            if (values === undefined) return;
+            continue;
+          }
+          const reading = group.read(values);
+          if (reading) return reading;
+        }
+        return { elevation: NaN };
+      },
+    };
+  }
+  return { get, png, point };
+})();

@@ -40,7 +40,7 @@ flowchart TD
 | Solar acceleration | `performance.js`, `sun-engines.js`, `sun-gpu.js`, `sun.wasm` | Compare complete daylight batches in an isolated worker. The solar worker reuses the terrain buffer, up to 12 shadow masks and the current daily series. The point worker keeps a bounded horizon cache for identical ray paths on the last terrain mosaic |
 | Shared forecast | `map-link.js` | Restore validated coordinates before Leaflet starts. Apply a supported model and known layers before grid loading. A URL fragment carries the view and cannot grant access |
 | History | `history.js`, `history-map.js` | Completed local days and map statistics for 7, 14 or 30 days |
-| Terrain | `map.js`, `terrain.js`, `relief.js` | Leaflet and canvas in 2D, lazy MapLibre GL JS for 3D, decoded elevation for slope and aspect |
+| Terrain | `map.js`, `terrain.js`, `terrain-data.js`, `terrain-cache.js`, `relief.js` | Leaflet and canvas in 2D, lazy MapLibre GL JS for 3D, decoded elevation for slope and aspect |
 | Ski layers | `ski-data.js`, `ski-map.js` | A zoom-11 spatial index selects regional files for lifts, pistes, freeride and touring. The renderers filter shared geometry by use. Offline areas save every available use regardless of layer visibility |
 | Map tools | `map-tools.js` | One-shot device location, metric scale, multi-point distance and the phone timeline |
 | Imagery | `jma.js`, `live-data.js`, `local-maps.js`, `imagery.js` | Region selection, provider clocks, reprojection, legends and cached frames |
@@ -56,7 +56,9 @@ After a cacheable image is visible, `imagery.js` works outward through the selec
 
 ## Storage and request budgets
 
-The [point readout](dist/inspection.js) uses the visible terrain sample when available. Otherwise it shares the decoded Terrarium tile cache with [sun analysis](dist/sun-overlay.js). A tap starts the lookup immediately. Hover waits 200 ms on a new tile. One download serves all pixels in that tile, and a late response cannot update a different selection. Offline reads use the pack's zoom and tile blobs. Elevation adds no forecast fields or weather requests.
+[Terrain data](dist/terrain-data.js) serves Leaflet, both 3D renderers, [sun analysis](dist/sun-overlay.js), inspections and offline downloads. Map requests use the display zoom capped by source. Large sun mosaics and offline areas have their own bounded, coarser grids. Source PNGs stay compressed on disk. IGN float grids and Kartverket GeoTIFFs are converted to Terrarium PNG. The decoder for Norwegian grids loads on demand. A fallback never replaces the missing provider's data in storage.
+
+The [point readout](dist/inspection.js) starts on tap or after a 200 ms hover. It samples a small neighbourhood at a fixed source zoom, even across tile edges. Bilinear interpolation uses pixel centres. The local gradient yields slope and downhill aspect. A missing corner triggers the next source for the whole neighbourhood. Offline reads use only saved blobs. Terrain adds no forecast fields or weather requests.
 
 | Store | Contents and lifetime |
 | --- | --- |
@@ -65,6 +67,7 @@ The [point readout](dist/inspection.js) uses the visible terrain sample when ava
 | IndexedDB `luode-weather/requests` | Rolling request records for diagnostics. Entries include labels, timings, estimated weights and status codes |
 | Session and local storage | View, manual model choice, last verified update per source, basemap, ski preferences, recent point forecasts and radar budget, with different lifetimes |
 | IndexedDB `luode-live` | [Live cache](dist/live-cache.js) for selected public observations and dated weather images. At most 1,024 entries and 32 MiB of payloads. Prune expired records and evict oldest first on write |
+| IndexedDB `luode-terrain` | [Terrain cache](dist/terrain-cache.js) with 48 recent decoded entries in memory. Up to 20,000 metadata entries and 250 MiB of PNGs by default. The selected limit is capped at a quarter of the estimated available browser quota including the previous terrain cache. Evict by last use. Recheck after 90 days or an earlier provider deadline while keeping the previous value available |
 | IndexedDB `luode-offline` | Explicitly saved areas. Metadata and payload commit together. Routine weather eviction leaves them alone |
 | Cache Storage `luode-shell-*` | Versioned app assets for offline startup |
 

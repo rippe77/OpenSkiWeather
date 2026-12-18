@@ -26,6 +26,10 @@ The ruler handles map taps until closed so measuring a path leaves the forecast 
 
 Show terrain elevation below the coordinates on every map, independently of the four optional weather readings. The forecast cell and the ground under the pointer can differ considerably on a ridge. Preserve zero and negative heights and leave gaps empty. [Elevation tests](../tests/inspection-elevation.test.cjs) cover a moving pointer, late responses and saved terrain.
 
+A map zoom controls how much terrain to request for the viewport. For a single point, keep a fixed source grid so zooming alone cannot change the final height. Sample four pixel centres, including across tile edges. Use the same grid for the point gradient. Try regional data before Mapzen where covered. The background layer may be coarser, so show the point source and distinguish the temporary visible height with ≈.
+
+All terrain consumers share provider requests, including cancellation and rate-limit pauses. Store separate source tiles so a transient fallback cannot hide a later high-resolution response. Keep the 250 MiB default configurable, cap it against available browser quota and evict least-recently-used tiles independently of saved areas. [Terrain tests](../tests/terrain-data.test.cjs) cover source selection, interpolation and cache behaviour. [Chromium checks](../scripts/check-browser.mjs) verify reuse after reload and the size control.
+
 ## Preserve detail across zoom levels
 
 Shared forecast views use validated URL fragments. Include only coordinates and display settings. Never include a saved pack, names of private places, access keys or the sender's query string. Opening a view does not change saved ski preferences. Live imagery follows current availability.
