@@ -42,8 +42,12 @@ export async function checkSatellitePicker(page, width) {
   const button = page.locator('#sceneExpand');
   const body = page.locator('#sceneBody');
   const waitForPass = date => page.waitForFunction(date=>scenes.pass()?.includes(date),date);
-  await page.selectOption('#basemap','sentinel',{force:true});
-  await waitForPass('20250311');
+  const openWinter = async () => {
+    await page.selectOption('#basemap',{label:'Winter map'},{force:true});
+    await waitForPass('20250303');
+    assert(await page.evaluate(()=>scenes.winter()));
+  };
+  await openWinter();
   if (mobile) {
     assert(await body.isHidden());
     const time = await page.locator('[aria-controls="hourPicker"]').boundingBox();
@@ -57,6 +61,8 @@ export async function checkSatellitePicker(page, width) {
     assert(panel.y + panel.height < chip.y && panel.height < 120);
     assert(panel.x >= 0 && panel.x + panel.width <= width);
   }
+  await page.click('#sceneLatest');
+  await waitForPass('20250311');
   await page.click('#sceneWinter');
   await waitForPass('20250303');
   assert.match(await page.evaluate(()=>mapLink.create()),/base=sentinel.*scene=GS2A_20250303/);
@@ -82,6 +88,10 @@ export async function checkSatellitePicker(page, width) {
   assert(await body.isHidden());
   await page.selectOption('#basemap','mono',{force:true});
   assert(await button.isHidden());
+  // Latest applies only while the map is open. Reopening runs Best winter again.
+  await openWinter();
+  assert.equal(await page.evaluate(()=>stampTime()),hour);
+  await page.selectOption('#basemap','mono',{force:true});
   await page.unroute(route);
   // The next check reloads this disposable page.
 }

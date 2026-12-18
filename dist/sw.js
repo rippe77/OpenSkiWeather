@@ -1,7 +1,7 @@
 'use strict';
 // Install after the first online visit. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-40';
+const version = 'luode-shell-41';
 const assets = [
   './',
   'openskiweather.svg',
@@ -37,7 +37,7 @@ const assets = [
   'point-analysis.js?v=27',
   'satellite-data.js?v=40',
   'satellite-cache.js?v=39',
-  'satellite.js?v=40',
+  'satellite.js?v=41',
   'photo-tiles.js?v=39',
   'satellite-worker.js?v=39',
   'map-link.js?v=40',

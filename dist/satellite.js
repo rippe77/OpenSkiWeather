@@ -58,7 +58,7 @@ const scenes = (() => {
   function ui(message='',retry=false) {
     const f=list[target] || loaded;
     const zoom=scale()<10, outside=zoom || !region;
-    const stamp=f ? utc(f.t) : 'Sentinel-2';
+    const stamp=f ? utc(f.t) : 'Winter map';
     const short=f ? new Date(f.t).toLocaleDateString('en-GB',{
       day:'numeric',month:'short',year:'numeric',timeZone:'UTC',
     }).replace(/ (\d{4})$/,'\n$1') : zoom ? 'Zoom in' : changing ? 'Loading…' : 'No image';
@@ -233,20 +233,17 @@ const scenes = (() => {
     earliest=undefined;
     mode=null;
     if (!active) { previews.clear(); viewport(); return; }
-    // Read the old preset name from a link or the pre-merge session preference.
+    // Only a dated shared or offline view overrides Best winter on entry.
     const shared=sentinel.basemap(initial?.get('base'))===key;
-    let winter=false;
-    if (shared) winter=initial.get('base')==='winter' || initial.get('season')==='winter';
-    else {
-      try { winter=sessionStorage.getItem('luode-basemap')==='winter'; } catch {}
-    }
-    mode=winter?'winter':'latest';
+    const pass=shared ? initial.get('scene') : null;
+    const dated=pass && sentinel.passTime(pass)<=Date.now();
+    mode='winter';
+    if (dated && initial.get('base')!=='winter' && initial.get('season')!=='winter') mode='latest';
     expand(!smallScreen.matches);
-    viewport(true,shared ? initial.get('scene') : null);
+    viewport(true,dated ? pass : null);
   }
   function shortcut(name) {
     mode=name;
-    try { sessionStorage.setItem('luode-basemap',name==='winter'?'winter':'sentinel'); } catch {}
     load({force:name==='latest',merge:true});
   }
   function setup() {

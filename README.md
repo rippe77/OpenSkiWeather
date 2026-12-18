@@ -107,7 +107,7 @@ Both layers assume clear skies and use the solar angle at the centre of the view
 
 Choose **Monochrome** (default) for roads, borders and place names under weather colours, **Topographic** for map detail, **Satellite** for ground imagery or **Shaded relief** for terrain with 100 m contours. Zoom, recenter on the pin, hide either side panel or use full screen. In **3D**, rotate the map, adjust **Tilt** and reset the bearing to north. Phones use a lighter 3D view. Switch back to 2D for faster panning on slower devices.
 
-Open **Layers → Basemap → Sentinel-2 · 10 m** at zoom 10 or closer for dated satellite images. On a phone, tap the satellite date between the weather clock and the colour key. Tap again to fold the controls. Both clocks keep their own time. Opening either slider closes the other on a phone.
+Open **Layers → Basemap → Winter map** at zoom 10 or closer. Each time you open the map it runs **Best winter** on Sentinel-2 imagery for the area. A shared link or offline view with a specific capture keeps that date when available. On a phone, tap the satellite date between the weather clock and the colour key. Tap again to fold the controls. Both clocks keep their own time. Opening either slider closes the other on a phone.
 
 - **Latest** checks for the newest available pass over the map centre, even when cloudy. Publication can lag behind acquisition.
 - **Best winter** looks for a snowy, well-lit view in the two most recent local winter seasons. It checks up to four candidates for clouds, cloud shadow and snow or ice around the map centre. The selected scene can be months old. Check its date before interpreting the snow.

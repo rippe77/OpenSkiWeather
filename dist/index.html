@@ -187,7 +187,7 @@
           <i data-icon="compass"></i>
         </button>
       </div>
-      <section id="scenePicker" aria-label="Sentinel-2 image timeline" hidden>
+      <section id="scenePicker" aria-label="Winter map image timeline" hidden>
         <button id="sceneExpand" aria-expanded="false" aria-controls="sceneBody" aria-describedby="sceneStatus">
           <i data-icon="satellite"></i>
           <span id="sceneDate"></span>
@@ -221,7 +221,7 @@
           <label
             >Basemap<select id="basemap">
               <option value="imagery">Satellite</option>
-              <option value="sentinel">Sentinel-2 · 10 m</option>
+              <option value="sentinel" title="Sentinel-2 · 10 m">Winter map</option>
               <option value="swiss" hidden>Swiss aerial</option>
               <option value="swissTopo" hidden>Swiss topo</option>
               <option value="mono" selected>Monochrome</option>
@@ -1050,8 +1050,8 @@
         <a href="https://geoservices.ign.fr/rgealti" target="_blank" rel="noopener">IGN France · RGE ALTI</a>
         or the <a href="https://www.kartverket.no/en/api-and-data/terms-of-use" target="_blank" rel="noopener">Norwegian Mapping Authority · Kartverket</a>
         (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
-        Satellite is Esri reference photography. Sentinel-2 shows dated 10 m imagery.
-        Tap the satellite date to browse captures or choose Latest or Best winter.
+        Satellite is Esri reference photography. Winter map automatically picks a snowy, well-lit
+        Sentinel-2 image at 10 m resolution. Tap the date to browse captures or choose Latest or Best winter.
         The observation date is independent of the forecast. Clouds, terrain shadow, darkness and missing coverage
         can hide snow. The automatic winter choice is an estimate. Swiss aerial and Swiss topo use ©swisstopo.
       </p>
@@ -1079,7 +1079,7 @@
     <script src="performance.js?v=31"></script>
     <script src="satellite-data.js?v=40"></script>
     <script src="satellite-cache.js?v=39"></script>
-    <script src="satellite.js?v=40"></script>
+    <script src="satellite.js?v=41"></script>
     <script src="photo-tiles.js?v=39"></script>
     <script src="map-link.js?v=40"></script>
     <script src="map.js?v=40"></script>
