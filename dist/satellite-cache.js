@@ -71,14 +71,16 @@ const sceneCache = (() => {
       bytes-=recent.get(name).blob.size;
       recent.delete(name);
     }
-    return entry.blob;
+    return entry;
   }
-  async function load(key,url,offset,length,signal) {
+  async function load(key,url,offset,length,signal,tile) {
     let hit = recent.get(key);
     const source = hit?'memory':'device';
     hit ??= await read(key);
     signal.throwIfAborted();
-    if (hit?.blob?.size===length && hit.at<=Date.now() && hit.expires>Date.now()) {
+    const usable = hit?.codec==='webp' ? tile && hit.blob?.type==='image/webp' && hit.blob.size<length :
+      hit?.blob?.size===length;
+    if (usable && hit.at<=Date.now() && hit.expires>Date.now()) {
       apiMonitor.reused(provider,source);
       return remember(key,hit);
     }
@@ -107,28 +109,40 @@ const sceneCache = (() => {
           const age=Number(response.headers.get('age') || 0);
           const limit=deviceStore.retention/1000;
           const ttl=Math.min(limit,Number(/(?:^|,)\s*max-age=(\d+)/i.exec(control)?.[1] ?? limit)-age);
-          if (/no-store|private|no-cache/i.test(control) || !(ttl>0)) return blob;
+          if (/no-store|private|no-cache/i.test(control) || !(ttl>0)) return {blob};
           const at=Date.now(), entry={key,at,expires:at+ttl*1000,blob};
           remember(key,entry);
           await put(entry);
-          return blob;
+          return entry;
         });
     } finally { running--; queue.shift()?.(); }
   }
-  async function range({id,band,offset,length},signal) {
+  async function range({id,band,offset,length,tile},signal) {
     if (![offset,length].every(Number.isSafeInteger) || offset<0 || length<=0 || length>4194304 ||
         offset+length>536870912) throw Error('Invalid image block');
+    if (tile!==undefined && (band!=='TCI' || offset<32768 || !Number.isInteger(tile) ||
+        tile<128 || tile>1024)) throw Error('Invalid colour block');
     const url=sentinel.address(id,band);
     const key=['s2',id,band,offset,length].join('/');
-    let job=pending.get(key);
+    // TIFF metadata and decoder fallback reads always need original bytes.
+    const request=tile ? key+'/colour' : key;
+    let job=pending.get(request);
     if (!job || job.signal.aborted) {
-      const task=load(key,url,offset,length,signal).finally(()=>{
-        if (pending.get(key)?.task===task) pending.delete(key);
+      const task=load(key,url,offset,length,signal,tile).finally(()=>{
+        if (pending.get(request)?.task===task) pending.delete(request);
       });
       job={task,signal};
-      pending.set(key,job);
+      pending.set(request,job);
     }
-    return (await job.task).arrayBuffer();
+    const entry=await job.task, bytes=await entry.blob.arrayBuffer();
+    return tile ? {bytes,packed:entry.codec==='webp',at:entry.at} : bytes;
   }
-  return {catalog,range,savePass,restorePass};
+  async function compact({id,offset,length,at,blob}) {
+    const key=['s2',id,'TCI',offset,length].join('/');
+    if (await deviceStore.compactScene(key,at,blob)) {
+      const old=recent.get(key);
+      if (old?.at===at) remember(key,{...old,blob,codec:'webp'});
+    }
+  }
+  return {catalog,range,savePass,restorePass,compact};
 })();

@@ -16,8 +16,9 @@ function setup(control='public, max-age=86400') {
   const navigator={onLine:true};
   const fetch=async (url,options)=>{
     requests.push({url,options});
+    if (typeof code==='function') await code();
     if (!code) throw Error('Disconnected');
-    return new Response('image'+requests.length,{status:code,
+    return new Response('image'+requests.length,{status:typeof code==='function'?200:code,
       headers:{'Content-Type':'image/png','Cache-Control':control}});
   };
   const ctx={drawImage:(bitmap,...coords)=>paints.push([bitmap.data,...coords])};
@@ -25,10 +26,10 @@ function setup(control='public, max-age=86400') {
     const api=vm.runInNewContext(source+'\nphotoTiles',{
       L:{GridLayer:{extend:()=>class {}}},deviceStore,URL,AbortController,setTimeout,clearTimeout,
       Date:class extends Date {static now(){return now;}},navigator,fetch,
-      bases:{mono:['World_Street_Map',19],swiss:['swissimage',17]},sentinel:{isScene:()=>false},
+      bases:{mono:['World_Street_Map',19],imagery:['World_Imagery',19],swiss:['swissimage',17]},sentinel:{isScene:()=>false},
       light3D:false,createImageBitmap:async blob=>({width:256,height:256,data:await blob.text(),close(){}}),
     });
-    return (key='mono',pos={z:17,x:68354,y:46619})=>api.tile(key,pos,ctx);
+    return (key='mono',pos={z:17,x:68354,y:46619},...options)=>api.tile(key,pos,ctx,...options);
   }
   return {open,requests,paints,saved,navigator,advance:t=>now+=t,respond:n=>code=n};
 }
@@ -94,4 +95,35 @@ test('A coarser tile fills a gap without being written as the more detailed tile
   assert.equal(await draw(),true);
   assert.deepEqual(f.paints.at(-1),['image1',0,128,128,128,0,0,256,256]);
   assert.equal(f.saved.size,1);
+});
+
+test('A slow Esri tile upgrades the on-screen preview and leaves an unloaded tile alone',async()=>{
+  for (const unload of [false,true]) {
+    const f=setup(), draw=f.open(), gate=Promise.withResolvers(), controller=new AbortController();
+    await draw('imagery',{z:16,x:34177,y:23309});
+    f.respond(()=>gate.promise);
+    let updated=false;
+    const result=await draw('imagery',undefined,controller.signal,()=>{updated=true;});
+    assert.equal(result,true);
+    assert.equal(f.paints.at(-1)[0],'image1');
+    if (unload) controller.abort();
+    gate.resolve();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(updated,!unload);
+    assert.equal(f.paints.at(-1)[0],unload?'image1':'image2');
+    assert.equal(f.requests.length,2);
+  }
+});
+
+test('A rate limit pauses other Esri requests even when a parent preview is available',async()=>{
+  const f=setup(), draw=f.open();
+  await draw('imagery',{z:16,x:34177,y:23309});
+  f.respond(429);
+  await assert.rejects(draw('imagery'),/unavailable/);
+  assert.equal(await draw('imagery',{z:17,x:68355,y:46619}),true);
+  assert.equal(f.requests.length,2);
+  f.advance(60001);
+  f.respond(200);
+  assert.equal(await draw('imagery'),false);
+  assert.equal(f.requests.length,3);
 });

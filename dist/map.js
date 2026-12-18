@@ -172,9 +172,9 @@ function showBase(k) {
       if (e.tile.coarse==='stale' || !limited) limited=e.tile.coarse;
     })
     .on('tileerror', () => errors++)
-    .on('load', () => {
-      if (ref === base) {
-        tileNote =
+    .on('load tileupdate', () => {
+      if (ref === base && !ref.isLoading()) {
+        tileNote = bases[k][0] ? ref.status() :
           limited==='stale' ? 'Cached map · refresh failed' : errors && !loaded
             ? sentinel.isScene(k) ? '' : 'Basemap unavailable · try another map'
             : errors
@@ -645,6 +645,7 @@ function cameraMoved() {
 }
 function startMove() {
   if (terrainMotion?.resizing) return;
+  browseOffline.offlineMove();
   glPin?.follow();
   sunOverlay.clear();
   skiMap.moving();

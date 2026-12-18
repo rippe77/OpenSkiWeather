@@ -115,6 +115,8 @@ Open **Layers → Basemap → Winter map** at zoom 10 or closer. Each time you o
 
 The separate **Satellite** option keeps the high-detail Esri photography. Near Switzerland, **Swiss aerial** and **Swiss topo** offer swisstopo coverage where available. Coverage can end at the border.
 
+Winter map saves space by compressing viewed Sentinel-2 colour blocks in the background. The first download and the snow and cloud classifications stay unchanged. A cached view can have small colour differences. Older blocks are eligible when you view them again. If WebP encoding is unavailable, the browser keeps the original blocks.
+
 ![The Nants piste in 3D with slope bands, lifts and a point card reporting 36.4 degrees, south aspect and 1,644 m elevation](docs/screenshots/nants-3d.webp)
 
 *Brévent–Flégère, France. Hover over a piste or tap it to pin the reading. Here the card identifies Nants, its mapped grade and the terrain and weather at that point.*
@@ -234,7 +236,9 @@ Choose **Compare forecasts · 24 h lead** for temperature, wind or gusts. The ap
 
 ## Offline on a phone
 
-After your first online visit, open **Offline** and look for **Offline startup available**. If you lose reception, the app keeps your current view. Reopening the app offline restores the last map position, forecast pin, model and layers saved in this browser. The app uses locally stored shaded relief in place of Esri or Swiss basemaps and restores your basemap when you reconnect. Previously viewed Sentinel-2 dates can reopen from this browser's cache if the matching image blocks are still available. Other dates or zoom levels can have gaps.
+After your first online visit, open **Offline** and look for **Offline startup available**. If reception drops, the Esri or Swiss map already on screen stays visible. Moving or zooming while disconnected switches to locally stored shaded relief. The selected basemap returns when you reconnect. On a slow connection, a cached preview in 2D updates in place when the requested tile arrives.
+
+Reopening the app offline restores the last map position, forecast pin, model and layers saved in this browser. Offline startup uses shaded relief for Esri and Swiss basemaps. Previously viewed Sentinel-2 dates can reopen from this browser's cache if the matching image blocks are still available. Other dates or zoom levels can have gaps.
 
 Use **Offline → Show offline coverage** in 2D. Yellow shows browsed terrain available at this zoom or a coarser scale. Blue dots mark compatible weather samples. Green shows saved areas and red shows saved areas whose forecast has expired. Coverage can have gaps. Browsing data can disappear as the app makes room. **Save area** before relying on a map for a trip.
 

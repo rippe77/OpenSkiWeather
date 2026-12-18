@@ -1,7 +1,7 @@
 'use strict';
 // Install after the first online visit. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-41';
+const version = 'luode-shell-42';
 const assets = [
   './',
   'openskiweather.svg',
@@ -15,7 +15,7 @@ const assets = [
   'vendor/leaflet.js',
   'vendor/maplibre-gl.css',
   'vendor/icons.svg',
-  'device-store.js?v=39',
+  'device-store.js?v=42',
   'terrain.js?v=37',
   'terrain-cache.js?v=39',
   'terrain-data.js?v=38',
@@ -36,12 +36,13 @@ const assets = [
   'sun-overlay.js?v=37',
   'point-analysis.js?v=27',
   'satellite-data.js?v=40',
-  'satellite-cache.js?v=39',
-  'satellite.js?v=41',
-  'photo-tiles.js?v=39',
-  'satellite-worker.js?v=39',
+  'satellite-cache.js?v=42',
+  'satellite.js?v=42',
+  'photo-tiles.js?v=42',
+  'satellite-worker.js?v=42',
+  'satellite-pack.js?v=42',
   'map-link.js?v=40',
-  'map.js?v=40',
+  'map.js?v=42',
   'forecast.js?v=34',
   'history.js?v=10',
   'history-map.js?v=23',
@@ -66,7 +67,7 @@ const assets = [
   'vendor/proj4.js?v=10',
   'imagery.js?v=38',
   'map-tools.js?v=40',
-  'browse-offline.js?v=39',
+  'browse-offline.js?v=42',
   'app.js?v=40',
 ];
 const absolute = (path) => new URL(path, self.registration.scope).href;

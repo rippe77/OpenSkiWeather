@@ -148,6 +148,25 @@ const deviceStore = (() => {
       t.totals.put(total,row.kind);
     });
   }
+  // A background conversion may finish after eviction, refresh or another
+  // tab's conversion. Replace only the original TCI bytes in one transaction.
+  async function compactScene(key,at,blob) {
+    if (!blob?.size || blob.type!=='image/webp') return;
+    const id = await identify(blob);
+    return transaction(stores,'readwrite',async t => {
+      const row = await read(t.catalog.get(key));
+      const now = Date.now();
+      if (row?.kind!=='satellite' || row.at!==at || row.codec || row.size<=blob.size ||
+          row.expires<=now || deadline(row)<=now) return;
+      const total = await read(t.totals.get(row.kind));
+      if (!await read(t.files.count(id))) t.files.put(blob,id);
+      t.catalog.put({...row,id,size:blob.size,codec:'webp'});
+      total.bytes += blob.size-row.size;
+      t.totals.put(total,row.kind);
+      await release(t,row.id);
+      return true;
+    });
+  }
   async function find(key, touchOnly = false) {
     return transaction(['catalog','files'], 'readwrite', async t => {
       const row = await read(t.catalog.get(key));
@@ -343,6 +362,6 @@ const deviceStore = (() => {
   const keys = () => transaction(['catalog'],'readonly',async t =>
     (await read(t.catalog.index('lru').getAll(IDBKeyRange.bound(['terrain',0],['terrain',Infinity]))))
       .filter(row => row.size && deadline(row)>Date.now()).map(row => row.key));
-  return { open, list, load, save, find, put, discard, retention, usage, savedBytes, keys, terrain, importTerrain,
+  return { open, list, load, save, find, put, discard, compactScene, retention, usage, savedBytes, keys, terrain, importTerrain,
     remove:id=>commit(id) };
 })();

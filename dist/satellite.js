@@ -18,15 +18,18 @@ const scenes = (() => {
   }
   function ensureWorker() {
     if (worker) return;
-    const instance=worker=new Worker('satellite-worker.js?v=39');
+    const instance=worker=new Worker('satellite-worker.js?v=42');
     workerSignal=new AbortController();
     const signal=workerSignal.signal;
     instance.onmessage=async ({data})=>{
       if (worker!==instance) return;
-      if (data.seq) {
+      if (data.compact) {
+        sceneCache.compact(data.compact).catch(()=>{});
+      } else if (data.seq) {
         try {
-          const bytes=await sceneCache.range(data,signal);
-          if (!signal.aborted) instance.postMessage({seq:data.seq,bytes},[bytes]);
+          const result=await sceneCache.range(data,signal);
+          const reply=data.tile ? result : {bytes:result};
+          if (!signal.aborted) instance.postMessage({seq:data.seq,...reply},[reply.bytes]);
         } catch { if (!signal.aborted) instance.postMessage({seq:data.seq}); }
       } else {
         const job=calls.get(data.ticket);

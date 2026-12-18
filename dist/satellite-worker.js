@@ -4,12 +4,12 @@
 importScripts('vendor/geotiff.js?v=10','vendor/proj4.js?v=10');
 const replies = new Map(), files = new Map(), blocks = new Map();
 let serial = 0, current = 0, memory = 0;
-function range(id,band,offset,length,version) {
+function range(id,band,offset,length,version,tile) {
   if (version !== current) throw Error('View changed');
   return new Promise((ok,fail)=>{
     const seq = ++serial;
-    replies.set(seq,{ok,fail});
-    postMessage({seq,id,band,offset,length,version});
+    replies.set(seq,{ok,fail,tile});
+    postMessage({seq,id,band,offset,length,version,tile});
   });
 }
 function open(g,band,version) {
@@ -29,7 +29,7 @@ function open(g,band,version) {
       throw Error('Unexpected image grid');
     const project = proj4('EPSG:4326','+proj=utm +zone='+(g.epsg%100)+(g.epsg>=32700?' +south':'')+
       ' +datum=WGS84 +units=m +no_defs');
-    return {key,tiff,project,west,north,size,levels:await tiff.getImageCount()};
+    return {id:g.id,key,tiff,project,west,north,size,levels:await tiff.getImageCount()};
   })();
   files.set(key,task);
   if (files.size>20) files.delete(files.keys().next().value);
@@ -42,22 +42,101 @@ async function overview(file,metres) {
   const size = im.getWidth(), tile = im.getTileWidth();
   if (size>file.size || size!==im.getHeight() || tile>1024 || tile!==im.getTileHeight() || tile<128 ||
       im.getSamplesPerPixel()!==(file.size===5490 ? 1 : 3)) throw Error('Unexpected image layout');
-  return {im,size,tile,key:file.key+'/'+level,scale:size/109800};
+  return {id:file.id,im,size,tile,key:file.key+'/'+level,scale:size/109800};
+}
+// Queue only blocks in the decoded LRU. Copy one at a time and let the
+// renderer keep using its original RGB. Terminating this worker cancels
+// the queue without losing the source ranges already stored on disk.
+const conversions=new Map();
+let encoder, encoding=false;
+function packNext() {
+  if (encoding || !conversions.size) return;
+  const [name,{rgb,tile,source}]=conversions.entries().next().value;
+  conversions.delete(name);
+  const disable=()=>{
+    encoder?.terminate();
+    encoder=null;
+    encoding=false;
+    conversions.clear();
+  };
+  try {
+    encoder ??= new Worker('satellite-pack.js?v=42');
+    encoding=true;
+    encoder.onerror=e=>{ e.preventDefault(); disable(); };
+    encoder.onmessage=({data})=>{
+      if (!data) return disable();
+      if (data.size<source.length) postMessage({compact:{...source,blob:data}});
+      encoding=false;
+      packNext();
+    };
+    const copy=rgb.slice();
+    encoder.postMessage({rgb:copy,tile},[copy.buffer]);
+  } catch { disable(); }
+}
+async function unpack(bytes,tile) {
+  const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/webp'}));
+  try {
+    if (bitmap.width!==tile || bitmap.height!==tile) throw Error('Invalid cached block');
+    const ctx=new OffscreenCanvas(tile,tile).getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(bitmap,0,0);
+    const rgba=ctx.getImageData(0,0,tile,tile).data, rgb=new Uint8Array(tile*tile*3);
+    for (let i=0,k=0;i<rgb.length;i+=3,k+=4) {
+      if (!rgba[k+3]) continue;
+      rgb[i]=rgba[k];
+      rgb[i+1]=rgba[k+1];
+      rgb[i+2]=rgba[k+2];
+      // A valid dark pixel can round to black during lossy compression.
+      if (!rgb[i] && !rgb[i+1] && !rgb[i+2]) rgb[i+2]=1;
+    }
+    return rgb;
+  } finally { bitmap.close(); }
+}
+async function colourBlock({id,im,tile,size},i,j,name) {
+  const dir=im.getFileDirectory(), index=j*Math.ceil(size/tile)+i;
+  const offset=dir.TileOffsets?.[index], length=dir.TileByteCounts?.[index];
+  // Only a whole, interleaved 8-bit RGB tile can replace one TIFF range.
+  // Leave overviews embedded in the header and unusual layouts untouched.
+  if (!(offset>=32768 && length && im.getTileHeight()===tile && im.planarConfiguration===1 &&
+      dir.BitsPerSample?.every(b=>b===8))) {
+    const x=i*tile, y=j*tile;
+    return im.readRasters({window:[x,y,Math.min(x+tile,size),Math.min(y+tile,size)],interleave:true});
+  }
+  const {bytes,packed,at}=await range(id,'TCI',offset,length,current,tile);
+  let original=bytes, rgb;
+  if (packed) {
+    try { rgb=await unpack(bytes,tile); }
+    catch {
+      // A damaged or unsupported WebP can be repaired from its exact range.
+      original=await range(id,'TCI',offset,length,current);
+    }
+  }
+  if (!rgb) {
+    const decoder=await GeoTIFF.getDecoder(dir);
+    rgb=new Uint8Array(await decoder.decode(dir,original));
+  }
+  if (rgb.length!==tile*tile*3) throw Error('Invalid colour block dimensions');
+  rgb.width=tile;
+  if (!packed && at && length>4096 && encoder!==null && blocks.has(name) &&
+      typeof OffscreenCanvas!=='undefined' && typeof createImageBitmap==='function') {
+    conversions.set(name,{rgb,tile,source:{id,offset,length,at}});
+    packNext();
+  }
+  return rgb;
 }
 function block(info,i,j) {
-  const {im,size,tile,key} = info;
+  const {tile,key} = info;
   const name = key+'/'+i+'/'+j;
   const old = blocks.get(name);
   if (old) { blocks.delete(name); blocks.set(name,old); return old.task; }
-  const x = i*tile, y = j*tile, right = Math.min(size,x+tile), bottom = Math.min(size,y+tile);
-  const task = im.readRasters({window:[x,y,right,bottom],interleave:true});
-  const bytes = (right-x)*(bottom-y)*im.getSamplesPerPixel();
+  const task = colourBlock(info,i,j,name);
+  const bytes = tile*tile*3;
   blocks.set(name,{task,bytes});
   memory += bytes;
   while (memory>36*1048576) {
     const first = blocks.keys().next().value;
     memory -= blocks.get(first).bytes;
     blocks.delete(first);
+    conversions.delete(first);
   }
   task.catch(()=>{
     if (blocks.get(name)?.task===task) { memory-=bytes; blocks.delete(name); }
@@ -143,7 +222,7 @@ onmessage = async ({data})=>{
   if (data.seq) {
     const r = replies.get(data.seq);
     replies.delete(data.seq);
-    if (data.bytes) r?.ok(data.bytes);
+    if (data.bytes) r?.ok(r.tile ? data : data.bytes);
     else r?.fail(Error('Missing image data'));
     return;
   }

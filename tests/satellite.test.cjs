@@ -126,6 +126,30 @@ test('Legacy winter and latest links resolve to the one dated basemap, separate 
   assert.equal(sentinel.isScene('imagery'),false);
 });
 
+test('Only explicit colour block reads accept a packed range, preserving the original deadline',async()=>{
+  const f=cache(), api=f.open(), block={id:feature().id,band:'TCI',offset:80000,length:4,tile:1024};
+  const request=await api.range(block,signal);
+  assert.equal(request.at,now);
+  assert.equal(request.bytes.byteLength,4);
+  const [key]=f.disk.keys(), row=f.disk.get(key);
+  const blob=new Blob(['img'],{type:'image/webp'});
+  f.disk.set(key,{...row,codec:'webp',blob});
+  f.navigator.onLine=false;
+  const offline=f.open();
+  const packed=await offline.range(block,signal);
+  assert.equal(packed.packed,true);
+  assert.equal(packed.bytes.byteLength,3);
+  assert.equal(f.requests.length,1);
+  await assert.rejects(offline.range({...block,tile:undefined},signal),/offline/);
+  await assert.rejects(offline.range({...block,band:'SCL'},signal),/Invalid/);
+  await assert.rejects(offline.range({...block,offset:0},signal),/Invalid/);
+  f.advance(180*sentinel.day);
+  await assert.rejects(offline.range(block,signal),/offline/);
+  f.navigator.onLine=true;
+  assert.equal((await offline.range(block,signal)).bytes.byteLength,4);
+  assert.equal(f.requests.length,2);
+});
+
 test('The timeline merges winter and recent dates once per pass in acquisition order',()=>{
   const winter={pass:'march',id:'a',t:3,local:{snow:84,cloud:3}};
   const recent=[{pass:'june',id:'b',t:6},{pass:'july',id:'c',t:7}];
@@ -135,4 +159,39 @@ test('The timeline merges winter and recent dates once per pass in acquisition o
   assert.deepEqual(Array.from(earlier,f=>f.t),[2,3,6,7]);
   assert.equal(earlier[1].local.snow,84);
   assert.equal(sentinel.timeline(earlier,[{pass:'march',id:'other',t:3}])[1].local,undefined);
+});
+
+test('A cached RGB block preserves holes and valid dark pixels, and repairs only a damaged range',async()=>{
+  const requests=[], tile=128, pixels=new Uint8ClampedArray(tile*tile*4);
+  pixels.set([182,190,200,0, 0,0,0,255, 74,75,76,255]);
+  const data=new Uint8Array(tile*tile*3).fill(42);
+  let corrupt=false;
+  const ctx=vm.createContext({
+    importScripts(){}, Blob,
+    GeoTIFF:{getDecoder:async()=>({decode:async(_,buffer)=>buffer})},
+    createImageBitmap:async()=>{
+      if (corrupt) throw Error('Bad WebP');
+      return {width:tile,height:tile,close(){}};
+    },
+    OffscreenCanvas:class {
+      getContext() { return {drawImage(){},getImageData(){return {data:pixels};}}; }
+    },
+    postMessage(request) {
+      requests.push(request);
+      queueMicrotask(()=>ctx.onmessage({data:{seq:request.seq,packed:!!request.tile,
+        bytes:request.tile ? new ArrayBuffer(16) : data.buffer}}));
+    },
+  });
+  const read=vm.runInContext(script('worker')+'\ncolourBlock',ctx);
+  const im={planarConfiguration:1,getTileHeight:()=>tile,getFileDirectory:()=>({
+    TileOffsets:[0,65536],TileByteCounts:[0,data.length],BitsPerSample:[8,8,8],
+  })};
+  const load=()=>read({id:feature().id,im,tile,size:2*tile},1,0,'block');
+  const rgb=await load();
+  assert.deepEqual(Array.from(rgb.slice(0,9)),[0,0,0,0,0,1,74,75,76]);
+  assert.equal(rgb.width,tile);
+  corrupt=true;
+  assert.equal((await load())[0],42);
+  assert.deepEqual(requests.map(r=>r.tile),[tile,tile,undefined]);
+  assert(requests.every(r=>r.offset===65536 && r.band==='TCI' && r.length===data.length));
 });

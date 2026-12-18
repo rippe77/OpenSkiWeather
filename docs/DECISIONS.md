@@ -32,6 +32,8 @@ All terrain consumers share provider requests, including cancellation and rate-l
 
 Keep browsing files for up to 180 days under the automatic storage budget. A read changes eviction priority only. A map tile validator describes one URL. Check expired tiles on demand and use regional inventories for ski files and [Sentinel-2 passes](../tests/satellite.test.cjs). Keep [hosted online maps](../tests/photo-tiles.test.cjs) out of saved areas. Preserve the independent, shorter forecast and observation lifetimes. A satellite pass represents a single observation in UTC. Never combine passes or change forecast time when browsing images.
 
+Compress only the display colours of a viewed Sentinel-2 block. WebP at quality 0.92 preserves the missing-pixel mask and gave a smaller cache than JPEG at comparable quality. Keep the original until a smaller replacement commits with its original expiry. Keep TIFF headers and the snow and cloud classes exact. During a connection drop preserve the already rendered hosted map until the camera moves. The [browser checks](../tests/imagery-cache.browser.mjs) cover storage accounting, interrupted reception and switching to terrain.
+
 ## Preserve detail across zoom levels
 
 Shared forecast views use validated URL fragments. Include only coordinates and display settings. Never include a saved pack, names of private places, access keys or the sender's query string. Opening a view does not change saved ski preferences. Live imagery follows current availability.

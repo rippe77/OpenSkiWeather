@@ -32,6 +32,7 @@ test('Staging hashes the final bytes of page, icon, worker and lazy dependencies
     ['analysis-queue.js', 'analysis-worker.js'], ['analysis-worker.js', 'weather.js'],
     ['analysis-worker.js', 'sun-engines.js'], ['sun-engines.js', 'sun.wasm'],
     ['local-maps.js', 'radar-worker.js'], ['radar-worker.js', 'vendor/geotiff.js'],
+    ['satellite.js', 'satellite-worker.js'], ['satellite-worker.js', 'satellite-pack.js'],
   ]) assert(text(parent).includes(names.get(file)), file);
   assert(text('live-data.js').includes("'0_0.png'"));
   assert(!text('app.js').includes('alps-snapshot.json'));

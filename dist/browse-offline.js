@@ -3,6 +3,7 @@
 // complete terrain grid and a verified forecast through its stated deadline.
 const browseOffline = (() => {
   let ready = false, started = false, timer, prep, original, overlay, revision = 0;
+  let holding = false;
   let shell = 'Preparing offline startup…';
   function status() {
     $('browseStatus').textContent = offlineMode || !navigator.onLine && navigator.serviceWorker?.controller
@@ -66,6 +67,15 @@ const browseOffline = (() => {
       backdrop(prep.signal).catch(() => {});
     }, 1400);
   }
+  // Keep the frame already on screen through a radio drop. Any new offline
+  // view uses terrain, just like launching the app without a connection.
+  function offlineMove() {
+    if (!holding || navigator.onLine) return;
+    holding = false;
+    original = $('basemap').value;
+    $('basemap').value = 'relief';
+    baseLayer('relief');
+  }
   function disconnect(initial = false) {
     prep?.abort();
     clearTimeout(timer);
@@ -74,11 +84,8 @@ const browseOffline = (() => {
     document.body.classList.add('disconnected');
     $('offlineButton').classList.add('disconnected');
     const select = $('basemap');
-    if (!sentinel.isScene(select.value) && select.value !== 'relief') {
-      original = select.value;
-      select.value = 'relief';
-      baseLayer('relief');
-    }
+    holding = !sentinel.isScene(select.value) && select.value !== 'relief';
+    if (holding && (initial || !(glReady || relief || base?.hasImage?.()))) offlineMove();
     for (const option of select.options)
       option.disabled = option.value !== 'relief' && !sentinel.isScene(option.value);
     if (initial) return;
@@ -93,7 +100,12 @@ const browseOffline = (() => {
     document.body.classList.remove('disconnected');
     const select = $('basemap');
     for (const option of select.options) option.disabled = false;
-    if (original) {
+    if (holding) {
+      holding = false;
+      if (glReady) gl.refreshTiles('base');
+      else if (relief) relief.schedule();
+      else base?.recover?.();
+    } else if (original) {
       select.value = original;
       baseLayer(original);
       original = null;
@@ -193,6 +205,6 @@ const browseOffline = (() => {
       if (valid()) label.textContent = 'Zoom ' + z + ' · ' + samples + ' cached samples · ' + currentModel.name;
     } catch { if (valid()) label.textContent = 'Storage unavailable'; }
   }
-  return {start,status,remember,disconnect,reconnect,hideCoverage,toggleCoverage,
-    changedBase() { original = null; remember(); }};
+  return {start,status,remember,disconnect,reconnect,offlineMove,hideCoverage,toggleCoverage,
+    changedBase() { holding = false; original = null; remember(); }};
 })();
