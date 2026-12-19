@@ -13,7 +13,7 @@ function setup(control='public, max-age=86400',extra={}) {
     async put(kind,row) { assert.equal(kind,'basemap'); saved.set(row.key,row); },
     async discard(key) { saved.delete(key); },
   };
-  let now=1000, code=200, backdrop=false;
+  let now=1000, code=200, backdrop=false, encode=true;
   const navigator={onLine:true};
   const fetch=async (url,options)=>{
     requests.push({url,options});
@@ -26,6 +26,13 @@ function setup(control='public, max-age=86400',extra={}) {
   function open() {
     const api=vm.runInNewContext(source+'\nObject.assign(bases,topoMaps.bases);photoTiles',{
       L:{GridLayer:{extend:()=>class {}}},deviceStore,URL,AbortController,setTimeout,clearTimeout,
+      document:{createElement() {
+        let pixels;
+        return {
+          getContext:()=>({drawImage:bitmap=>{ pixels=bitmap.data; }}),
+          toBlob:done=>done(encode ? new Blob(['rendered '+pixels],{type:'image/png'}) : null),
+        };
+      }},
       Date:class extends Date {static now(){return now;}},navigator,fetch,
       bases:{mono:['World_Street_Map',19],imagery:['World_Imagery',19]},sentinel:{isScene:()=>false},
       TerrainSurface:class {
@@ -38,7 +45,8 @@ function setup(control='public, max-age=86400',extra={}) {
     });
     return (key='mono',pos={z:17,x:68354,y:46619},...options)=>api.tile(key,pos,ctx,...options);
   }
-  return {open,requests,paints,saved,navigator,advance:t=>now+=t,respond:n=>code=n,terrain:()=>backdrop=true};
+  return {open,requests,paints,saved,navigator,advance:t=>now+=t,respond:n=>code=n,terrain:()=>backdrop=true,
+    failEncoding:()=>encode=false};
 }
 
 test('Both hosted map providers share requests and survive a reload within the freshness window',async()=>{
@@ -249,9 +257,11 @@ test('Viewed regional maps retain separate credits, URLs, and offline images',as
   assert.equal(f.requests.length,2);
 });
 
-test('Only eligible map responses enter the device cache, including absolute Expires and open Toporama',async()=>{
-  for (const [id,control,stored] of [['finland','no-store',0],['mapant','',1],['canada','',1],
-    ['canada','max-age=0',0],['canada','no-store',0],['japan','',0],['france','private, max-age=1200',0]]) {
+test('Storage respects Expires, missing freshness for open maps and explicit restrictions',async()=>{
+  for (const [id,control,stored] of [['mapant','',1],['canada','',1],['japan','',1],
+    ['canada','max-age=0',0],['canada','no-store',0],['japan','no-store',0],['japan','max-age=0',0],
+    ['france','private, no-store, max-age=1200',0],['france','private, no-cache',0],
+    ['finland','private, no-store',0]]) {
     const f=setup(control,id==='mapant'?{Expires:new Date(day).toUTCString()}:{});
     const tiles={canada:[14,2595,5550],japan:[14,14593,6028],france:[14,8504,5832]};
     const [z,x,y]=tiles[id] || [15,18642,7890];
@@ -264,6 +274,51 @@ test('Only eligible map responses enter the device cache, including absolute Exp
       assert.equal(await f.open()(id,{z,x,y}),'stale');
     }
   }
+});
+
+test('MML, IGN France and GSI survive reopening offline with their own refresh schedules',async()=>{
+  for (const [id,xyz,control,days] of [
+    ['finland',[15,18642,7890],'no-cache, no-store, must-revalidate',180],
+    ['france',[14,8504,5832],'private, max-age=1814400',21],
+    ['japan',[14,14593,6028],'',1],
+  ]) {
+    const [z,x,y]=xyz, pos={z,x,y};
+    const f=setup(control,id==='finland'?{Expires:'0'}:{});
+    const expected=id==='finland' ? 'rendered image1' : 'image1';
+    await f.open()(id,pos);
+    assert.equal(f.saved.size,1,id);
+    f.advance(days*day-1);
+    await f.open()(id,pos);
+    assert.equal(f.requests.length,1,id);
+    f.navigator.onLine=false;
+    assert.equal(await f.open()(id,pos),false,id);
+    assert.equal(f.paints.at(-1)[0],expected,id);
+    if (days<180) {
+      f.advance(1);
+      f.navigator.onLine=true;
+      f.respond(503);
+      assert.equal(await f.open()(id,pos),'stale',id);
+      assert.equal(f.requests[1].options.cache,'no-cache',id);
+      f.navigator.onLine=false;
+      f.advance((180-days)*day-1);
+      assert.equal(await f.open()(id,pos),'stale',id);
+      assert.equal(f.paints.at(-1)[0],expected,id);
+    }
+    f.advance(1);
+    await assert.rejects(f.open()(id,pos),/offline/i);
+    assert.equal(f.requests.length,days<180?2:1,id);
+  }
+});
+
+test('A failed MML snapshot still paints online and never keeps the service response',async()=>{
+  const f=setup('no-cache, no-store, must-revalidate');
+  f.failEncoding();
+  const draw=f.open(), pos={z:15,x:18642,y:7890};
+  await draw('finland',pos);
+  assert.equal(f.paints.at(-1)[0],'image1');
+  assert.equal(f.saved.size,0);
+  f.navigator.onLine=false;
+  await assert.rejects(draw('finland',pos),/offline/i);
 });
 
 test('Community tile queues cap parallel downloads, cancel a pan and leave other providers responsive',async()=>{

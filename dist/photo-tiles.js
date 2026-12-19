@@ -20,16 +20,27 @@ const photoTiles = (() => {
   }
   function lifetime(response,at,style) {
     const control = response.headers.get('cache-control') || '';
-    if (/no-store|no-cache|private/i.test(control)) return 0;
+    // Plan IGN permits private caching. This store belongs to one browser
+    // profile and never supplies a shared cache or an exported area.
+    if (/no-store|no-cache/i.test(control) || (style!=='france' && /private/i.test(control))) return 0;
     const max = /(?:^|,)\s*max-age\s*=\s*"?(\d+)/i.exec(control);
     const time = Date.parse(response.headers.get('date'));
     const age = Math.max(Number(response.headers.get('age') || 0),Number.isFinite(time)?(at-time)/1000:0);
-    // MapAnt provides an absolute Expires time. Toporama is open data,
-    // refreshed daily here only when the server omits all freshness hints.
+    // MapAnt provides an absolute Expires time. Recheck GSI and Toporama
+    // daily only when the server omits all freshness hints.
     const expiry = response.headers.get('expires');
     const until = max ? at+(Number(max[1])-age)*1000 : expiry ? Date.parse(expiry) :
-      style==='canada' && !control ? at+86400000 : 0;
+      (style==='canada' || style==='japan') && !control ? at+86400000 : 0;
     return until>at ? Math.min(until,at+deviceStore.retention) : 0;
+  }
+  // Paituli marks its WMTS response no-store. For the fixed CC BY 4.0
+  // MML edition, keep only a lossless rendering of the viewed map pixels.
+  // The edition is part of the tile address. Never retain the response
+  // as a substitute if this browser cannot capture the rendering.
+  function renderMml(bitmap) {
+    const el=canvas();
+    el.getContext('2d').drawImage(bitmap,0,0);
+    return new Promise(resolve=>el.toBlob(resolve,'image/png'));
   }
   function keep(key,entry) {
     const {blob}=entry;
@@ -109,7 +120,9 @@ const photoTiles = (() => {
       cooldown.set(host,Date.now()+Math.max(60000,+retry*1000 || Date.parse(retry)-Date.now() || 0));
     }
     const key='map/'+url;
-    const expires=lifetime(response,at,style);
+    const control=response.headers.get('cache-control') || '';
+    const mmlSnapshot=style==='finland' && !response.redirected && /no-store/i.test(control) && !/private/i.test(control);
+    const expires=mmlSnapshot ? at+deviceStore.retention : lifetime(response,at,style);
     job.gap=response.status===404 && url.endsWith('?blankTile=false');
     if ((!response.ok && response.status<500) || (response.ok && !expires)) {
       job.refused=true;
@@ -136,13 +149,20 @@ const photoTiles = (() => {
     }
     decoded.set(blob,bitmap);
     if (expires>Date.now()) {
-      const control=response.headers.get('cache-control') || '';
       const grace=Number(/stale-if-error\s*=\s*"?(\d+)/i.exec(control)?.[1] ?? Infinity);
       const staleUntil=/must-revalidate|proxy-revalidate/i.test(control) ? expires :
         Math.min(at+deviceStore.retention,expires+grace*1000);
-      const row={key,at,expires,staleUntil,blob};
-      keep(url,row);
-      const committed = deviceStore.put('basemap',row).then(()=>inventory?.then(keys=>keys?.add(key))).catch(()=>{});
+      // Copy pixels before paint() closes the bitmap. Encoding and disk
+      // writes run alongside the first paint, outside the download queue.
+      async function save() {
+        const image=mmlSnapshot ? await renderMml(bitmap) : blob;
+        if (!image?.size) return;
+        const row={key,at,expires,staleUntil,blob:image};
+        keep(url,row);
+        await deviceStore.put('basemap',row);
+        (await inventory)?.add(key);
+      }
+      const committed=save().catch(()=>{});
       writes.set(blob,committed);
       committed.finally(()=>writes.delete(blob));
     }

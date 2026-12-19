@@ -1,11 +1,27 @@
 import assert from 'node:assert/strict';
 
+const regionalViews=[
+  ['finland',[67.798,24.81],15],
+  ['france',[45.941,6.86],14],
+  ['japan',[42.875,140.658],14],
+];
+
 export async function checkTopoMaps(page,fixture,terrainPattern) {
-  const pattern=/^https:\/\/(a\.tile\.opentopomap\.org|cache\.kartverket\.no|www\.mapant\.fi|paituli\.csc\.fi)\//;
+  const pattern=({hostname,pathname})=>
+    ['a.tile.opentopomap.org','cache.kartverket.no','www.mapant.fi','paituli.csc.fi'].includes(hostname) ||
+    (hostname==='data.geopf.fr' && pathname==='/wmts') ||
+    (hostname==='cyberjapandata.gsi.go.jp' && pathname.startsWith('/xyz/std/'));
   const requests=[];
   await page.route(pattern,route=>{
-    requests.push(route.request().url());
-    return route.fulfill({...fixture,headers:{...fixture.headers,'Cache-Control':'public, max-age=3600'}});
+    const url=route.request().url(), host=new URL(url).hostname;
+    requests.push(url);
+    const headers={...fixture.headers};
+    if (host==='paituli.csc.fi') {
+      headers['Cache-Control']='no-cache, no-store, must-revalidate';
+      headers.Expires='0';
+    } else if (host==='data.geopf.fr') headers['Cache-Control']='private, max-age=1814400';
+    else if (host!=='cyberjapandata.gsi.go.jp') headers['Cache-Control']='public, max-age=3600';
+    return route.fulfill({...fixture,headers});
   });
   const start=await page.evaluate(()=>[localNet.center(),map.getZoom(),$('basemap').value]);
   const move=(point,zoom)=>page.evaluate(([point,zoom])=>{map.setView(point,zoom,{animate:false});},[point,zoom]);
@@ -37,6 +53,11 @@ export async function checkTopoMaps(page,fixture,terrainPattern) {
   assert.equal(requests.filter(u=>u.includes('y=7890&x=18642')).length,n);
   await page.evaluate(()=>end3D());
   await page.unroute(terrainPattern);
+  for (const [id,point,zoom] of regionalViews) {
+    await move(point,zoom);
+    await select(id);
+    await ready(id);
+  }
   await move([69.575,20.13],13);
   assert.deepEqual(await options(),['norway','noraster']);
   assert.equal(await page.locator('#basemap').inputValue(),'opentopo');
@@ -51,7 +72,7 @@ export async function checkTopoMaps(page,fixture,terrainPattern) {
   await page.unroute(pattern);
 }
 
-// Reopen the Finnish tiles viewed during checkTopoMaps in a fresh document.
+// Reopen the tiles viewed during checkTopoMaps in a fresh document.
 // The weather pin is deliberately left at the other test location.
 export async function checkLocalMapOffline(page,origin) {
   const previous=await page.evaluate(()=>[localNet.center(),map.getZoom(),$('basemap').value]);
@@ -67,6 +88,16 @@ export async function checkLocalMapOffline(page,origin) {
   assert.equal(await page.locator('#basemap').inputValue(),'mapant');
   assert.match(await page.locator('.leaflet-control-attribution').innerText(),/MapAnt/);
   assert.deepEqual(await page.locator('#localBasemaps option').allTextContents(),['MML Topo','MapAnt']);
+  for (const [id,point,zoom] of regionalViews) {
+    await page.evaluate(([point,zoom])=>{map.setView(point,zoom,{animate:false});},[point,zoom]);
+    await page.selectOption('#basemap',id,{force:true});
+    await page.waitForFunction(key=>!navigator.onLine && displayedBase()===key && !base.isLoading() &&
+      base.canvases().some(c=>c.painted && !c.coarse),id);
+    assert.deepEqual(await page.evaluate(()=>{
+      const el=base.canvases().find(c=>c.painted && !c.coarse);
+      return Array.from(el.getContext('2d').getImageData(0,0,1,1).data);
+    }),[135,180,0,255],id);
+  }
   await page.context().setOffline(false);
   await page.waitForFunction(()=>!location.search && navigator.onLine);
   await page.selectOption('#basemap',previous[2],{force:true});
