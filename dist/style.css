@@ -4643,3 +4643,37 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 #routeProfile.folded .profile-tools { margin-top: 6px; }
 #routeProfile.folded #profileFold .ico { transform: rotate(180deg); }
 #routeProfile.folded #profileGraph { height: 66px; }
+
+/* The optional JMA tab needs a second row on the narrow layer sheet. */
+#groups button { padding-inline: 1px; font-size: .735rem; }
+#groups:has(#jmaTab:not([hidden])) { display: grid; grid-template-columns: repeat(3,1fr); }
+#groups #liveTab::before { display: none; }
+#outdoorCanvas { z-index: 3; }
+#outdoorControls { padding-right: 2px; }
+#outdoorControls h3, #outdoorLocal strong { font-size: .8rem; color: var(--fg); margin: 0 0 4px; }
+#outdoorRows h3:not(:first-child), #outdoorLocal {
+  border-top: 1px solid var(--line); padding-top: 10px; margin-top: 9px;
+}
+#outdoorRows .layer-row + .layer-row { margin-top: 2px; }
+#outdoorRows .layer-row:has(button[aria-pressed=true]) { background: #2b4038; }
+#outdoorRows button:first-child[aria-pressed=true] { color: var(--lime); }
+.outdoor-symbol {
+  display: inline-grid; place-items: center; flex-shrink: 0;
+  width: 20px; height: 20px; color: white; font: bold 13px system-ui; border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #ffffff57;
+}
+#outdoorStatus, #outdoorControls p, #outdoorLocal, .outdoor-note, #nearbyList p, #outdoorCoord {
+  font-size: .76rem; color: var(--muted); line-height: 1.45; margin: 5px 0 9px;
+}
+#outdoorLocal a { display: block; padding-block: 4px; }
+#outdoorControls a, #outdoorSource a, #outdoorKind { color: var(--lime); }
+#outdoorDialog { width: min(390px,94vw); overflow-wrap: anywhere; }
+#outdoorTitle { font-size: 1.12rem; margin-top: 14px; }
+#outdoorText { white-space: pre-line; font-size: .91rem; line-height: 1.5; }
+#nearbyList { max-height: min(185px,24dvh); overflow: auto; overscroll-behavior: contain; }
+#routeProfile.folded #nearbyList { display: none; }
+#nearbyList button:not(.icon) { width: 100%; display: grid; grid-template-columns: 58px 20px 1fr 62px;
+  text-align: left; gap: 5px; background: transparent; padding: 5px 0; border-top: 1px solid var(--line); }
+#nearbyList button:hover { background: #314b40; }
+#nearbyList button span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#routeProfile .profile-footer { flex-wrap: wrap; column-gap: 12px; row-gap: 0; }

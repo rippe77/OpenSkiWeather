@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { checkGpx, checkGpxReload, checkGpxOffline } from '../tests/gpx.browser.mjs';
 import { checkWrappedLayer } from '../tests/layer-layout.browser.mjs';
+import { checkOutdoor } from '../tests/outdoor.browser.mjs';
 import { checkSatellitePicker } from '../tests/satellite-picker.browser.mjs';
 import { checkImageryCache } from '../tests/imagery-cache.browser.mjs';
 import { checkTopoMaps, checkLocalMapOffline } from '../tests/topo-maps.browser.mjs';
@@ -805,6 +806,7 @@ async function check(browser, origin, width) {
   await checkImageryCache(page, await terrainFixture(page));
   await checkTopoMaps(page, await terrainFixture(page),terrainPattern);
   await checkSatellitePicker(page, width);
+  await checkOutdoor(page);
   await checkGpx(page);
   await checkBuild(page);
   await checkGpxReload(page);

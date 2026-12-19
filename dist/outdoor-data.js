@@ -1,0 +1,294 @@
+'use strict';
+// Each row is one point or one contiguous line. A route relation or a LIPAS
+// network can contain branches, gaps and links to other routes.
+const outdoorData = (() => {
+  // Display name, map glyph, colour, minimum zoom (Leaflet scale).
+  const layers = {
+    hike:['Hiking routes','◆','#e58b1f',12],
+    path:['Trails','┈','#86513d',14],
+    winter:['Winter hiking','✳︎','#dc519a',12],
+    shoe:['Snowshoe','❄︎','#6266c8',12],
+    nordic:['Cross-country skiing','≋','#1382bc',12],
+    mtb:['Mountain biking','◇','#219060',12],
+    ferrata:['Via ferrata','⋀','#c3432c',12],
+    closure:['Closures & detours','!','#cd213d',12],
+    historic:['Historic trails','◇','#81525b',12],
+    hut:['Mountain huts','⌂','#c64b39',11],
+    cabin:['Wilderness huts','⌂','#965030',11],
+    shelter:['Shelters','△','#71502e',11],
+    camp:['Campsites','⛺︎','#387544',11],
+    fire:['Fireplaces','♨','#be5723',11],
+    water:['Drinking water','●','#106cac',11],
+    spring:['Springs','≈','#006978',11],
+    peak:['Peaks','▲','#503866',11],
+    pass:['Mountain passes','⋁','#705380',11],
+    view:['Viewpoints','◉','#305786',11],
+    start:['Trailheads & parking','P','#294988',14],
+    bridge:['Bridges & fords','↔','#324855',14],
+  };
+  const names = Object.keys(layers);
+  const routes = names.slice(0,names.indexOf('hut'));
+  const places = names.slice(routes.length,names.indexOf('start')), access = ['start','bridge'];
+  const osmRoutes = routes.filter(k => !['path','closure','historic'].includes(k));
+  const sources = {
+    osm:['© OpenStreetMap contributors · ODbL','https://www.openstreetmap.org/copyright'],
+    fi:['LIPAS · University of Jyväskylä · CC BY 4.0','https://api.lipas.fi/'],
+    no:['Kartverket · Turrutebasen · CC BY 4.0','https://kartkatalog.geonorge.no/metadata/turrutebasen/d1422d17-6d95-4ef1-96ab-8af31744dd63'],
+    huts:['Refuges.info · CC BY-SA 2.0','https://www.refuges.info/'],
+    ch:['swisstopo · FEDRO · Swiss Hiking Federation & cantons','https://map.geo.admin.ch/'],
+    us:['USDA Forest Service · National Forest System Trails','https://data.fs.usda.gov/geodata/edw/datasets.php'],
+    bc:['Province of British Columbia · Open Government Licence – BC','https://catalogue.data.gov.bc.ca/dataset/recreation-sites-subset-information-purposes-only'],
+    historic:['Province of British Columbia · Open Government Licence – BC','https://catalogue.data.gov.bc.ca/dataset/historic-trails-of-british-columbia'],
+    se:['Wikidata · CC0','https://www.wikidata.org/'],
+    jp:['Wikidata · CC0','https://www.wikidata.org/'],
+    it:['Open Data Hub · LTS · CC0','https://tourism.api.opendatahub.com/'],
+  };
+  // Lazy regional files. Their publication date is independent of the cache age.
+  const extracts={bc:[-140,47,-113,61],historic:[-140,47,-113,61],se:[10,55,25,70],jp:[122,24,147,46]};
+  const valid = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) &&
+    Math.abs(p[0])<=180 && Math.abs(p[1])<=90;
+  const text = v => typeof v==='string' || Number.isFinite(v) ? String(v).trim().slice(0,1000) : '';
+  const join = (...items) => items.map(text).filter(Boolean).join(' · ');
+  function region([lat,lon], country) {
+    const within = (w,s,e,n) => lon>=w && lon<=e && lat>=s && lat<=n;
+    const ids = [], links = [];
+    if (country==='FI') ids.push('fi');
+    if (country==='NO') ids.push('no');
+    if (country==='CH' || country==='LI' || within(9.47,47.05,9.64,47.26)) ids.push('ch');
+    if (country==='US') ids.push('us');
+    if (country==='IT' && within(10.36,46.2,12.5,47.11)) ids.push('it');
+    if (within(4.5,43.5,16.9,48) || within(-2.2,42,3.3,43.5)) ids.push('huts');
+    if (country==='SE' || country==='JP') ids.push(country.toLowerCase());
+    if (country==='SE') links.push(['STF trails','https://www.svenskaturistforeningen.se/guider-tips/leder/'],
+      ['STF huts','https://www.svenskaturistforeningen.se/boende/fjallstuga/']);
+    if (country==='GB' && lat>54.6) links.push(['Mountain Bothies Association','https://www.mountainbothies.org.uk/bothies/']);
+    const rockyBorder=lat>=54 ? -120 : -114.1-Math.max(0,lat-49.6)*1.32;
+    if (country==='CA' && within(-139.1,48.2,rockyBorder,60)) {
+      ids.push('bc','historic');
+      links.push(['Recreation Sites and Trails BC',
+      'https://catalogue.data.gov.bc.ca/dataset/recreation-sites-and-trails-rstbc-recreational-trails']);
+    }
+    if (country==='JP' && within(142.5,43.15,143.5,43.95)) links.push(['Daisetsuzan trails & closures',
+      'https://www.daisetsuzan.or.jp/info/hiking/'],['Emergency huts','https://www.daisetsuzan.or.jp/info/hiking/shelter/']);
+    return {ids,links};
+  }
+  // Request related features together. Avoid unbounded path/parking queries
+  // on wide views. A bounding box is the only location data sent.
+  function plans(selection,regionIds) {
+    const jobs = [];
+    function add(source,key,keys) {
+      if ((source==='osm' || regionIds.includes(source)) && keys.some(k=>selection.has(k)))
+        jobs.push({source,key});
+    }
+    add('osm','places',places);
+    add('osm','routes',osmRoutes);
+    add('osm','access',access);
+    add('osm','path',['path']);
+    add('fi','pisteet',['hut','shelter','cabin','camp','fire']);
+    add('fi','reitit',['hike','nordic','mtb']);
+    add('huts','refuges',['hut','cabin','shelter','water','spring']);
+    add('no','Fotrute',['hike']);
+    add('no','Skiløype',['nordic']);
+    add('us','usfs',['hike']);
+    add('bc','bc',['camp']);
+    add('historic','historic',['historic']);
+    for (const cc of ['se','jp']) add(cc,cc,['hut']);
+    add('it','starts',['hike','winter','start']);
+    for (const k of ['hike','winter','shoe','closure']) add('ch',k,[k]);
+    return jobs;
+  }
+  const swiss = {hike:'ch.swisstopo.swisstlm3d-wanderwege',winter:'ch.astra.winterwanderwege',
+    shoe:'ch.astra.schneeschuhwanderwege',closure:'ch.astra.wanderland-sperrungen_umleitungen'};
+  function request({source,key},box) {
+    if (Object.hasOwn(extracts,source)) return 'outdoor-'+source+'.json';
+    const [w,s,e,n]=box, bbox=[s,w,n,e].join(',');
+    const url = (root,params) => root+'?'+new URLSearchParams(params);
+    if (source==='osm') {
+      const byType = {
+        places:'nwr["tourism"~"^(alpine_hut|wilderness_hut|camp_site|viewpoint)$"];nwr["amenity"~"^(shelter|drinking_water|bbq)$"];nwr["natural"~"^(peak|spring|saddle)$"];node["mountain_pass"="yes"];nwr["leisure"="firepit"];',
+        access:'nwr["amenity"="parking"];nwr["highway"="trailhead"];nwr["ford"];way["bridge"]["highway"~"^(track|path|footway|bridleway|cycleway|steps)$"];',
+        routes:'rel["route"~"^(hiking|foot|mtb|snowshoe|ski|piste|winter_hiking)$"];way["piste:type"~"^(nordic|hike|snowshoe)$"];way["highway"="via_ferrata"];way["mtb:scale"];',
+        path:'way["highway"~"^(path|footway|bridleway|steps)$"]["area"!="yes"];',
+      };
+      const output=key==='places'||key==='access' ? 'center' : 'geom('+bbox+')';
+      return url('https://overpass.openstreetmap.fr/api/interpreter',
+        {data:'[out:json][timeout:22][bbox:'+bbox+'];('+byType[key]+');out '+output+' 12000;'});
+    }
+    if (source==='fi') {
+      const points=key==='pisteet', codes=points?'301,302,304,202,206':'4402,4404,4405,4411';
+      return url('https://lipas.fi/geoserver/lipas/ows',{
+        service:'WFS',version:'1.0.0',request:'GetFeature',typeName:'lipas:lipas_kaikki_'+key,
+        CQL_FILTER:"tyyppikoodi IN ("+codes+") AND BBOX(the_geom,"+box+",'EPSG:4326')",
+        propertyName:'the_geom,tyyppikoodi,nimi_fi,lisatieto_fi,tyyppi_nimi_en,tyyppi_nimi_fi'+(points?'':',reitti_nimi_fi'),
+        outputFormat:'application/json',srsName:'EPSG:4326',maxFeatures:5000});
+    }
+    if (source==='no') {
+      const crs='urn:ogc:def:crs:EPSG::4326';
+      return url('https://wfs.geonorge.no/skwms1/wfs.turogfriluftsruter',{
+        service:'WFS',request:'GetFeature',version:'2.0.0',typenames:'app:'+key,bbox:bbox+','+crs,srsName:crs,count:2000});
+    }
+    if (source==='huts') return url('https://www.refuges.info/api/bbox',{bbox:box,format:'geojson'});
+    if (source==='ch') return url('https://api3.geo.admin.ch/rest/services/ech/MapServer/identify',{
+      geometryType:'esriGeometryEnvelope',geometry:box,imageDisplay:'800,600,96',mapExtent:box,layers:'all:'+swiss[key],
+      returnGeometry:true,sr:4326,lang:'en',tolerance:0,geometryFormat:'geojson'});
+    if (source==='us') return url('https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_TrailNFSPublish_01/MapServer/0/query',{
+      geometry:box,geometryType:'esriGeometryEnvelope',spatialRel:'esriSpatialRelIntersects',inSR:4326,outSR:4326,
+      outFields:'objectid,trail_name,trail_type,trail_class,trail_surface',resultRecordCount:1000,f:'geojson'});
+    if (source==='it') return url('https://tourism.api.opendatahub.com/v1/ODHActivityPoi',{
+      latitude:(s+n)/2,longitude:(w+e)/2,radius:Math.ceil(Math.hypot((e-w)*.7,n-s)*56000),
+      pagesize:200,tagfilter:'hiking',source:'lts',removenullvalues:true});
+    throw Error('Unknown Outdoor source');
+  }
+
+  function osmKey(t,group) {
+    if (group==='path') return 'path';
+    if (group==='access') return t.ford && t.ford!=='no' || t.bridge && t.bridge!=='no' ? 'bridge' :
+      t.amenity==='parking' || t.highway==='trailhead' ? 'start' : null;
+    if (group==='routes') {
+      if (t.highway==='via_ferrata') return 'ferrata';
+      if (t.route==='mtb' || t['mtb:scale']) return 'mtb';
+      if (t['piste:type']==='nordic' || (t.route==='ski' && t.ski==='nordic')) return 'nordic';
+      if (t.route==='snowshoe' || t['piste:type']==='snowshoe') return 'shoe';
+      if (t.route==='winter_hiking' || t['piste:type']==='hike' || t.winter_hiking==='yes') return 'winter';
+      if (t.route==='hiking' || t.route==='foot') return 'hike';
+      return null;
+    }
+    if (t.mountain_pass==='yes') return 'pass';
+    if (t.leisure==='firepit') return 'fire';
+    return ({alpine_hut:'hut',wilderness_hut:'cabin',camp_site:'camp',viewpoint:'view'})[t.tourism] ||
+      ({shelter:'shelter',drinking_water:'water',bbq:'fire'})[t.amenity] ||
+      ({peak:'peak',spring:'spring',saddle:'pass'})[t.natural];
+  }
+  function parse({source,key},data) {
+    const rows=[];
+    let partial=false;
+    const add=(id,k,geometry,name,info,href,detour) => {
+      if (!Object.hasOwn(layers,k) || !geometry) return;
+      const label=text(name) || layers[k][0], note=text(info);
+      const put=(suffix,points) => {
+        if (!points.length || !points.every(valid)) return;
+        const line=points.map(([x,y])=>[x,y]);
+        rows.push({id:source+'/'+key+'/'+id+suffix,k,label,note,source,href,detour,line});
+      };
+      const {type,coordinates:c}=geometry;
+      if (type==='Point') put('',[c]);
+      if (type==='LineString' || type==='MultiLineString') {
+        (type==='LineString' ? [c] : c).forEach((line,i)=>{
+          if (line.length>1) put('/'+i,line);
+        });
+      }
+    };
+    if (source==='osm') {
+      if (data.remark || !Array.isArray(data.elements)) throw Error('Incomplete Overpass response');
+      partial=data.elements.length>=12000;
+      for (const item of data.elements) {
+        const t=item.tags || {}, k= osmKey(t,key);
+        if (!k || !Number.isSafeInteger(item.id) || !['way','node','relation'].includes(item.type)) continue;
+        const id=item.type+'/'+item.id;
+        const operatorSite=typeof t.website==='string' && /^https:\/\/www\.(?:mountainbothies\.org\.uk\/bothies|svenskaturistforeningen\.se\/boende)\/[a-z0-9/-]+$/.test(t.website);
+        const href=operatorSite ? t.website : 'https://www.openstreetmap.org/'+id;
+        const name=join(t.name||t['name:en'],t.ref);
+        const info=join(t.description||t['description:en'],t.shelter_type,t.highway==='trailhead'?'Trailhead':'',
+          t.ford && t.ford!=='no' ? 'Ford' : '',t.ele && Number.isFinite(+t.ele) ? t.ele+' m':'',
+          ...['sac_scale','trail_visibility','surface','mtb:scale','network','osmc:symbol','access','seasonal',
+            'opening_hours','capacity','reservation','fee','drinking_water','fireplace','toilets','operator']
+            .filter(a=>text(t[a])).map(a=>a.replaceAll('_',' ')+' '+text(t[a])));
+        if (key==='places' || key==='access') {
+          const p=item.center||item;
+          add(id,k,{type:'Point',coordinates:[p.lon,p.lat]},name,info,href);
+          continue;
+        }
+        // Clipped Overpass geometry may have nulls between visits to the view.
+        const lines=[];
+        for (const member of item.members||[item]) {
+          if (member.type!=='way') continue;
+          let line=[];
+          const flush=()=>{ if (line.length>1) lines.push(line); line=[]; };
+          for (const p of member.geometry||[]) {
+            if (p && valid([p.lon,p.lat])) line.push([p.lon,p.lat]);
+            else flush();
+          }
+          flush();
+        }
+        // Merge consecutive touching member ways only within the same relation.
+        // Never join nearby endpoints just because they look close on screen.
+        const joined=[];
+        const same=(a,b)=>a[0]===b[0] && a[1]===b[1];
+        for (const part of lines) {
+          const last=joined.at(-1);
+          if (last && item.type==='relation' && (same(last.at(-1),part[0]) || same(last.at(-1),part.at(-1)))) {
+            if (!same(last.at(-1),part[0])) part.reverse();
+            for (let i=1;i<part.length;i++) last.push(part[i]);
+          } else joined.push(part);
+        }
+        add(id,k,{type:'MultiLineString',coordinates:joined},name,info,href);
+      }
+    } else if (Object.hasOwn(extracts,source)) {
+      if (!/^\d{4}-\d\d-\d\d$/.test(data.date)) throw Error('Invalid regional extract');
+      const edition='Edition '+data.date;
+      for (const [id,label,x,y,extra] of data.rows) {
+        if (source==='historic') {
+          add(id,'historic',{type:'LineString',coordinates:skiData.line(x)},label,
+            join('Historical record only. Public access and a passable trail are not established.',edition));
+        } else if (source==='bc') {
+          add(id,'camp',{type:'Point',coordinates:[x,y]},label,join(id,extra+' campsites',edition));
+        } else if (/^Q[0-9]+$/.test(id)) {
+          const stf=/^https:\/\/www\.svenskaturistforeningen\.se\/boende\/[a-z0-9-]+\/$/.test(extra);
+          add(id,'hut',{type:'Point',coordinates:[x,y]},label,edition,
+            stf ? extra : 'https://www.wikidata.org/wiki/'+id);
+        }
+      }
+    } else if (source==='no') {
+      const xml=new DOMParser().parseFromString(data,'application/xml');
+      if (xml.documentElement.localName!=='FeatureCollection') throw Error('Invalid WFS response');
+      const members=xml.getElementsByTagNameNS('*','member');
+      partial=members.length>=2000;
+      for (const item of members) {
+        const get=tag=>item.getElementsByTagNameNS('*',tag)[0]?.textContent;
+        const lines=Array.from(item.getElementsByTagNameNS('*','posList'),el=>{
+          const v=el.textContent.trim().split(/\s+/).map(Number), line=[];
+          for (let i=0;i<v.length;i+=2) line.push([v[i+1],v[i]]);
+          return line;
+        });
+        add(get('lokalId'),key==='Skiløype'?'nordic':'hike',{type:'MultiLineString',coordinates:lines},
+          get('rutenavn'),join(get('rutenummer'),get('gradering'),get('oppdateringsdato')?.slice(0,10)));
+      }
+    } else if (source==='it') {
+      partial=data.TotalPages>1;
+      for (const item of data.Items) {
+        if (item.LicenseInfo?.License!=='CC0' || item.LicenseInfo.ClosedData || item.Active===false) continue;
+        const p=item.GpsInfo?.find(p=>p.Gpstype?.includes('starting'));
+        if (p) add(item.Id,item.TagIds?.includes('winter hiking')?'winter':'hike',
+          {type:'Point',coordinates:[p.Longitude,p.Latitude]},item.Detail?.en?.Title||item.Shortname,
+          join('Trailhead',item.Detail?.en?.BaseText));
+      }
+    } else {
+      const items=source==='ch' ? data.results : data.features;
+      partial=!!data.exceededTransferLimit || items.length>=({ch:201,fi:5000,us:1000}[source]||Infinity);
+      for (const f of items) {
+        const p=f.properties||f.attributes;
+        if (source==='fi') {
+          const k=({301:'shelter',302:'cabin',304:'hut',202:'camp',206:'fire',4404:'hike',4405:'hike',
+            4402:'nordic',4411:'mtb'})[p.tyyppikoodi];
+          add(f.id,k,f.geometry,p.reitti_nimi_fi||p.nimi_fi,join(p.tyyppi_nimi_en||p.tyyppi_nimi_fi,p.lisatieto_fi));
+        } else if (source==='huts') {
+          const k=({10:'hut',7:'cabin',9:'hut',23:'spring',29:'shelter'})[p.type?.id];
+          if (!Number.isSafeInteger(f.id)) continue;
+          add(f.id,k,f.geometry,p.nom,join(p.type?.valeur,Number.isFinite(p.coord?.alt)?p.coord.alt+' m':'',
+            p.places?.valeur!=null ? p.places.valeur+' beds':'',
+            ...Object.values(p.info_comp||{}).map(v=>join(v?.nom,v?.valeur))),
+            'https://www.refuges.info/point/'+f.id+'/');
+        } else if (source==='ch' && f.layerBodId===swiss[key]) {
+          const detour=p.sperrungen_type==='detour';
+          const title=key==='closure' ? join(detour?'Detour':'Closure',p.title_en) : p.namer||p.hikingtype;
+          add(f.featureId,key,f.geometry,title,
+            join(p.sperrungen_type_en,p.duration_en,p.reason_en,p.abstract_en,p.beschreibr,p.technikr_en),undefined,detour||undefined);
+        } else if (source==='us' && p.trail_type==='TERRA') {
+          add(f.id,'hike',f.geometry,p.trail_name,join('Forest trail',p.trail_surface));
+        }
+      }
+    }
+    return {rows,partial};
+  }
+  return {layers,names,routes,places,access,sources,extracts,region,plans,request,parse};
+})();

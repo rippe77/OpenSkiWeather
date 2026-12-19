@@ -35,6 +35,7 @@ const mapLink = (() => {
       layers:[...active].map(id=>id+'.'+Math.round(100*opacity[id])).join(','),
       focus:layer, ski:ski.map(id=>+($(id).getAttribute('aria-pressed')==='true')).join(''),
     });
+    if (typeof outdoorMap!=='undefined') params.set('outdoor',outdoorMap.setting());
     if (typeof scenes!=='undefined' && scenes.pass()) {
       params.set('scene',scenes.pass());
       if (scenes.winter()) params.set('season','winter');

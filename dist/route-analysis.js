@@ -114,5 +114,50 @@ const routeAnalysis = (() => {
     return {...heights, steepest:slopeGaps ? null : steepest, steep:slopeGaps ? null : steep,
       sun:sunGaps ? null : sun/length};
   }
-  return {build,terrain,stats};
+  // Match the closest position on an actual segment, not a resampled vertex.
+  // Keep the distance along the track separate from the lateral offset.
+  function along(lines,points,distance,radius=150) {
+    const bins=new Map(), best=new Map();
+    const cell=x=>Math.floor(x*100);
+    const origin=lines[0][0][0];
+    const longitude=x=>x+360*Math.round((origin-x)/360);
+    for (const point of points) {
+      const [x,y]=point.line[0];
+      const key=cell(longitude(x))+','+cell(y);
+      if (!bins.has(key)) bins.set(key,[]);
+      bins.get(key).push(point);
+    }
+    let offset=0;
+    for (const line of lines) for (let i=1;i<line.length;i++) {
+      const a=line[i-1], b=line[i], length=distance(a,b);
+      if (!(length>0)) continue;
+      const cos=Math.max(.01,Math.cos((a[1]+b[1])*Math.PI/360));
+      const dy=radius/111000, dx=dy/cos;
+      const minX=cell(Math.min(a[0],b[0])-dx), maxX=cell(Math.max(a[0],b[0])+dx);
+      const minY=cell(Math.min(a[1],b[1])-dy), maxY=cell(Math.max(a[1],b[1])+dy);
+      const u=(b[0]-a[0])*cos, v=b[1]-a[1];
+      function check(point) {
+        const [x,y]=point.line[0];
+        const d=((longitude(x)-a[0])*cos*u+(y-a[1])*v)/(u*u+v*v);
+        const t=Math.max(0,Math.min(1,d));
+        const gap=distance([a[0]+t*(b[0]-a[0]),a[1]+t*v],point.line[0]);
+        if (gap<=radius && gap<(best.get(point)?.gap??Infinity))
+          best.set(point,{point,d:offset+length*t,gap});
+      }
+      if ((maxX-minX+1)*(maxY-minY+1)>1000) points.forEach(check);
+      else for (let x=minX;x<=maxX;x++) for (let y=minY;y<=maxY;y++)
+        bins.get(x+','+y)?.forEach(check);
+      offset+=length;
+    }
+    const result=[];
+    for (const stop of [...best.values()].sort((a,b)=>a.d-b.d)) {
+      // Adjacent services can have independent records for the same hut.
+      const last=result.at(-1);
+      if (last && last.point.label===stop.point.label && last.point.k===stop.point.k &&
+          stop.d-last.d<30 && distance(last.point.line[0],stop.point.line[0])<25) continue;
+      result.push(stop);
+    }
+    return result;
+  }
+  return {build,terrain,stats,along};
 })();

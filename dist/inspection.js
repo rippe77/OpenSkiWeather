@@ -403,6 +403,8 @@ function inspectPointer(event, picked) {
 
 function pinInspection(latlng, pickRoute = true) {
   if (mapTools.measuring()) return mapTools.add(latlng);
+  const outdoor = pickRoute && !pastMap && outdoorMap.pointAt(latlng);
+  if (outdoor) return outdoorMap.details(outdoor);
   const section = pickRoute && !pastMap && skiMap.sectionAt(latlng);
   if (section) return routeProfile.open(section, latlng);
   routeProfile.close();

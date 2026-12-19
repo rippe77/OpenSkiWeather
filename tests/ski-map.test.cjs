@@ -108,7 +108,7 @@ test('Route notes survive offline storage, including missing text and zero eleva
 });
 test('Only the terrain group shows ski controls, including after leaving history', () => {
   const script = read('app.js');
-  const elements = { groups: {}, skiControls: {} };
+  const elements = { groups: {}, skiControls: {}, outdoorControls: {} };
   const world = {
     $: (id) => elements[id],
     document: { querySelectorAll: () => [] },
@@ -119,11 +119,12 @@ test('Only the terrain group shows ski controls, including after leaving history
     script.slice(script.indexOf('function renderLayerGroups('), script.indexOf('function renderLayers(')) +
       'renderLayerGroups', world,
   );
-  for (const group of ['sky', 'terrain', 'snow', 'live', 'japan', 'terrain']) {
+  for (const group of ['sky', 'terrain', 'snow', 'outdoor', 'live', 'japan', 'terrain']) {
     world.group = group;
     render();
     assert.equal(elements.groups.hidden, false);
     assert.equal(elements.skiControls.hidden, group !== 'terrain', group);
+    assert.equal(elements.outdoorControls.hidden, group !== 'outdoor', group);
   }
   world.pastMap = {};
   render();

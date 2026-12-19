@@ -10,6 +10,7 @@ const mapTools = (() => {
     return [5, 2, 1].find(n => n * unit <= maxMetres) * unit;
   }
   function draw() {
+    outdoorMap.refresh();
     gpxRoutes.draw();
     routeProfile.draw();
     const bar = $('mapScale'), r = $('map').getBoundingClientRect();
@@ -44,6 +45,7 @@ const mapTools = (() => {
     for (const p of points) if (p) element('circle', {cx:p.x, cy:p.y, r:5});
   }
   function moving() {
+    outdoorMap.moving();
     $('gpxCanvas').hidden = true;
     routeProfile.moving();
     $('measurePath').replaceChildren();

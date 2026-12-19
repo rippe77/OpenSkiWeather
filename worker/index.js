@@ -16,7 +16,8 @@ function decode(value) {
 
 const immutable = /^\/(?:vendor\/)?[\w-][\w.-]*\.[a-f0-9]{20}\.(?:js|css|wasm|webmanifest|png|svg)$/;
 const skiChunk = /^\/ski\/[a-f0-9]{14}\.json$/;
-const inventories = new Set(['/ski/index.json', '/regions.json', '/snotel.json',
+const inventories = new Set(['/outdoor-bc.json','/outdoor-historic.json','/outdoor-se.json','/outdoor-jp.json',
+  '/ski/index.json', '/regions.json', '/snotel.json',
   '/sweden-snow.json', '/swiss-stations.json']);
 
 function reply(body, status, extra = {}) {

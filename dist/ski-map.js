@@ -502,7 +502,7 @@ const skiMap = (() => {
     let found,
       best = threshold ** 2,
       interior;
-    const nearby = features === display ? candidates(display,wrapped,lat,threshold/k,threshold/ky) : features;
+    const nearby = features[0]?.gpx ? features : candidates(features,wrapped,lat,threshold/k,threshold/ky);
     for (const f of nearby) {
       const [w, s, e, n] = f.bounds;
       const lon = f.gpx ? wrapped + 360 * Math.round(((w+e)/2 - wrapped)/360) : wrapped;
@@ -540,7 +540,7 @@ const skiMap = (() => {
   function sectionAt(ll) {
     if (offlinePack && !offlineBounds.contains(ll)) return;
     const tolerance = smallScreen.matches ? 9 : 6;
-    const hit = nearest(ll,tolerance,gpxRoutes.tracks()) || nearest(ll,tolerance);
+    const hit = nearest(ll,tolerance,gpxRoutes.tracks()) || nearest(ll,tolerance,outdoorMap.sections()) || nearest(ll,tolerance);
     if (hit?.type === 0) return hit;
   }
   function showRoute(f, info) {

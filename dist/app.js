@@ -3,7 +3,7 @@
 // without its new dependencies. Recover once, retaining the requested view.
 (() => {
   const url = new URL(location.href);
-  if (typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
+  if (typeof outdoorMap === 'undefined' || !document.getElementById('outdoorControls') || typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       typeof pointAnalysis === 'undefined' || typeof sunOverlay === 'undefined' ||
       typeof terrainCoverage === 'undefined' || typeof terrainData === 'undefined' || typeof terrainCache === 'undefined' || typeof deviceStore === 'undefined' ||
@@ -170,6 +170,7 @@ const groups = {
   ],
   snow: ['future', 'fresh', 'snow', 'depth', 'snowline', 'freeze', 'wet', 'rainSnow',
     'sinceThaw', 'freshRain', 'cycles', 'drift'],
+  outdoor: [],
   terrain: ['contours', 'slope', 'aspect', 'sunlight', 'exposure'],
   live: [...Object.keys(localMaps.products).filter(k=>localMaps.products[k].region), 'radar', 'satellite', 'snowCover', 'imerg'],
   japan: Object.keys(jmaData.products),
@@ -474,6 +475,7 @@ function syncLayerToggle(toggle, name, on) {
 }
 function renderLayerGroups() {
   $('groups').hidden = Boolean(pastMap);
+  $('outdoorControls').hidden = Boolean(pastMap) || group !== 'outdoor';
   $('skiControls').hidden = Boolean(pastMap) || group !== 'terrain';
   document
     .querySelectorAll('[data-group]')
@@ -715,6 +717,7 @@ function init() {
   pointAnalysis.setup();
   setupInspection();
   mapTools.setup();
+  outdoorMap.setup();
   scenes.setup();
   mapLink.setup();
   setupAreas();
@@ -724,7 +727,10 @@ function init() {
   skiMap.setup(mapLink.skiSetting);
   layerHelp.setup();
   prepareBasemaps();
-  livePanel.setup(refreshBasemaps);
+  livePanel.setup(()=>{
+    refreshBasemaps();
+    outdoorMap.refresh();
+  });
   imageryMap.setup();
   modelChooser.setup(mapLink.initial?.params.get('m'));
   $('basemap').value = 'mono';
@@ -737,6 +743,7 @@ function init() {
   baseLayer(updateBasemaps());
   if (mapLink.initial) syncTerrain();
   skiMap.refresh();
+  outdoorMap.refresh();
   imageryMap.sync();
   renderLayers();
   updatePlace(place, false);

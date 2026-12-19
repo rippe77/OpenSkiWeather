@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=55" />
+    <link rel="stylesheet" href="style.css?v=56" />
   </head>
   <body>
     <header>
@@ -90,6 +90,7 @@
         <canvas id="exposureCanvas" hidden aria-hidden="true"></canvas>
         <canvas id="sunCanvas" hidden aria-hidden="true"></canvas>
         <canvas id="skiCanvas" aria-hidden="true" hidden></canvas>
+        <canvas id="outdoorCanvas" aria-hidden="true" hidden></canvas>
         <canvas id="gpxCanvas" aria-hidden="true" hidden></canvas>
         <button
           id="skiCredit"
@@ -177,8 +178,10 @@
         <div id="profileStatus" role="status"></div>
         <div class="profile-footer">
           <button id="profileDetails" aria-haspopup="dialog" hidden></button>
+          <button id="profileNearby" aria-expanded="false" aria-controls="nearbyList">Along the route</button>
           <button id="profileInfo" aria-expanded="false" aria-controls="profileNotes">How to read</button>
         </div>
+        <div id="nearbyList" hidden></div>
         <p id="profileNotes" hidden>Horizontal distance excludes track gaps. Ascent and descent follow the
           stored order, which may differ from your travel direction. Climb time assumes 300 vertical metres
           per hour and excludes flat travel, descent and stops. Slope is the surrounding terrain angle.
@@ -287,6 +290,7 @@
         <div id="groups" class="segments" role="group" aria-label="Layer groups">
           <button data-group="sky">Weather</button><button data-group="snow">Snow</button
           ><button id="terrainTab" data-group="terrain" aria-controls="layerRows skiControls">Terrain</button>
+          <button data-group="outdoor" aria-controls="outdoorControls">Outdoor</button>
           <button data-group="live" id="liveTab" hidden>Live</button>
           <button data-group="japan" id="jmaTab" hidden>JMA</button>
         </div>
@@ -300,6 +304,13 @@
         </div>
         <div id="localPanel" hidden></div>
         <div id="layerRows"></div>
+        <section id="outdoorControls" aria-label="Outdoor layers" hidden>
+          <div id="outdoorStatus" role="status"></div>
+          <div id="outdoorRows"></div>
+          <div id="outdoorLocal" hidden></div>
+          <p>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · ODbL.
+            Coverage varies. Check seasonal access, closures and winter conditions. Springs may be unsafe to drink.</p>
+        </section>
         <section id="skiControls" aria-label="Ski map layers" hidden>
           <div class="layer-row">
             <button type="button" aria-pressed="true" id="skiLifts" data-help="Mapped lifts and stations. Zoom in for names and terminals. Check local operating hours.">
@@ -692,6 +703,7 @@
               <div class="api-heading"><span>Terrain <small id="terrainHits"></small></span><strong id="terrainStorage"></strong></div>
               <div class="api-heading"><span>Basemaps</span><strong id="photoStorage"></strong></div>
               <div class="api-heading"><span>Sentinel-2</span><strong id="sceneStorage"></strong></div>
+              <div class="api-heading"><span>Outdoor</span><strong id="outdoorStorage"></strong></div>
               <div class="api-heading"><span>Ski map</span><strong id="skiStorage"></strong></div>
               <div class="api-heading"><span>Live data</span><strong id="liveStorage"></strong></div>
               <div class="api-heading"><span>Saved areas</span><strong id="savedStorage"></strong></div>
@@ -855,6 +867,17 @@
         >
       </details>
     </dialog>
+    <dialog id="outdoorDialog" aria-labelledby="outdoorTitle">
+      <div class="pane-head"><strong id="outdoorKind"></strong>
+        <button class="icon" id="closeOutdoor" aria-label="Close Outdoor details"><i data-icon="x"></i></button>
+      </div>
+      <h2 id="outdoorTitle"></h2>
+      <p id="outdoorText"></p>
+      <small id="outdoorCoord"></small>
+      <p id="outdoorSource"></p>
+      <p class="outdoor-note">Check access, availability and conditions with the operator. A mapped route does not establish winter suitability. Treat untreated water before drinking.</p>
+      <button class="apply" id="outdoorPoint">Weather at this point</button>
+    </dialog>
     <dialog id="routeDialog" aria-labelledby="routeTitle">
       <div class="pane-head">
         <span id="routeKind"></span>
@@ -963,6 +986,7 @@
           <button id="stopArea" hidden>Cancel download</button>
         </div>
         <p>
+          Select Outdoor layers before saving to include those routes and nearby places.
           Keep this page open while saving. If you use the home screen app, save your area there. Reopen OpenSkiWeather
           in airplane mode before leaving. Browser storage can be cleared.
         </p>
@@ -1182,19 +1206,19 @@
       <div id="localBody"></div>
     </dialog>
     <script src="vendor/leaflet.js"></script>
-    <script src="device-store.js?v=53"></script>
+    <script src="device-store.js?v=56"></script>
     <script src="terrain.js?v=50"></script>
     <script src="terrain-cache.js?v=50"></script>
     <script src="terrain-coverage.js?v=44"></script>
     <script src="survey-coverage.js?v=45"></script>
     <script src="terrain-surveys.js?v=45"></script>
     <script src="terrain-data.js?v=50"></script>
-    <script src="inspection.js?v=55"></script>
+    <script src="inspection.js?v=56"></script>
     <script src="model-runs.js?v=34"></script>
     <script src="weather-cache.js?v=50"></script>
     <script src="weather.js?v=50"></script>
     <script src="models.js?v=23"></script>
-    <script src="api-monitor.js?v=50"></script>
+    <script src="api-monitor.js?v=56"></script>
     <script src="analysis-core.js?v=55"></script>
     <script src="mountain-sun.js?v=30"></script>
     <script src="analysis-queue.js?v=55"></script>
@@ -1204,17 +1228,17 @@
     <script src="satellite.js?v=51"></script>
     <script src="topo-maps.js?v=51"></script>
     <script src="photo-tiles.js?v=53"></script>
-    <script src="map-link.js?v=44"></script>
+    <script src="map-link.js?v=56"></script>
     <script src="particles.js?v=50"></script>
     <script src="map.js?v=55"></script>
     <script src="forecast.js?v=50"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=50"></script>
-    <script src="offline.js?v=44"></script>
+    <script src="offline.js?v=56"></script>
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=50"></script>
-    <script src="ski-data.js?v=53"></script>
-    <script src="ski-map.js?v=55"></script>
+    <script src="ski-data.js?v=56"></script>
+    <script src="ski-map.js?v=56"></script>
     <script src="model-chooser.js?v=30"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=27"></script>
@@ -1227,14 +1251,17 @@
     <script src="bulletins.js?v=51"></script>
     <script src="live-panel.js?v=51"></script>
     <script src="imagery.js?v=38"></script>
-    <script src="route-analysis.js?v=55"></script>
-    <script src="route-profile.js?v=55"></script>
+    <script src="outdoor-data.js?v=56"></script>
+    <script src="outdoor-cache.js?v=56"></script>
+    <script src="outdoor-map.js?v=56"></script>
+    <script src="route-analysis.js?v=56"></script>
+    <script src="route-profile.js?v=56"></script>
     <script src="gpx.js?v=55"></script>
     <script src="gpx-map.js?v=55"></script>
-    <script src="map-tools.js?v=55"></script>
+    <script src="map-tools.js?v=56"></script>
     <script src="sun-overlay.js?v=55"></script>
     <script src="point-analysis.js?v=27"></script>
     <script src="browse-offline.js?v=50"></script>
-    <script src="app.js?v=51"></script>
+    <script src="app.js?v=56"></script>
   </body>
 </html>

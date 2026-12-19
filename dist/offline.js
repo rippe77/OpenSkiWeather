@@ -140,7 +140,7 @@ async function saveArea(previous = null, weatherOnly = false) {
     progress = $('areaProgress');
   const timeout = setTimeout(() => controller.abort('timeout'), 120000);
   const needed = previous ? [] : area.tiles;
-  progress.max = needed.length + (weatherOnly ? 1 : 2) + Math.ceil((area.points.length + 1) / 10);
+  progress.max = needed.length + (weatherOnly ? 1 : 3) + Math.ceil((area.points.length + 1) / 10);
   progress.value = 0;
   $('saveName').textContent = p[0];
   $('saveCoords').textContent = locationLabel(p);
@@ -166,6 +166,16 @@ async function saveArea(previous = null, weatherOnly = false) {
     const tiles = previous?.tiles || {}, gsi = previous?.gsi || [],
       nodes = [],
       tasks = [];
+    let outdoor = previous?.outdoor, outdoorFailed = false;
+    if (!weatherOnly) tasks.push(async () => {
+      try {
+        outdoor = await outdoorMap.save(skiData.extent(area.bounds),outdoor,signal);
+        outdoorFailed = outdoor?.incomplete;
+      } catch {
+        signal.throwIfAborted();
+        outdoorFailed = true;
+      }
+    });
     let ski = previous?.ski ?? null, skiFiles = previous?.skiFiles,
       skiVersion = previous?.skiVersion,
       skiFailed = false;
@@ -235,6 +245,7 @@ async function saveArea(previous = null, weatherOnly = false) {
       ski,
       skiFiles,
       skiVersion,
+      outdoor,
       tiles,
       gsi,
       row,
@@ -250,6 +261,8 @@ async function saveArea(previous = null, weatherOnly = false) {
       label: locationLabel(p),
       size: area.size,
       skiIncluded: Array.isArray(ski),
+      outdoorIncluded: !!outdoor?.files.length,
+      outdoorPartial: outdoorFailed || outdoor?.incomplete,
     };
     $('stopArea').hidden = true;
     status.textContent = 'Verifying saved area…';
@@ -259,6 +272,7 @@ async function saveArea(previous = null, weatherOnly = false) {
     status.textContent = previous
       ? (weatherOnly ? 'Weather updated for ' : 'Area updated for ') + p[0] + '.'
       : 'Saved on this device. Choose Open offline to try the saved map.';
+    if (outdoorFailed) status.textContent += ' Outdoor coverage incomplete. Kept any previously saved data.';
     if (skiFailed)
       status.textContent += ski
         ? ' Kept the previous ski map.'
@@ -360,12 +374,14 @@ async function listAreas() {
           const refresh = document.createElement('button');
           refresh.textContent = label;
           refresh.className = 'area-refresh';
-          refresh.title = weatherOnly ? 'Keep saved terrain and ski routes' : 'Refresh weather and ski routes';
+          refresh.title = weatherOnly ? 'Keep terrain, ski and Outdoor data' : 'Refresh weather, ski and Outdoor data';
           refresh.onclick = () => update(weatherOnly);
           actions.append(refresh);
         }
       }
       actions.append(remove);
+      if (entry.outdoorIncluded || entry.outdoorPartial)
+        coordsLine.textContent += entry.outdoorPartial ? ' · Partial Outdoor' : ' · Outdoor';
       if (!entry.skiIncluded) coordsLine.textContent += ' · No ski map';
       card.append(name, coordsLine, updated, expiry, actions);
       list.append(card);
@@ -525,6 +541,7 @@ async function startOffline() {
     $('coords').textContent = locationLabel(place);
     pin();
     renderLayers();
+    outdoorMap.restore(pack.outdoor);
     skiMap.refresh();
     refreshOffline();
   } catch (e) {

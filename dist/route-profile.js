@@ -1,5 +1,5 @@
 'use strict';
-// GPX and mapped ski sections share one profile. Selecting a line leaves the
+// GPX, ski and Outdoor lines share one profile. Selecting a line leaves the
 // forecast pin in place. Weather colours use the existing grid only.
 const routeProfile = (() => {
   const panel = $('routeProfile'), marker = $('profileMarker'), path = $('profilePath');
@@ -22,6 +22,7 @@ const routeProfile = (() => {
   }
   function close() {
     if (!current) return;
+    current.nearbyController?.abort();
     current.request.controller.abort();
     current.request.close();
     current = null;
@@ -34,7 +35,7 @@ const routeProfile = (() => {
   function checkLayers() {
     if (!current) return;
     const f = current.feature;
-    if (f.gpx ? !gpxRoutes.tracks().some(t=>t.gpx===f.gpx) : !skiMap.layerEnabled(f)) close();
+    if (f.outdoor ? !outdoorMap.enabled(f) : f.gpx ? !gpxRoutes.tracks().some(t=>t.gpx===f.gpx) : !skiMap.layerEnabled(f)) close();
   }
   function project(p) {
     const center = (glReady ? gl : map).getCenter().lng;
@@ -172,6 +173,20 @@ const routeProfile = (() => {
       ctx.fill();
       ctx.globalAlpha = 1;
     }
+    if (!$('nearbyList').hidden && current.nearby) {
+      let last=-Infinity;
+      ctx.textAlign='center';
+      ctx.font='bold 11px system-ui, sans-serif';
+      for (const stop of current.nearby) {
+        const x=dx(stop);
+        if (x-last<16) continue;
+        last=x;
+        ctx.fillStyle=stop.point.colour;
+        ctx.beginPath(); ctx.arc(x,top,7,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle='white';
+        ctx.fillText(outdoorData.layers[stop.point.k][1],x,top+.5,11);
+      }
+    }
     const p = samples[index], x = dx(p), y = valid(p.elevation) ? dy(p) : bottom;
     ctx.fillStyle = '#faffec';
     ctx.fillRect(x-.65,top,1.3,bottom-top+4);
@@ -308,8 +323,14 @@ const routeProfile = (() => {
     const label = feature.parts.length>1 ? feature.parts.length+' sections' : 'Route profile';
     $('profileKind').textContent = feature.gpx ? 'GPX · '+label : feature.kind+' · Mapped section';
     const details = $('profileDetails');
-    details.hidden = !feature.route;
-    if (feature.route) {
+    $('nearbyList').hidden=true;
+    $('nearbyList').replaceChildren();
+    $('profileNearby').setAttribute('aria-expanded','false');
+    details.hidden = !feature.route && !feature.outdoor;
+    if (feature.outdoor) {
+      details.textContent='Route details';
+      details.onclick=()=>outdoorMap.details(feature);
+    } else if (feature.route) {
       const info = skiData.routeInfo(feature.record);
       details.textContent = info?.description ? 'Route description' : 'Route details';
       details.onclick = () => skiMap.showRoute(feature, info);
@@ -331,6 +352,58 @@ const routeProfile = (() => {
     draw();
     terrain(current);
   }
+  async function nearby() {
+    const job=current, list=$('nearbyList');
+    list.hidden=!list.hidden;
+    $('profileNearby').setAttribute('aria-expanded',String(!list.hidden));
+    chart();
+    if (list.hidden || job.nearby || job.nearbyController) return;
+    list.textContent='Looking for places within 150 m…';
+    const controller=job.nearbyController=new AbortController();
+    try {
+      const {points,partial}=await outdoorMap.nearby(job,controller.signal);
+      if (current!==job) return;
+      const metres=([x,y],[u,v])=>L.latLng(y,x).distanceTo(L.latLng(v,u));
+      job.nearby=routeAnalysis.along(job.feature.parts,points,metres);
+      const note=document.createElement('p');
+      note.textContent=(partial?'Partial coverage. ':'')+(job.nearby.length ?
+        'Within 150 m · Offsets are straight-line distances. Access may differ.' : 'No mapped places found within 150 m.');
+      list.replaceChildren(note);
+      let count=0;
+      function more() {
+        const end=Math.min(job.nearby.length,count+40);
+        for (;count<end;count++) {
+          const {d,point,gap}=job.nearby[count];
+          const button=document.createElement('button');
+          const symbol=document.createElement('span'), name=document.createElement('span');
+          symbol.className='outdoor-symbol';
+          symbol.textContent=outdoorData.layers[point.k][1];
+          symbol.style.background=point.colour;
+          name.textContent=point.label;
+          button.append(distance(d),symbol,name,Math.round(gap)+' m off');
+          button.onclick=()=>{
+            let index=0;
+            job.samples.forEach((s,i)=>{
+              if (Math.abs(s.d-d)<Math.abs(job.samples[index].d-d)) index=i;
+            });
+            select(index);
+            outdoorMap.details(point);
+          };
+          list.append(button);
+        }
+        if (count<job.nearby.length) {
+          const next=document.createElement('button');
+          next.textContent='More places';
+          next.onclick=()=>{ next.remove(); more(); };
+          list.append(next);
+        }
+      }
+      more();
+      chart();
+    } catch {
+      if (current===job) list.textContent='Nearby data unavailable. Reopen to retry.';
+    } finally { job.nearbyController=null; }
+  }
   function setup() {
     $('profileClose').onclick = close;
     $('profileFit').onclick = fit;
@@ -339,6 +412,7 @@ const routeProfile = (() => {
       const p = current.samples[current.index];
       pinInspection(L.latLng(p.lat,p.lng),false);
     };
+    $('profileNearby').onclick = nearby;
     $('profileInfo').onclick = () => {
       const notes = $('profileNotes');
       notes.hidden = !notes.hidden;

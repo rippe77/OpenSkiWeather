@@ -275,7 +275,7 @@ const deviceStore = (() => {
     return result;
   }
   const empty = () => ({count:0, bytes:0, files:0});
-  const kinds = ['terrain','ski','satellite','basemap'];
+  const kinds = ['terrain','ski','satellite','basemap','outdoor'];
   const rangeFor = kind => IDBKeyRange.bound([kind,0],[kind,Infinity]);
   // Merge the heads of the existing per-kind indexes. No database upgrade
   // or blob reads are needed to evict the oldest item across all map types.
@@ -427,8 +427,10 @@ const deviceStore = (() => {
     const skiFile = async blob => add(await mapFiles.pack(blob));
     const ski = pack.skiFiles ? await Promise.all(pack.skiFiles.map(skiFile)) :
       pack.ski ? [await skiFile(new Blob([JSON.stringify(pack.ski)],{type:'application/json'}))] : null;
+    const outdoor = pack.outdoor && {...pack.outdoor,
+      files:await Promise.all(pack.outdoor.files.map(skiFile))};
     const refs = [...files.keys()];
-    const manifest = {...pack, refs, tiles, ski, skiFiles:undefined, regional:!!pack.skiFiles,
+    const manifest = {...pack, outdoor, refs, tiles, ski, skiFiles:undefined, regional:!!pack.skiFiles,
       row, grid:{...pack.grid,nodes}};
     const bytes = [...files.values()].reduce((sum,blob) => sum + blob.size,0);
     signal?.throwIfAborted();
@@ -483,6 +485,8 @@ const deviceStore = (() => {
     for (const key of Object.keys(pack.tiles)) pack.tiles[key] = files.get(pack.tiles[key]);
     pack.row = await parse(pack.row);
     pack.grid.nodes = await Promise.all(pack.grid.nodes.map(parse));
+    if (pack.outdoor) pack.outdoor.files = await Promise.all(
+      pack.outdoor.files.map(hash=>mapFiles.unpack(files.get(hash))));
     if (pack.ski) {
       await Promise.all(pack.ski.map(async hash=>files.set(hash,await mapFiles.unpack(files.get(hash)))));
       const rows = (await Promise.all(pack.ski.map(parse))).flat();
@@ -509,6 +513,9 @@ const deviceStore = (() => {
   const keys = () => transaction(['catalog'],'readonly',async t =>
     (await read(t.catalog.index('lru').getAll(IDBKeyRange.bound(['terrain',0],['terrain',Infinity]))))
       .filter(row => row.size && deadline(row)>Date.now()).map(row => row.key));
-  return { open, list, load, save, find, put, discard, compactScene, retention, usage, savedBytes, keys, terrain, importTerrain,
+  const outdoorIndex = () => transaction(['catalog'],'readonly',async t =>
+    (await read(t.catalog.index('lru').getAll(rangeFor('outdoor'))))
+      .filter(row => row.size && deadline(row)>Date.now()));
+  return { outdoorIndex, open, list, load, save, find, put, discard, compactScene, retention, usage, savedBytes, keys, terrain, importTerrain,
     basemapKeys, trim:() => put(), remove:id=>commit(id) };
 })();

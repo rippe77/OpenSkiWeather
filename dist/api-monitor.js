@@ -313,23 +313,24 @@ const apiMonitor = (() => {
     }
   }
   async function storageSummary(points) {
-    const [stats, ski, saved, live, images, maps] = await Promise.all([
+    const [stats, ski, saved, live, images, maps, outdoor] = await Promise.all([
       terrainCache.usage(), deviceStore.usage('ski').catch(() => null),
       deviceStore.savedBytes().catch(() => null), liveCache.usage(),
       deviceStore.usage('satellite').catch(() => null),
-      deviceStore.usage('basemap').catch(() => null),
+      deviceStore.usage('basemap').catch(() => null), deviceStore.usage('outdoor').catch(() => null),
     ]);
     const requests = stats.hits + stats.misses;
     const size = value => value == null ? 'Unavailable' : value < 1048576
       ? number(Math.ceil(value / 1024)) + ' KiB' : value < 1073741824
         ? (value/1048576).toFixed(1) + ' MiB' : (value/1073741824).toFixed(2) + ' GiB';
-    const mapBytes = [stats, ski, images, maps].reduce((n,item) => n + (item?.bytes || 0),0);
+    const mapBytes = [stats, ski, images, maps, outdoor].reduce((n,item) => n + (item?.bytes || 0),0);
     const shared = mapBytes + (live?.bytes || 0) + (points || 0) * diskSpace.pointBytes;
     $('sharedStorage').textContent = size(shared) + ' / ' + size(diskSpace.capacity());
     $('terrainHits').textContent = requests ? '· ' + Math.round(stats.hits * 100 / requests) + '% reused' : '';
     const stored = (item,unit) => number(item.count) + ' ' + unit + (item.count === 1 ? '' : 's') +
       ' · ' + size(item.bytes);
     $('terrainStorage').textContent = stats.persistent ? stored(stats,'tile') : 'Memory only';
+    $('outdoorStorage').textContent = outdoor ? stored(outdoor,'file') : 'Memory only';
     $('skiStorage').textContent = ski ? size(ski.bytes) : 'Memory only';
     $('sceneStorage').textContent = images ? size(images.bytes) : 'Memory only';
     $('photoStorage').textContent = maps ? size(maps.bytes) : 'Memory only';
