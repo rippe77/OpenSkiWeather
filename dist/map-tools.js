@@ -11,6 +11,7 @@ const mapTools = (() => {
   }
   function draw() {
     gpxRoutes.draw();
+    routeProfile.draw();
     const bar = $('mapScale'), r = $('map').getBoundingClientRect();
     const at = dx => pointerLocation({clientX: r.left + r.width / 2 + dx, clientY: r.top + r.height / 2});
     const span = r.width < 400 ? 78 : 96;
@@ -44,6 +45,7 @@ const mapTools = (() => {
   }
   function moving() {
     $('gpxCanvas').hidden = true;
+    routeProfile.moving();
     $('measurePath').replaceChildren();
     $('mapScale').hidden = true;
   }
@@ -77,6 +79,7 @@ const mapTools = (() => {
     update();
   }
   function begin() {
+    routeProfile.close();
     close();
     closeInspection();
     if (smallScreen.matches) {
@@ -107,7 +110,7 @@ const mapTools = (() => {
       if (offlineMode) {
         if (!offlineBounds?.contains(ll)) return message('Location outside the saved area.');
         viewLocation(ll, map.getZoom());
-        pinInspection(L.latLng(...ll));
+        pinInspection(L.latLng(...ll), false);
       } else {
         updatePlace(['My location', detail, ...ll]);
         livePanel.pin();
@@ -127,6 +130,7 @@ const mapTools = (() => {
     }
   }
   function setup() {
+    routeProfile.setup();
     gpxRoutes.setup();
     $('locate').onclick = locate;
     $('measure').onclick = () => {
@@ -174,5 +178,5 @@ const mapTools = (() => {
     for (const clock of document.querySelectorAll('.timeline')) resize.observe(clock);
     draw();
   }
-  return { setup, foldTimeline, measuring, add, draw, moving, distance };
+  return { setup, close, foldTimeline, measuring, add, draw, moving, distance };
 })();

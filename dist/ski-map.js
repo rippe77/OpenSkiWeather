@@ -54,6 +54,7 @@ const skiMap = (() => {
         btn.setAttribute('aria-pressed', String(!enabled(btn)));
         sync();
         layerHelp.hide();
+        routeProfile.checkLayers();
         try {
           localStorage.setItem(key, enabled(btn) ? 'on' : 'off');
         } catch {}
@@ -491,18 +492,20 @@ const skiMap = (() => {
     return [...matches].sort((a,b)=>a-b).map(i=>features[i]);
   }
   // Ground-coordinate hit testing works for perspective views as well as
-  // flat maps. It leaves Leaflet's regular click and inspection intact.
-  function nearest(latlng, threshold) {
-    if (!display.length) return;
+  // flat maps. The ruler and point inspection still use the same coordinates.
+  function nearest(latlng, threshold, features = display) {
+    if (!features.length) return;
     const lat = latlng.lat,
-      lon = latlng.wrap().lng;
+      wrapped = latlng.wrap().lng;
     const k = (256 * 2 ** scale()) / 360,
       ky = k / Math.max(0.08, Math.cos((lat * Math.PI) / 180));
     let found,
       best = threshold ** 2,
       interior;
-    for (const f of candidates(display,lon,lat,threshold/k,threshold/ky)) {
+    const nearby = features === display ? candidates(display,wrapped,lat,threshold/k,threshold/ky) : features;
+    for (const f of nearby) {
       const [w, s, e, n] = f.bounds;
+      const lon = f.gpx ? wrapped + 360 * Math.round(((w+e)/2 - wrapped)/360) : wrapped;
       if (
         (lon - w) * k < -threshold ||
         (e - lon) * k < -threshold ||
@@ -533,6 +536,12 @@ const skiMap = (() => {
       if (inside) interior = f;
     }
     return found || interior;
+  }
+  function sectionAt(ll) {
+    if (offlinePack && !offlineBounds.contains(ll)) return;
+    const tolerance = smallScreen.matches ? 9 : 6;
+    const hit = nearest(ll,tolerance,gpxRoutes.tracks()) || nearest(ll,tolerance);
+    if (hit?.type === 0) return hit;
   }
   function showRoute(f, info) {
     const dialog = $('routeDialog');
@@ -587,7 +596,7 @@ const skiMap = (() => {
     el.style.setProperty('--ski', f.type === 2 ? '#e4efea' : f.colour);
     $('readSkiName').textContent = f.label || f.kind;
     const kind = f.label ? f.kind : '';
-    $('readSkiKind').textContent = !pinned && f.route ? [kind, 'Click for details'].filter(Boolean).join(' · ') : kind;
+    $('readSkiKind').textContent = !pinned && (f.route || f.type===0) ? [kind, f.type===0 ? 'Click for profile' : 'Click for details'].filter(Boolean).join(' · ') : kind;
     const open = $('routeOpen');
     open.hidden = !pinned || !f.route;
     if (!open.hidden) {
@@ -596,5 +605,6 @@ const skiMap = (() => {
       open.onclick = () => showRoute(f, info);
     }
   }
-  return { setup, refresh, moving, labels, read };
+  const layerEnabled = f => f.layers.some(key => enabled(controls[key]));
+  return { setup, refresh, moving, labels, read, sectionAt, layerEnabled, showRoute };
 })();

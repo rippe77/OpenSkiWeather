@@ -40,6 +40,15 @@ Open [the local map](http://127.0.0.1:8000/). On Windows, replace `python3` with
 - **Phone timeline** shows the selected forecast hour at bottom left in the forecast location’s time zone. A date appears for other days. Tap the time to open the days, slider and playback controls above it. Tap again to close. The browser remembers your choice.
 - **Phone map key** shows the horizontal colour scale and units at bottom right, on the same row as the time. Open **Layers → Weather model** to check or change the model.
 
+### Route profiles
+
+Tap a visible GPX track, ski touring route, freeride line or piste, or choose **Layers → Terrain → Saved tracks → Profile**. The map highlights the selected section. Move the pointer or drag across the elevation chart to follow it on the map. You can also use the arrow keys. **Fit** brings the section into view. The chevron folds the statistics away. **Point** opens the weather reading at the cursor and selects it as the forecast point.
+
+- Distance is horizontal. A dashed vertical mark separates track segments. Ascent and descent follow the stored direction and skip gaps. The climb estimate assumes 300 vertical metres per hour. It excludes flat travel, descent and breaks.
+- A complete GPX elevation series supplies heights and totals. Otherwise the profile uses terrain where available. The map's slope angle measures the hillside under the path, so a traverse can cross steep terrain while gaining very little height. **Over 30°** estimates the distance on slopes steeper than 30°. Sampling can miss steep pitches. Check local conditions and avalanche bulletins.
+- Choose **Direct sun** to see potential hours of clear-sky sunshine at each point on the selected day. **Mean sun** averages these hours by distance. The calculation uses the displayed time zone, a 5 km terrain horizon and 15-minute intervals.
+- **Temperature**, **Wind** and **Snow depth** use the available interpolated forecast grid at the selected hour. Switch on the matching map layer for more coverage. Grey marks missing colours. The profile makes no point forecast requests. Terrain and sunlight can load elevation tiles for the surrounding area. Offline, recorded GPX heights and available terrain remain usable.
+
 ### Keeping your GPX files
 
 Use the same site address and browser profile to reopen your tracks offline. The app keeps the original files without an expiry date, separately from saved areas and the map cache. Importing the same bytes again keeps one copy. **Saved tracks → Download** saves an exact backup, including timestamps and extensions. **Delete** asks for confirmation.

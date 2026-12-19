@@ -372,7 +372,7 @@ async function resolveHover(target) {
 }
 
 function inspectPointer(event, picked) {
-  if (mapTools.measuring() || event.pointerType === 'touch' || event.buttons || movingMap || inspection?.pinned) return;
+  if (routeProfile.active() || mapTools.measuring() || event.pointerType === 'touch' || event.buttons || movingMap || inspection?.pinned) return;
   if (event.target.closest('.leaflet-control,.maplibregl-ctrl')) return leaveHover();
   const latlng = picked || pointerLocation(event);
   if (!latlng) return leaveHover();
@@ -401,8 +401,11 @@ function inspectPointer(event, picked) {
   renderInspection();
 }
 
-function pinInspection(latlng) {
+function pinInspection(latlng, pickRoute = true) {
   if (mapTools.measuring()) return mapTools.add(latlng);
+  const section = pickRoute && !pastMap && skiMap.sectionAt(latlng);
+  if (section) return routeProfile.open(section, latlng);
+  routeProfile.close();
   const ll = latlng.wrap();
   updatePlace(['Map point', 'Selected terrain', ll.lat, ll.lng], false);
   if (typeof livePanel!=='undefined') livePanel.pin();

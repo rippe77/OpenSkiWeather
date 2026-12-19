@@ -289,10 +289,18 @@ async function checkMap(page, context, width) {
     return [box.left + point.x, box.top + point.y];
   });
   await page.waitForSelector('#skiCredit');
+  const previous = await page.evaluate(() => place);
+  const reliefTile = await terrainFixture(page);
+  await page.route(terrainPattern, r => r.fulfill(reliefTile));
   await click(...target);
-  await page.waitForSelector('#routeOpen');
-  assert.equal(await page.locator('#routeAction').innerText(), 'Route description');
-  await page.click('#routeOpen');
+  await page.waitForSelector('#profileDetails');
+  assert.match(await page.locator('#profileTitle').innerText(), /Rhodos/);
+  assert.match(await page.locator('#profileKind').innerText(), /Ski touring.*Mapped section/);
+  assert.equal(await page.locator('#profileDetails').innerText(), 'Route description');
+  await page.waitForFunction(() => $('profileHigh').textContent === '1,972 m' &&
+    $('profileMax').textContent === '0°' && $('profileSun').textContent !== '—');
+  assert.deepEqual(await page.evaluate(() => place), previous);
+  await page.click('#profileDetails');
   await page.waitForSelector('#routeDialog[open]');
   assert.match(await page.locator('#routeDescription').innerText(), /Valloire/);
   assert.match(await page.locator('#routeRange').innerText(), / m$/);
@@ -300,8 +308,13 @@ async function checkMap(page, context, width) {
   assert.equal(await page.locator('#routeLinks a').first().getAttribute('rel'), 'noopener noreferrer');
   await page.keyboard.press('Escape');
   await page.waitForSelector('#routeDialog', {state:'hidden'});
-  assert(await page.locator('#routeOpen').isVisible());
+  assert(await page.locator('#profileDetails').isVisible());
+  assert.equal(await page.locator('#profileDistance').innerText(), await page.locator('#routeLength').textContent());
+  await page.click('#profilePoint');
+  await page.waitForSelector('#readClose');
+  assert(await page.locator('#routeProfile').isHidden());
   await page.click('#readClose');
+  await page.unroute(terrainPattern);
 }
 
 async function checkLiveCache(page) {

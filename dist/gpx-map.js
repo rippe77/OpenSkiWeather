@@ -135,6 +135,29 @@ const gpxRoutes = (() => {
       paddingTopLeft: [left,top], paddingBottomRight: [right,bottom]});
   }
 
+  function track(row, shape) {
+    return {type:0, gpx:row.id, label:row.name, kind:'GPX', colour:row.colour,
+      bounds:row.bounds, parts:shape.lines, heights:shape.heights};
+  }
+  function tracks() {
+    if (!enabled) return [];
+    return rows.filter(row => shapes.get(row.id)?.lines.length).map(row => track(row,shapes.get(row.id)));
+  }
+  async function analyse(row) {
+    let shape = shapes.get(row.id);
+    if (!shape) {
+      const file = await gpxLibrary.original(row);
+      shape = gpxLibrary.parse(await file.text());
+    }
+    if (!shape.lines.length) {
+      message.textContent = 'A profile needs a track or route with at least two points.';
+      return;
+    }
+    shapes.set(row.id,shape);
+    if (!enabled) setVisible(true);
+    dialog.close();
+    routeProfile.open(track(row,shape));
+  }
   async function download(row) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(await gpxLibrary.original(row));
@@ -164,6 +187,8 @@ const gpxRoutes = (() => {
         if (!enabled) setVisible(true);
         fit(row);
       });
+      if (row.hasPath !== false)
+        button('Profile', () => run(() => analyse(row)));
       button('Download', () => run(() => download(row)));
       button('Delete', () => {
         if (confirm('Permanently delete “' + row.name + '” from this browser?')) run(async () => {
@@ -186,6 +211,7 @@ const gpxRoutes = (() => {
     sync();
   }
   function sync() {
+    routeProfile.checkLayers();
     rendered = null;
     $('gpxLayer').hidden = $('manageGpx').hidden = !rows.length;
     $('manageGpx').textContent = 'Saved tracks (' + rows.length + ')';
@@ -267,5 +293,5 @@ const gpxRoutes = (() => {
     dialog.onclose = () => { if (!dialog.open) $('gpxList').replaceChildren(); };
     run(refresh);
   }
-  return {draw, setup};
+  return {draw, setup, tracks};
 })();

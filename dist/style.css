@@ -4585,3 +4585,61 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
   #sceneExpand .ico:last-child { display: none; }
   #atlas:has(#scenePicker:not([hidden])) #smallLegend { padding-inline: 5px; }
 }
+
+/* The route stays on the map while the distance cursor moves. */
+#profilePath, #profileMarker { position: absolute; pointer-events: none; top: 0; left: 0; z-index: 4; }
+#profilePath { width: 100%; height: 100%; fill: none; stroke: #c0ef82; stroke-width: 3.5;
+  stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 2px #09291c); }
+#profileMarker { width: 16px; height: 16px; margin: -8px; border-radius: 50%; background: #c0ef82;
+  border: 3px solid #14241a; box-shadow: 0 0 0 2px white, 0 1px 5px #000b; }
+#routeProfile {
+  position: absolute; z-index: 8; width: min(570px, 96%); overflow: auto; overscroll-behavior: contain;
+  border-radius: 14px; padding: 11px 15px 9px; background: #102120fa;
+  border: 1px solid #67847988; box-shadow: var(--shadow);
+  font-size: .79rem; scrollbar-width: thin; scrollbar-color: #50645e transparent;
+}
+#atlas:has(#routeProfile:not([hidden])) .map-status #activity { visibility: hidden; }
+.profile-head, .profile-footer, #profileScale { display: flex; align-items: center; gap: 7px; }
+.profile-head > div { flex: 1; min-width: 0; line-height: 1.25; }
+#profileKind { color: var(--lime); font-size: .71rem; }
+#profileTitle { font-size: 1rem; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; margin: 2px 0; }
+#routeProfile button:not(.icon), #profileMetric { font-size: .78rem; min-height: 31px; border-radius: 7px;
+  padding-inline: 9px; background: #2a403b; font-weight: 550; color: var(--fg); }
+#routeProfile button:hover { background: #3b564c; }
+#routeProfile .icon { width: 30px; }
+#profileStats { margin: 9px 0; display: grid; grid-template-columns: repeat(4,1fr);
+  row-gap: 7px; padding: 9px 0; border-block: 1px solid var(--line); font-size: .73rem; color: var(--muted); }
+#profileStats strong { display: block; font-size: .91rem; font-variant-numeric: tabular-nums; color: var(--fg); }
+#profileMetric { flex-shrink: 0; border: 1px solid #537066; }
+#profileValue { text-align: right; font: 600 .78rem var(--mono); color: var(--lime); }
+#profileGraph { position: relative; margin: 5px 0 3px; height: clamp(80px,12dvh,115px); }
+#profilePlot { width: 100%; height: 100%; display: block; }
+#profileScrub { width: calc(100% - 50px); height: 100%; margin: 0; position: absolute;
+  top: 0; left: 43px; opacity: 0; cursor: crosshair; touch-action: none; }
+#profileGraph:has(:focus-visible) { outline: 2px solid var(--lime); }
+#profileScale { justify-content: center; flex-wrap: wrap; gap: 3px 12px; font: .7rem var(--mono); }
+#profileScale span::before { content: ''; display: inline-block; width: 10px; height: 8px; border-radius: 2px;
+  background: var(--swatch); margin-right: 4px; }
+#profileStatus, #profileNotes { color: #b7cbc4; font-size: .74rem; margin: 7px 0 0; }
+#profileNotes { line-height: 1.55; }
+#routeProfile .profile-footer button { background: transparent; padding: 0; color: var(--lime); }
+#profileInfo { margin-left: auto; }
+@media (max-width: 530px) {
+  #routeProfile { padding: 8px 10px 5px; }
+  #profileStats { font-size: .68rem; margin: 6px 0; padding-block: 6px; row-gap: 5px; }
+  #profileStats strong { font-size: .8rem; }
+  #profileGraph { height: clamp(70px,10dvh,95px); }
+  #profileScale { column-gap: 7px; font-size: .65rem; }
+  #profileScale span::before { width: 7px; margin-right: 2px; }
+  #profileValue { font-size: .69rem; }
+  #profileStatus { font-size: .7rem; }
+  #profileMetric { font-size: .72rem; padding-inline: 4px; }
+  .gpx-actions button { padding-inline: 7px; }
+}
+
+#routeProfile.folded :is(#profileStats, #profileScale, #profileNotes, .profile-footer, #profileStatus, #profileKind) {
+  display: none;
+}
+#routeProfile.folded .profile-tools { margin-top: 6px; }
+#routeProfile.folded #profileFold .ico { transform: rotate(180deg); }
+#routeProfile.folded #profileGraph { height: 66px; }

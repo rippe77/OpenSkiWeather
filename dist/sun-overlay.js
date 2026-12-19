@@ -19,12 +19,15 @@ const sunOverlay = (() => {
     const reading = point.sample() || point.sample(await point.load(signal));
     if (Number.isFinite(reading?.elevation)) return reading;
   }
-  async function mosaic(bounds,ll,signal) {
+  async function mosaic(bounds,ll,signal,forRoute=false) {
     const [w,n,e,s] = bounds, pack = offlinePack;
     const circumference = 40075016.69*Math.cos(ll[0]*Math.PI/180);
     const span = Math.max(e-w,s-n)*circumference;
     if (span>150000 || e<w || Math.abs(ll[0])>85.0511) throw Error('Zoom in for terrain sunlight.');
-    const z = pack?.area.z ?? Math.min(13,Math.floor(Math.log2(circumference/Math.max(4300,span/4))));
+    // A selected route can afford finer sampling than a moving viewport.
+    // Target four tiles across, including the horizon on both sides.
+    const tileWidth = forRoute ? (span+2*range)/4 : Math.max(4300,span/4);
+    const z = pack?.area.z ?? Math.min(13,Math.floor(Math.log2(circumference/tileWidth)));
     const units = 256*2**z, metres = circumference/units;
     const margin = Math.ceil(range/metres)+2;
     const [west,north,east,south] = pack?.area.bounds || [-Infinity,0,Infinity,1];
@@ -155,5 +158,5 @@ const sunOverlay = (() => {
       activity();
     }
   }
-  return {draw,clear,pointTile,pointTerrain,day,reading};
+  return {draw,clear,pointTile,pointTerrain,day,reading,mosaic,pixel};
 })();

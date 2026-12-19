@@ -463,6 +463,7 @@ const patchy = new Set([
   'rainSnow', 'freshRain', 'drift', 'cycles', 'sinceThaw',
 ]);
 function drawField() {
+  routeProfile.update();
   layerSupport.sync();
   missingNote = '';
   const surfaceGrid = pastMap ? pastMap.grid : grid;

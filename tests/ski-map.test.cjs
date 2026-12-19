@@ -304,6 +304,7 @@ test('MapLibre reuses its terrain source across all ski layers and saved routes'
   const world = {
     $: (id) => (controls[id] ??= el(id)),
     layerHelp: { attachHelp() {}, hide() {} },
+    routeProfile: { checkLayers() {} },
     icon: (name) => name,
     glReady: true,
     movingMap: false,

@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=54" />
+    <link rel="stylesheet" href="style.css?v=55" />
   </head>
   <body>
     <header>
@@ -104,6 +104,8 @@
           >
         </button>
         <div id="stationMarks"></div>
+        <svg id="profilePath" aria-hidden="true" hidden><path></path></svg>
+        <span id="profileMarker" hidden aria-hidden="true"></span>
         <svg id="measurePath" aria-hidden="true"></svg>
         <div id="mapScale" title="Approximate horizontal distance at map centre"></div>
         <div id="gridMarks" aria-hidden="true"></div>
@@ -139,6 +141,51 @@
           </button>
         </div>
       </div>
+      <section id="routeProfile" aria-label="Route analysis" hidden>
+        <div class="profile-head">
+          <div><small id="profileKind"></small><h2 id="profileTitle"></h2></div>
+          <button id="profileFold" class="icon" aria-label="Collapse profile" aria-expanded="true" aria-controls="profileStats">
+            <i data-icon="chevron-down"></i>
+          </button>
+          <button id="profileFit" title="Fit route to map">Fit</button>
+          <button id="profilePoint" title="Inspect this point on the map">Point</button>
+          <button id="profileClose" class="icon" aria-label="Close route analysis"><i data-icon="x"></i></button>
+        </div>
+        <div id="profileStats">
+          <div>Distance<strong id="profileDistance"></strong></div>
+          <div>Ascent<strong id="profileUp"></strong></div>
+          <div>Descent<strong id="profileDown"></strong></div>
+          <div>Highest<strong id="profileHigh"></strong></div>
+          <div>Max slope<strong id="profileMax"></strong></div>
+          <div>Over 30°<strong id="profileSteep"></strong></div>
+          <div>Climb time<strong id="profileClimb"></strong></div>
+          <div>Mean sun<strong id="profileSun"></strong></div>
+        </div>
+        <div class="between profile-tools">
+          <select id="profileMetric" aria-label="Colour elevation profile by">
+            <option value="angle">Slope angle</option><option value="temp">Temperature</option>
+            <option value="wind">Wind</option><option value="depth">Snow depth</option>
+            <option value="sun">Direct sun</option>
+          </select>
+          <output id="profileValue" for="profileScrub"></output>
+        </div>
+        <div id="profileGraph">
+          <canvas id="profilePlot" aria-hidden="true"></canvas>
+          <input type="range" min="0" max="1" value="0" id="profileScrub" aria-label="Explore the route by distance" />
+        </div>
+        <div id="profileScale"></div>
+        <div id="profileStatus" role="status"></div>
+        <div class="profile-footer">
+          <button id="profileDetails" aria-haspopup="dialog" hidden></button>
+          <button id="profileInfo" aria-expanded="false" aria-controls="profileNotes">How to read</button>
+        </div>
+        <p id="profileNotes" hidden>Horizontal distance excludes track gaps. Ascent and descent follow the
+          stored order, which may differ from your travel direction. Climb time assumes 300 vertical metres
+          per hour and excludes flat travel, descent and stops. Slope is the surrounding terrain angle.
+          Short steep sections can be missed. Mean sun is the distance-weighted daily average under clear
+          skies with a 5 km terrain horizon. Weather colours use the forecast grid at the selected hour.
+          Gaps indicate missing data. This profile does not assess avalanche safety.</p>
+      </section>
       <div class="map-tools">
         <button class="floating" id="layersToggle" aria-expanded="true" aria-controls="layersPane">
           <i data-icon="layers"></i>Layers <span id="count"></span>
@@ -841,7 +888,8 @@
       <div class="ski-key-line"><i class="ski-swatch touring"></i>Ski touring routes and areas</div>
       <p>
         Ski touring routes may be ascents only. Sections shared with pistes or freeride routes appear
-        purple when Ski touring is on. Shading marks mapped areas.
+        purple when Ski touring is on. Shading marks mapped areas. Tap a route line or piste
+        for its elevation profile. Move along the chart to locate a section on the map.
       </p>
       <p>
         <strong>Coverage varies.</strong> Mapped routes do not establish access or safety. Check local
@@ -1026,7 +1074,8 @@
         coordinates to weather services. The browser remembers recent points. The crosshair
         returns to your selected point without requesting a location.</p>
       <p>Use Layers → Terrain → Import GPX to add tracks, routes or waypoints. GPX tracks
-        shows or hides all files. Open Saved tracks to view, download or delete a file. Files stay on this device,
+        shows or hides all files. Tap a track on the map or choose Saved tracks → Profile.
+        You can also view, download or delete a saved file. Files stay on this device,
         separate from map caches. Shared links include the map view but omit GPX files.</p>
       <p>Select the ruler and tap two or more points. Undo removes the last point. Close the
         tool to clear the line. Distances are horizontal, excluding climbs and descents.
@@ -1140,15 +1189,15 @@
     <script src="survey-coverage.js?v=45"></script>
     <script src="terrain-surveys.js?v=45"></script>
     <script src="terrain-data.js?v=50"></script>
-    <script src="inspection.js?v=50"></script>
+    <script src="inspection.js?v=55"></script>
     <script src="model-runs.js?v=34"></script>
     <script src="weather-cache.js?v=50"></script>
     <script src="weather.js?v=50"></script>
     <script src="models.js?v=23"></script>
     <script src="api-monitor.js?v=50"></script>
-    <script src="analysis-core.js?v=50"></script>
+    <script src="analysis-core.js?v=55"></script>
     <script src="mountain-sun.js?v=30"></script>
-    <script src="analysis-queue.js?v=50"></script>
+    <script src="analysis-queue.js?v=55"></script>
     <script src="performance.js?v=50"></script>
     <script src="satellite-data.js?v=40"></script>
     <script src="satellite-cache.js?v=53"></script>
@@ -1157,7 +1206,7 @@
     <script src="photo-tiles.js?v=53"></script>
     <script src="map-link.js?v=44"></script>
     <script src="particles.js?v=50"></script>
-    <script src="map.js?v=51"></script>
+    <script src="map.js?v=55"></script>
     <script src="forecast.js?v=50"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=50"></script>
@@ -1165,7 +1214,7 @@
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=50"></script>
     <script src="ski-data.js?v=53"></script>
-    <script src="ski-map.js?v=50"></script>
+    <script src="ski-map.js?v=55"></script>
     <script src="model-chooser.js?v=30"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=27"></script>
@@ -1178,10 +1227,12 @@
     <script src="bulletins.js?v=51"></script>
     <script src="live-panel.js?v=51"></script>
     <script src="imagery.js?v=38"></script>
-    <script src="gpx.js?v=54"></script>
-    <script src="gpx-map.js?v=54"></script>
-    <script src="map-tools.js?v=54"></script>
-    <script src="sun-overlay.js?v=37"></script>
+    <script src="route-analysis.js?v=55"></script>
+    <script src="route-profile.js?v=55"></script>
+    <script src="gpx.js?v=55"></script>
+    <script src="gpx-map.js?v=55"></script>
+    <script src="map-tools.js?v=55"></script>
+    <script src="sun-overlay.js?v=55"></script>
     <script src="point-analysis.js?v=27"></script>
     <script src="browse-offline.js?v=50"></script>
     <script src="app.js?v=51"></script>

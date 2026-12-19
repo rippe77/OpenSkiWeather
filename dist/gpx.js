@@ -18,7 +18,7 @@ const gpxLibrary = (() => {
     }
     const value = (node, tag) => children(node, tag).next().value?.textContent.trim();
     const number = s => s && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s) ? Number(s) : NaN;
-    const lines = [], points = [];
+    const lines = [], points = [], heights = [];
     let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity, anchor;
     let name = '', firstPath = '', firstPoint = '', length = 0, count = 0, up = 0, down = 0, elevations = true;
     function coordinate(node, previous = anchor) {
@@ -35,7 +35,7 @@ const gpxLibrary = (() => {
       return [lng, lat];
     }
     function segment(node, tag) {
-      const line = [];
+      const line = [], altitudes = [];
       let last, height;
       for (const p of children(node, tag)) {
         const xy = coordinate(p, last?.lng), here = L.latLng(xy[1], xy[0]);
@@ -47,11 +47,12 @@ const gpxLibrary = (() => {
           else down += height - ele;
         }
         line.push(xy);
+        altitudes.push(ele);
         last = here;
         height = ele;
       }
       if (line.length === 1) points.push(line[0]);
-      else if (line.length) lines.push(line);
+      else if (line.length) { lines.push(line); heights.push(altitudes); }
     }
     for (const node of children(root)) {
       switch (node.localName) {
@@ -77,7 +78,7 @@ const gpxLibrary = (() => {
     }
     if (points.length) stats.push(points.length + (points.length === 1 ? ' point' : ' points'));
     return {name: name || value(root, 'name') || firstPath || firstPoint, stats: stats.join(' · '),
-      lines, points, bounds: [west, south, east, north]};
+      lines, points, heights, bounds: [west, south, east, north]};
   }
 
   // A file is saved only after the whole transaction commits.
@@ -132,7 +133,7 @@ const gpxLibrary = (() => {
       read.onsuccess = () => {
         if (!read.result) store.add({
           id, blob, filename: filename + '.gpx', at: Date.now(), name: (shape.name || filename).slice(0, 160),
-          bounds: shape.bounds, stats: shape.stats, colour: colours[index % colours.length],
+          bounds: shape.bounds, hasPath: !!shape.lines.length, stats: shape.stats, colour: colours[index % colours.length],
         });
         done(!!read.result);
       };

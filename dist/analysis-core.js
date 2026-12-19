@@ -125,6 +125,11 @@ function analyseMountain(kind, job) {
     case 'snow': return snowHistory(job);
     case 'models': return compareSnow(job);
     case 'day': return mountainSun.day(job);
+    case 'routeSun': {
+      const {dem,positions,ll,stamp,zone} = job;
+      return {hours: positions.map(([x,y]) =>
+        mountainSun.exposureAt({dem,x,y,ll,stamp,zone,fullDay:true}))};
+    }
     case 'shade': return mountainSun.raster(job);
     default: throw Error('Unknown analysis');
   }
