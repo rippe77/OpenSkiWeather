@@ -10,6 +10,7 @@ const mapTools = (() => {
     return [5, 2, 1].find(n => n * unit <= maxMetres) * unit;
   }
   function draw() {
+    gpxRoutes.draw();
     const bar = $('mapScale'), r = $('map').getBoundingClientRect();
     const at = dx => pointerLocation({clientX: r.left + r.width / 2 + dx, clientY: r.top + r.height / 2});
     const span = r.width < 400 ? 78 : 96;
@@ -42,6 +43,7 @@ const mapTools = (() => {
     for (const p of points) if (p) element('circle', {cx:p.x, cy:p.y, r:5});
   }
   function moving() {
+    $('gpxCanvas').hidden = true;
     $('measurePath').replaceChildren();
     $('mapScale').hidden = true;
   }
@@ -125,6 +127,7 @@ const mapTools = (() => {
     }
   }
   function setup() {
+    gpxRoutes.setup();
     $('locate').onclick = locate;
     $('measure').onclick = () => {
       if (measuring()) return close();

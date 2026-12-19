@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=50" />
+    <link rel="stylesheet" href="style.css?v=54" />
   </head>
   <body>
     <header>
@@ -90,6 +90,7 @@
         <canvas id="exposureCanvas" hidden aria-hidden="true"></canvas>
         <canvas id="sunCanvas" hidden aria-hidden="true"></canvas>
         <canvas id="skiCanvas" aria-hidden="true" hidden></canvas>
+        <canvas id="gpxCanvas" aria-hidden="true" hidden></canvas>
         <button
           id="skiCredit"
           hidden
@@ -281,6 +282,18 @@
           </div>
           <div id="skiNotice" role="status" hidden></div>
           <button type="button" id="skiKey" aria-haspopup="dialog">Ski map legend</button>
+          <div id="gpxControls">
+            <div class="layer-row" id="gpxLayer" hidden>
+              <button id="gpxTracks" aria-pressed="false"><i data-icon="waypoints"></i>GPX tracks</button>
+              <button id="gpxSwitch" class="add-layer" aria-label="Toggle GPX tracks"></button>
+            </div>
+            <div class="between">
+              <input id="gpxFile" type="file" accept=".gpx,application/gpx+xml" hidden />
+              <button id="importGpx"><i data-icon="arrow-up-from-line"></i>Import GPX</button>
+              <button id="manageGpx" aria-haspopup="dialog" aria-controls="gpxDialog" hidden>Saved tracks</button>
+            </div>
+            <small id="gpxNotice" role="status" hidden></small>
+          </div>
         </section>
         <div class="layer-settings">
           <div class="between">
@@ -711,6 +724,15 @@
         </div>
       </aside>
     </main>
+    <dialog id="gpxDialog" aria-labelledby="gpxTitle">
+      <div class="pane-head"><h2 id="gpxTitle">Saved GPX tracks</h2>
+        <button id="closeGpx" class="icon" aria-label="Close GPX tracks"><i data-icon="x"></i></button>
+      </div>
+      <p>Tracks, routes and waypoints stay in this browser without an expiry date.</p>
+      <p id="gpxMessage" role="status"></p>
+      <div id="gpxList"></div>
+      <p id="gpxStorage"></p>
+    </dialog>
     <dialog id="shareDialog" aria-labelledby="shareTitle">
       <div class="pane-head"><h2 id="shareTitle">Share map</h2>
         <button id="closeShare" class="icon" aria-label="Close share dialog"><i data-icon="x"></i></button>
@@ -1003,6 +1025,9 @@
       <p>The arrow requests your location once. Online, it sets the forecast point and sends
         coordinates to weather services. The browser remembers recent points. The crosshair
         returns to your selected point without requesting a location.</p>
+      <p>Use Layers → Terrain → Import GPX to add tracks, routes or waypoints. GPX tracks
+        shows or hides all files. Open Saved tracks to view, download or delete a file. Files stay on this device,
+        separate from map caches. Shared links include the map view but omit GPX files.</p>
       <p>Select the ruler and tap two or more points. Undo removes the last point. Close the
         tool to clear the line. Distances are horizontal, excluding climbs and descents.
         The scale bar estimates distance at the map centre. On a phone, tap the forecast
@@ -1153,7 +1178,9 @@
     <script src="bulletins.js?v=51"></script>
     <script src="live-panel.js?v=51"></script>
     <script src="imagery.js?v=38"></script>
-    <script src="map-tools.js?v=40"></script>
+    <script src="gpx.js?v=54"></script>
+    <script src="gpx-map.js?v=54"></script>
+    <script src="map-tools.js?v=54"></script>
     <script src="sun-overlay.js?v=37"></script>
     <script src="point-analysis.js?v=27"></script>
     <script src="browse-offline.js?v=50"></script>

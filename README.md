@@ -33,11 +33,20 @@ Open [the local map](http://127.0.0.1:8000/). On Windows, replace `python3` with
 
 - **My location** (arrow) asks the device for a single fix. Use HTTPS or localhost and allow location access in your browser. The map shows the reported accuracy. Online, the location becomes a forecast point and its coordinates go to weather providers. The browser remembers recent points. Tap again to update your position. The crosshair returns to the selected forecast point.
 - **Measure distance** (ruler) lets you tap two or more points without moving the forecast pin. Pan or zoom to continue, choose **Undo** to remove a point and close the tool to clear the path. The total is horizontal distance. It excludes elevation gain and trail bends between taps.
+- **Layers → Terrain → Import GPX** adds tracks, routes and waypoints from a UTF-8 GPX 1.0 or 1.1 file (up to 10 MiB and 100,000 points). Use **GPX tracks** to show or hide all imports together. The browser remembers this setting. **Saved tracks → View** fits the map to a file and leaves the forecast pin in place. Distance excludes gaps between track segments. Ascent and descent use the recorded elevations where complete.
 - **Scale** shows metres or kilometres at the map centre. In a tilted view it is approximate and varies across the screen.
 - **Elevation** appears below the coordinates when you hover or tap, including on weather and history maps. The source appears beside the height. A leading ≈ marks a temporary estimate from the displayed map. Once loaded, the same coordinate uses the same four surrounding terrain samples at any map zoom. The forecast model can use a different elevation. A dash means terrain data is unavailable. Saved areas use their own terrain tiles offline.
 - **Map layers → Readout** lets you choose up to four extra readings for hover and tap. Active layers appear first. The default choices are wind, air temperature, new snow and snow depth. Select **Wind gusts** to add gusts. The browser remembers your choices.
 - **Phone timeline** shows the selected forecast hour at bottom left in the forecast location’s time zone. A date appears for other days. Tap the time to open the days, slider and playback controls above it. Tap again to close. The browser remembers your choice.
 - **Phone map key** shows the horizontal colour scale and units at bottom right, on the same row as the time. Open **Layers → Weather model** to check or change the model.
+
+### Keeping your GPX files
+
+Use the same site address and browser profile to reopen your tracks offline. The app keeps the original files without an expiry date, separately from saved areas and the map cache. Importing the same bytes again keeps one copy. **Saved tracks → Download** saves an exact backup, including timestamps and extensions. **Delete** asks for confirmation.
+
+The app requests persistent browser storage after import. A browser can decline the request, evict data under storage pressure or discard it when a private session ends. Clearing site data removes the files. Keep a backup outside the browser.
+
+Import runs on your device. Shared map links omit GPX files but include the map centre. Viewing a track online can request maps and weather for that area. For offline use, prepare the underlying map separately.
 
 ## Snow and wind
 

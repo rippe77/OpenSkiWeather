@@ -22,6 +22,8 @@ Freeride and ski touring are optional layers so visitors can focus on pistes or 
 
 Route descriptions travel with the regional ski records so they also work without reception. Keep the original text and distinguish missing descriptions from older downloads that need an update. A line may describe only one section of a tour. Label the horizontal length accordingly and omit length for areas. Keep external pages out of saved areas and open them only when requested.
 
+Keep personal GPX imports in their own database. Their originals may be irreplaceable, so exclude them from browsing cache budgets, expiry, saved area removal and app shell updates. Wait for the write to commit and request persistent storage. Offer the original for download because the browser or user can still clear the site. Keep one visibility control under Terrain and exclude imported files from shared links. The [GPX browser checks](../tests/gpx.browser.mjs) cover segment gaps, duplicate imports, storage failures, offline recovery and exact backups after cache eviction.
+
 The ruler handles map taps until closed so measuring a path leaves the forecast point in place. Device location is a one-time request initiated by the user. The [browser checks](../scripts/check-browser.mjs) test the folded and expanded phone layout and use a simulated public location.
 
 Show terrain elevation below the coordinates on every map, independently of the four optional weather readings. The forecast cell and the ground under the pointer can differ considerably on a ridge. Preserve zero and negative heights and leave gaps empty. [Elevation tests](../tests/inspection-elevation.test.cjs) cover a moving pointer, late responses and saved terrain.

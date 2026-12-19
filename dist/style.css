@@ -4378,6 +4378,31 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 }
 
 
+#gpxCanvas { z-index: 3; }
+#gpxControls { border-top: 1px solid var(--line); padding-top: 6px; }
+#gpxControls .between button {
+  min-height: 36px;
+  padding-inline: 5px;
+  font-size: .8rem;
+  color: var(--lime);
+  border-radius: 7px;
+}
+#gpxControls .between button:hover { background: #263b35; }
+#importGpx .ico { width: 16px; height: 16px; }
+#gpxDialog { width: min(420px, 94vw); overflow-wrap: anywhere; overscroll-behavior: contain; }
+#gpxMessage { color: var(--lime); }
+#gpxMessage:empty { display: none; }
+#gpxList section { padding: 12px 0; border-top: 1px solid var(--line); }
+#gpxList h3 { margin: 0 0 4px; padding-left: 9px; border-left: 4px solid; }
+#gpxList, #gpxStorage { color: var(--muted); font-size: .82rem; }
+#gpxList h3, .gpx-actions { color: var(--fg); }
+.gpx-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.gpx-actions button { padding: 0 10px; min-height: 36px; border-radius: 7px; background: #2b403a; }
+.gpx-actions button:first-child { color: var(--lime); font-weight: 650; }
+.gpx-actions button:last-child { color: #ffb5a8; background: transparent; margin-left: auto; }
+.gpx-actions button:hover { background: #40594e; }
+#gpxStorage { margin-bottom: 0; }
+
 #shareDialog { width: min(420px, 94vw); }
 #mapLink {
   width: 100%;

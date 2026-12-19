@@ -44,6 +44,7 @@ flowchart TD
 | History | `history.js`, `history-map.js` | Completed local days and map statistics for 7, 14 or 30 days |
 | Terrain | `map.js`, `terrain.js`, `terrain-data.js`, `terrain-cache.js`, `relief.js` | Leaflet and canvas in 2D, lazy MapLibre GL JS and software fallback for 3D, decoded elevation for slope and aspect |
 | Ski layers | `ski-data.js`, `ski-map.js` | A zoom-11 spatial index selects regional files for lifts, pistes, freeride and touring. The renderers filter shared geometry by use. Offline areas save every available use regardless of layer visibility |
+| Personal GPX tracks | `gpx.js`, `gpx-map.js` | Read GPX locally, preserve track breaks, project lines and points on canvas or drape them on MapLibre terrain. One saved visibility switch covers all files |
 | Map tools | `map-tools.js` | One-shot device location, metric scale, multi-point distance and the phone timeline |
 | Imagery | `jma.js`, `live-data.js`, `local-maps.js`, `imagery.js` | Region selection, provider clocks, reprojection, legends and cached frames |
 | Raster processing | `radar-worker.js` | Decodes selected regional products off the UI thread, with GeoTIFF.js and proj4js loaded when needed |
@@ -80,6 +81,7 @@ The [point readout](dist/inspection.js) starts on tap or after a 200 ms hover. I
 | Session and local storage | View, manual model choice, last verified update per source, basemap, ski preferences, recent point forecasts and radar budget, with different lifetimes |
 | IndexedDB `luode-live` | [Live cache](dist/live-cache.js) for selected public observations and dated weather images. At most 4,096 entries. Frame metadata expires with its payload. Prune expired records and evict oldest first |
 | IndexedDB `luode-offline` | [Device storage](dist/device-store.js) for replaceable terrain, ski, hosted basemap and Sentinel-2 data and protected area snapshots. All four browsing categories share up to 80,000 records. Evict by last use across categories. The [terrain cache](dist/terrain-cache.js) also keeps 48 recent decoded entries in memory. Remove browsing entries after 180 days and respect earlier provider deadlines |
+| IndexedDB `luode-gpx` | Imported files keyed by a digest of their original bytes. Store lossless gzip when smaller and retain bounds for on-demand decoding near the camera. Only an explicit deletion removes a file in the app |
 | Cache Storage `luode-shell-*` | Versioned app assets for offline startup |
 
 The app checks the browser's storage estimate on startup and at most once per 30 seconds during writes. It leaves the smaller of 256 MiB or 20% of the site quota as headroom. The target for browsing data is the smallest of 8 GiB, 30% of quota and a third of the remaining space above that reserve. With no estimate it uses 96 MiB. No space is preallocated. A quota error halves the target for the session.

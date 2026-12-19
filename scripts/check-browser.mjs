@@ -4,6 +4,7 @@ import { chromium } from 'playwright-core';
 import { randomBytes, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { checkGpx, checkGpxReload, checkGpxOffline } from '../tests/gpx.browser.mjs';
 import { checkWrappedLayer } from '../tests/layer-layout.browser.mjs';
 import { checkSatellitePicker } from '../tests/satellite-picker.browser.mjs';
 import { checkImageryCache } from '../tests/imagery-cache.browser.mjs';
@@ -251,7 +252,7 @@ async function checkMap(page, context, width) {
   }
   assert.equal(await page.locator('#terrainTab').innerText(), 'Terrain');
   assert(await skiControls.isVisible());
-  assert.equal(await skiControls.locator('.layer-row').count(), 4);
+  assert.equal(await skiControls.locator('.layer-row:visible').count(), 4);
   const rows = await page.locator('#layerRows').boundingBox();
   assert((await skiControls.boundingBox()).y >= rows.y + rows.height);
   for (const id of ['skiLifts', 'skiRuns', 'skiFreeride', 'skiTouring']) {
@@ -791,7 +792,9 @@ async function check(browser, origin, width) {
   await checkImageryCache(page, await terrainFixture(page));
   await checkTopoMaps(page, await terrainFixture(page),terrainPattern);
   await checkSatellitePicker(page, width);
+  await checkGpx(page);
   await checkBuild(page);
+  await checkGpxReload(page);
   console.log(width + 'px · Map controls and build checks passed. Checking persistent storage and provider filters.');
   await checkLiveCache(page);
   await checkPlayback(page, origin);
@@ -841,6 +844,7 @@ async function check(browser, origin, width) {
   await page.waitForFunction(() => $('coverageStatus').innerText.includes('Zoom'));
   await page.click('#coverageClose');
   await checkOfflineStorage(page);
+  await checkGpxOffline(page);
   await context.setOffline(false);
   await page.waitForFunction(() => !location.search && $('basemap').value === 'topo' && !$('basemap').disabled);
   await context.setOffline(true);
