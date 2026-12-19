@@ -168,13 +168,14 @@ const skiData = (() => {
   }
   const cache = new Map();
   function read(file) {
-    if (cache.has(file)) {
-      const task = cache.get(file);
-      cache.delete(file);
-      cache.set(file, task);
-      return task;
+    const now=Date.now(), hit=cache.get(file);
+    cache.delete(file);
+    if (hit?.until>now) {
+      cache.set(file,hit);
+      return hit.task;
     }
-    const task = (async () => {
+    const item={until:now+(typeof deviceStore==='undefined' ? Infinity : deviceStore.retention)};
+    item.task = (async () => {
       if (file !== 'index.json' && !/^[0-9a-f]{14}\.json$/.test(file)) throw Error('Invalid ski file');
       const key = 'ski/' + file, index = file === 'index.json';
       let saved;
@@ -184,22 +185,35 @@ const skiData = (() => {
         if (index && (!value.index || !Array.isArray(value.files))) throw Error('Invalid ski index');
         return {value: index ? value : value.map(decode), blob};
       };
+      const reuse=async()=>{
+        const result=await parse(saved.blob);
+        item.until=saved.keepUntil ?? item.until;
+        return result;
+      };
       if (saved && (!index || !navigator.onLine)) {
-        try { return await parse(saved.blob); } catch {}
+        try { return await reuse(); } catch {}
       }
       if (!navigator.onLine) throw Error('Ski file unavailable offline');
-      const response = await fetch(key, {cache:index ? 'no-cache' : 'force-cache',signal:AbortSignal.timeout(16000)});
+      let response;
+      try {
+        response=await fetch(key,{cache:index ? 'no-cache' : 'force-cache',signal:AbortSignal.timeout(16000)});
+      } catch (error) {
+        if (index && saved?.keepUntil>Date.now() && (error.name==='TypeError' || error.name==='TimeoutError'))
+          return reuse();
+        throw error;
+      }
+      if (response.status>=500 && index && saved?.keepUntil>Date.now()) return reuse();
       if (!response.ok) throw Error('Ski map unavailable');
       const result = await parse(await response.blob());
-      if (typeof deviceStore !== 'undefined') deviceStore.put('ski',{key,blob:result.blob}).catch(()=>{});
+      if (typeof deviceStore !== 'undefined') deviceStore.put('ski',{key,at:now,blob:result.blob}).catch(()=>{});
       return result;
     })().catch(error => {
-      if (cache.get(file) === task) cache.delete(file);
+      if (cache.get(file) === item) cache.delete(file);
       throw error;
     });
-    cache.set(file, task);
+    cache.set(file,item);
     while (cache.size > 24) cache.delete(cache.keys().next().value);
-    return task;
+    return item.task;
   }
   async function load(b, valid = () => true, chunks) {
     const {value:index} = await read('index.json');

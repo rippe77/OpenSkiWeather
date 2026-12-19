@@ -81,10 +81,15 @@ const sceneCache = (() => {
     signal.throwIfAborted();
     const usable = hit?.codec==='webp' ? tile && hit.blob?.type==='image/webp' && hit.blob.size<length :
       hit?.blob?.size===length;
-    if (usable && hit.at<=Date.now() && hit.expires>Date.now()) {
+    // A block belongs to one fixed pass. An earlier freshness deadline
+    // triggers a check online while still allowing eligible offline reads.
+    const reusable=(now=Date.now())=>usable && hit.at<=now && now<hit.at+deviceStore.retention &&
+      now<(hit.staleUntil ?? hit.expires);
+    const reuse=()=>{
       apiMonitor.reused(provider,source);
       return remember(key,hit);
-    }
+    };
+    if (reusable() && (!navigator.onLine || hit.expires>Date.now())) return reuse();
     if (!navigator.onLine) throw Error('Image block unavailable offline');
     if (running>=5) await new Promise(resolve=>queue.push(resolve));
     running++;
@@ -107,15 +112,32 @@ const sceneCache = (() => {
           }
           signal.throwIfAborted();
           const control=response.headers.get('cache-control') || '';
-          const age=Number(response.headers.get('age') || 0);
+          const age=Math.max(0,Number(response.headers.get('age') || 0));
           const limit=deviceStore.retention/1000;
-          const ttl=Math.min(limit,Number(/(?:^|,)\s*max-age=(\d+)/i.exec(control)?.[1] ?? limit)-age);
-          if (/no-store|private|no-cache/i.test(control) || !(ttl>0)) return {blob};
-          const at=Date.now(), entry={key,at,expires:at+ttl*1000,blob};
+          const ttl=Math.min(limit,Number(/(?:^|,)\s*max-age\s*=\s*"?(\d+)/i.exec(control)?.[1] ?? limit)-age);
+          if (/no-store|private|no-cache/i.test(control) || !(ttl>0)) {
+            if (hit && (!recent.has(key) || recent.get(key)===hit)) {
+              if (recent.delete(key)) bytes-=hit.blob.size;
+              await writes.get(hit);
+              const prior=hit.id ? hit : await read(key);
+              if (prior?.id && prior.at===hit.at) await deviceStore.discard(key,prior.id).catch(()=>{});
+            }
+            return {blob};
+          }
+          const at=Date.now(), expires=at+ttl*1000;
+          const grace=Number(/stale-if-error\s*=\s*"?(\d+)/i.exec(control)?.[1] ?? Infinity);
+          const staleUntil=/must-revalidate|proxy-revalidate/i.test(control) ? expires :
+            Math.min(at+deviceStore.retention,expires+grace*1000);
+          const entry={key,at,expires,staleUntil,blob};
           remember(key,entry);
           writes.set(entry,put(entry));
           return entry;
         });
+    } catch (error) {
+      signal.throwIfAborted();
+      if (reusable() && (!navigator.onLine || error.name==='TypeError' || error.name==='TimeoutError' ||
+          /^HTTP 5\d\d\b/.test(error.message))) return reuse();
+      throw error;
     } finally { running--; queue.shift()?.(); }
   }
   async function range({id,band,offset,length,tile},signal) {

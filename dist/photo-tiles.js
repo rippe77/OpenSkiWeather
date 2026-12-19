@@ -26,11 +26,11 @@ const photoTiles = (() => {
     const max = /(?:^|,)\s*max-age\s*=\s*"?(\d+)/i.exec(control);
     const time = Date.parse(response.headers.get('date'));
     const age = Math.max(Number(response.headers.get('age') || 0),Number.isFinite(time)?(at-time)/1000:0);
-    // MapAnt provides an absolute Expires time. Recheck GSI and Toporama
-    // daily only when the server omits all freshness hints.
+    // MapAnt provides an absolute Expires time. Recheck a viewed tile
+    // daily if the provider omits all freshness hints.
     const expiry = response.headers.get('expires');
     const until = max ? at+(Number(max[1])-age)*1000 : expiry ? Date.parse(expiry) :
-      (style==='canada' || style==='japan') && !control ? at+86400000 : 0;
+      !control || /^public$/i.test(control) ? at+86400000 : 0;
     return until>at ? Math.min(until,at+deviceStore.retention) : 0;
   }
   // Paituli marks its WMTS response no-store. For the fixed CC BY 4.0

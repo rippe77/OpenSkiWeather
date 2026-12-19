@@ -46,7 +46,7 @@ test('Local winter windows switch hemispheres, while latest and earlier retain c
   assert.ok(sentinel.rank(frame)>sentinel.rank({...frame,snow:0}));
 });
 
-function cache() {
+function cache(control='public, max-age=31536000') {
   let clock=now, status=206;
   const navigator={onLine:true}, disk=new Map(), requests=[];
   const deviceStore={
@@ -55,20 +55,22 @@ function cache() {
       const row=disk.get(key);
       if (row && clock<row.at+this.retention) return row;
     },
-    async put(kind,row) {assert.equal(kind,'satellite'); disk.set(row.key,row);},
+    async put(kind,row) {assert.equal(kind,'satellite'); disk.set(row.key,{...row,id:'file'});},
+    async discard(key,id) {if (disk.get(key)?.id===id) disk.delete(key);},
   };
   const apiMonitor={
     reused(){},
     async fetchJSON(url,signal,options,parse) {
       requests.push({url,options});
       if (!options.range) return parse({features:[feature()]});
+      if (!status) throw new TypeError('Connection lost');
       return parse(new Response(Uint8Array.from([73,73,42,0]),{status,headers:{
-        'Content-Type':'image/tiff','Content-Length':'4','Cache-Control':'public, max-age=31536000'}}));
+        'Content-Type':'image/tiff','Content-Length':'4','Cache-Control':control}}));
     },
   };
   const open=()=>vm.runInNewContext(script('cache')+'\nsceneCache',{sentinel,navigator,deviceStore,apiMonitor,Blob,
     Date:class extends Date {static now(){return clock;}},AbortSignal});
-  return {open,navigator,requests,disk,advance:ms=>clock+=ms,respond:n=>status=n};
+  return {open,navigator,requests,disk,advance:ms=>clock+=ms,respond:n=>status=n,policy:value=>control=value};
 }
 const signal=new AbortController().signal;
 test('One area check refreshes the latest catalog after an hour without fetching dated image data',async()=>{
@@ -115,6 +117,45 @@ test('TIFF ranges coalesce, transfer independently, expire at 180 days and rejec
   await assert.rejects(api.range(block,signal),/Invalid satellite range/);
   await assert.rejects(api.range({...block,length:4194305},signal),/Invalid image block/);
   assert.equal(f.requests.length,2);
+});
+
+test('A dated Sentinel range can outlast HTTP freshness offline but never its original 180 days',async()=>{
+  const f=cache('max-age=3600'), api=f.open(), block={id:feature().id,band:'SCL',offset:0,length:4};
+  const data=await api.range(block,signal);
+  f.advance(179*sentinel.day);
+  f.respond(0);
+  assert.deepEqual(await api.range(block,signal),data);
+  f.navigator.onLine=false;
+  assert.deepEqual(await f.open().range(block,signal),data);
+  f.advance(sentinel.day);
+  await assert.rejects(api.range(block,signal),/offline/);
+  await assert.rejects(f.open().range(block,signal),/offline/);
+  assert.equal(f.requests.length,2);
+});
+
+test('Sentinel respects explicit offline restrictions and refreshes the same range online',async()=>{
+  for (const control of ['no-store','max-age=30,must-revalidate','max-age=30, stale-if-error=10']) {
+    const f=cache(control), block={id:feature().id,band:'TCI',offset:0,length:4};
+    await f.open().range(block,signal);
+    f.advance(40000);
+    f.navigator.onLine=false;
+    await assert.rejects(f.open().range(block,signal),/offline/);
+    f.navigator.onLine=true;
+    assert.equal((await f.open().range(block,signal)).byteLength,4);
+    assert.equal(f.requests.length,2);
+  }
+});
+
+test('A Sentinel response that withdraws caching also retires the older offline block',async()=>{
+  const f=cache('max-age=30'), api=f.open(), block={id:feature().id,band:'TCI',offset:0,length:4};
+  await api.range(block,signal);
+  f.advance(31000);
+  f.policy('no-store');
+  await api.range(block,signal);
+  f.navigator.onLine=false;
+  await assert.rejects(api.range(block,signal),/offline/);
+  await assert.rejects(f.open().range(block,signal),/offline/);
+  assert.equal(f.disk.size,0);
 });
 
 test('Legacy winter and latest links resolve to the one dated basemap, separate from Esri',()=>{

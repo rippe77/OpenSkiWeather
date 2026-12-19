@@ -15,6 +15,28 @@ const view = (lng, lat, spread = 0.045) => [
   ...xy(lng - spread, lat + spread),
   ...xy(lng + spread, lat - spread),
 ];
+test('Reading a ski map near day 180 does not renew the index or the in-memory routes',async()=>{
+  const retention=180*86400000;
+  let now=retention-1, reads=0;
+  const navigator={onLine:true};
+  const deviceStore={retention,async find(key) {
+    reads++;
+    if (now<retention) return {blob:new Blob([read(key)]),keepUntil:retention};
+  }};
+  const api=vm.runInNewContext(read('ski-data.js')+';skiData',{
+    deviceStore, navigator, AbortSignal, Date:class extends Date {static now(){return now;}},
+    fetch:async()=>{throw new TypeError('Network interrupted');},
+  });
+  const area=view(24.84,67.79);
+  assert.ok((await api.load(area)).length>0);
+  const count=reads;
+  await api.load(area);
+  assert.equal(reads,count);
+  now++;
+  navigator.onLine=false;
+  await assert.rejects(api.load(area),/offline/);
+  assert.equal(reads,count+1);
+});
 test('Each ski feature has valid geometry and is reachable from all intersected map cells', () => {
   const counts = [0, 0, 0];
   const layerCounts = { piste: 0, freeride: 0, touring: 0 };

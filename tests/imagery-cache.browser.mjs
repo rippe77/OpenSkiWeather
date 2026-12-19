@@ -4,7 +4,14 @@ import {readFileSync} from 'node:fs';
 export async function checkImageryCache(page,fixture) {
   const pack=readFileSync('.worker-assets/sw.js','utf8').match(/satellite-pack\.[a-f0-9]{20}\.js/)[0];
   const result=await page.evaluate(async script=>{
-    const tile=128, rgb=new Uint8Array(tile*tile*3).fill(183);
+    // Both formats compress this low-contrast tile. WebP must beat the
+    // actual stored payload, while preserving the original no-data row.
+    const tile=128, rgb=new Uint8Array(tile*tile*3);
+    let seed=1;
+    for (let i=0;i<rgb.length;i++) {
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      rgb[i]=180+(seed>>>30);
+    }
     rgb.fill(0,0,tile*3);
     const at=Date.now()-1000, expires=at+86400000;
     const id='S2A_32TLR_20250303_0_L2A', offset=65536, length=rgb.length;
@@ -20,7 +27,10 @@ export async function checkImageryCache(page,fixture) {
     worker.terminate();
     const compact=at=>sceneCache.compact({id,offset,length,at,blob});
     await compact(at-1);
-    const untouched=(await deviceStore.find(key)).size===length;
+    const original=await deviceStore.find(key);
+    const bytes=new Uint8Array(await original.blob.arrayBuffer());
+    const untouched=blob.size<original.size && original.size<length && bytes.length===length &&
+      bytes.every((v,i)=>v===rgb[i]);
     await compact(at);
     const row=await deviceStore.find(key);
     const after=await deviceStore.usage('satellite');

@@ -680,9 +680,19 @@ async function checkOfflineStorage(page) {
     const old = await deviceStore.load('old');
     const oldBytes = await deviceStore.savedBytes();
     await deviceStore.remove('old');
+    // The compressed browsing file and both saved areas share one file.
+    // The map stays readable even after all browsing entries are evicted.
+    const skiKey='ski/test.json', at=Date.now()-179*86400000;
+    const lines=JSON.stringify(Array.from({length:80},(_,i)=>
+      [0,'freeride',0,'Ylläs '+i,'','??AA',['freeride']]));
+    const source=new Blob([lines],{type:'application/json'});
+    await deviceStore.put('ski',{key:skiKey,blob:source,at});
+    const ski=await deviceStore.find(skiKey);
+    if (ski.size>=source.size || ski.keepUntil!==at+deviceStore.retention || await ski.blob.text()!==lines)
+      throw Error('Ski file compression changed content or expiry');
     const row = {snowfall:0};
     const pack = {
-      at:100, row, grid:{nodes:[row]}, tiles:{'101/201':blob},
+      at:100, row, grid:{nodes:[row]}, tiles:{'101/201':blob}, skiFiles:[ski.blob],
       area:{z:14,bounds:[0,0,1,1],tiles:[key],points:[[0,0]]},
     };
     const save = (id,data=pack) => deviceStore.save({id,at:data.at},{...data,id});
@@ -700,13 +710,14 @@ async function checkOfflineStorage(page) {
     await diskSpace.check(true);
     await Promise.all([liveCache.trim(),weatherCache.prune()]);
     await deviceStore.trim();
-    const evicted = !await deviceStore.find(key);
+    const evicted = !await deviceStore.find(key) && !await deviceStore.find(skiKey);
     // Fill a small, otherwise empty map pool across categories. Reading
     // the older ski tile protects it when the terrain tile needs space.
     navigator.storage.estimate = async () => ({quota:90000,usage:0});
     await diskSpace.check(true);
     const size = Math.floor(diskSpace.limit('maps') * 0.4);
-    const file = tag => new Blob([tag,new Uint8Array(size-1)]);
+    // Keep the intended eviction pressure after lossless compression.
+    const file = tag => new Blob([tag,crypto.getRandomValues(new Uint8Array(size-1))]);
     await deviceStore.put('ski',{key:'test-ski',blob:file('s')});
     await deviceStore.put('satellite',{key:'test-scene',blob:file('i')});
     await new Promise(resolve => setTimeout(resolve,10));
@@ -720,6 +731,8 @@ async function checkOfflineStorage(page) {
     delete navigator.storage.estimate;
     await diskSpace.check(true);
     const saved = await deviceStore.load('b');
+    if (!saved.refs.includes(ski.id) || JSON.stringify(saved.ski)!==lines ||
+        await saved.skiFiles[0].text()!==lines) throw Error('Saved ski map lost its shared file');
     await deviceStore.remove('b');
     return [old.model,oldBytes,bytes>0,bytes===shared,failed,evicted,mixed,saved.at,saved.grid.nodes[0].snowfall,
       await saved.tiles['101/201'].text(),await deviceStore.savedBytes()];

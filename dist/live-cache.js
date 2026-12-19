@@ -267,18 +267,26 @@ const liveCache = (() => {
   // online so a changed inventory is visible on the next visit.
   async function directory(file, provider, fetchList) {
     const key = await digest('directory|' + file);
-    if (!navigator.onLine) {
+    let list;
+    if (navigator.onLine) {
+      try { list = await fetchList(); }
+      catch (error) {
+        if (file!=='regions.json' || (error.name!=='TypeError' && error.name!=='TimeoutError' &&
+            !/^HTTP 5\d\d\b/.test(error.message))) throw error;
+      }
+    }
+    if (list===undefined) {
       const saved = await lookup(key);
       if (!saved || !fresh(saved,Date.now())) throw Error('Directory unavailable offline');
       apiMonitor.reused(provider,'device');
-      return JSON.parse(await saved.blob.text());
+      const blob = await mapFiles.unpack(saved.blob);
+      return JSON.parse(await blob.text());
     }
-    const list = await fetchList();
     if (Array.isArray(list)) {
-      const at = Date.now(), blob = new Blob([JSON.stringify(list)]);
+      const at = Date.now(), blob = new Blob([JSON.stringify(list)],{type:'application/json'});
       // Country outlines also gate saved basemap choices on an offline reload.
-      const ttl = file === 'regions.json' ? 180 * 86400000 : 86400000;
-      write(key,{at,expires:at+ttl,blob});
+      const ttl = file === 'regions.json' ? deviceStore.retention : 86400000;
+      await write(key,{at,expires:at+ttl,blob:await mapFiles.pack(blob)});
     }
     return list;
   }

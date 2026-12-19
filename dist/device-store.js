@@ -66,6 +66,37 @@ const diskSpace = (() => {
   return { check, limit, report, capacity, used, pointBytes, full, watch:fn => { onShrink = fn; } };
 })();
 
+// Only the disk representation changes. Reuse the same compressed bytes
+// across a browsing write, an area download and a later weather-only refresh.
+const mapFiles = (() => {
+  const gzip='application/gzip', packed=new WeakMap();
+  function candidate(blob) {
+    return blob?.size>0 && blob.type!==gzip && !/^image\/(png|jpeg|webp|gif|avif)\b/i.test(blob.type) &&
+      typeof CompressionStream==='function' && typeof DecompressionStream==='function';
+  }
+  async function compress(blob) {
+    try {
+      const stream=blob.stream().pipeThrough(new CompressionStream('gzip'));
+      const data=await new Response(stream).blob();
+      if (data.size && data.size<blob.size) return new Blob([data],{type:gzip});
+    } catch {} // Private mode or resource pressure must not prevent a save.
+    return blob;
+  }
+  function pack(blob) {
+    if (!candidate(blob)) return blob;
+    if (!packed.has(blob)) packed.set(blob,compress(blob));
+    return packed.get(blob);
+  }
+  async function unpack(blob,type='application/json') {
+    if (blob?.type!==gzip) return blob;
+    const stream=blob.stream().pipeThrough(new DecompressionStream('gzip'));
+    const raw=new Blob([await new Response(stream).blob()],{type});
+    packed.set(raw,Promise.resolve(blob));
+    return raw;
+  }
+  return {candidate,pack,unpack};
+})();
+
 // One immutable file can be referenced by several saved maps and a replaceable
 // cache entry. Pins and pack manifests must commit in the same transaction.
 const deviceStore = (() => {
@@ -144,9 +175,8 @@ const deviceStore = (() => {
   const retention = 180 * 86400000;
   function deadline(row) {
     if (row.keepUntil != null) return row.keepUntil;
-    if (row.kind === 'ski') return row.used + retention;
     if (row.kind === 'terrain') return row.size ? row.expires - (row.ttl || 0) + retention : row.expires;
-    return Infinity;
+    return (row.at ?? row.used) + retention;
   }
   async function drop(t, total, row) {
     t.catalog.delete(row.key);
@@ -173,24 +203,32 @@ const deviceStore = (() => {
       return mapBytes(t);
     });
   }
-  // A background conversion may finish after eviction, refresh or another
-  // tab's conversion. Replace only the original TCI bytes in one transaction.
-  async function compactScene(key,at,blob) {
-    if (!blob?.size || blob.type!=='image/webp') return;
+  // A conversion may finish after eviction, refresh or another tab's write.
+  // Replace only the matching file, preserving expiry and any saved pins.
+  async function replaceFile(key,blob,matches,changes) {
     const id = await identify(blob);
     return updateMaps(async t => {
       const row = await read(t.catalog.get(key));
       const now = Date.now();
-      if (row?.kind!=='satellite' || row.at!==at || row.codec || row.size<=blob.size ||
-          row.expires<=now || deadline(row)<=now) return;
+      if (!row || row.size<=blob.size || deadline(row)<=now || !matches(row,now)) return;
       const total = await read(t.totals.get(row.kind));
       if (!await read(t.files.count(id))) t.files.put(blob,id);
-      t.catalog.put({...row,id,size:blob.size,codec:'webp'});
+      t.catalog.put({...row,...changes,id,size:blob.size});
       total.bytes += blob.size-row.size;
       t.totals.put(total,row.kind);
       await release(t,row.id);
       return mapBytes(t);
     });
+  }
+  async function compactScene(key,at,blob) {
+    if (!blob?.size || blob.type!=='image/webp') return;
+    return replaceFile(key,blob,(row,now)=>row.kind==='satellite' && row.at===at &&
+      !row.codec && row.expires>now,{codec:'webp',originalType:undefined});
+  }
+  async function compactOld(row) {
+    const blob=await mapFiles.pack(row.blob);
+    if (blob!==row.blob) await replaceFile(row.key,blob,current=>current.id===row.id,
+      {originalType:row.blob.type});
   }
   // Keep reads concurrent. Batch promotions and re-read metadata inside
   // the write transaction so a delayed touch can't resurrect an evicted file.
@@ -219,15 +257,22 @@ const deviceStore = (() => {
   }
   async function find(key, touchOnly = false) {
     if (touchOnly) return touch(key);
-    return transaction(['catalog','files'], 'readonly', async t => {
+    const result = await transaction(['catalog','files'], 'readonly', async t => {
       const row = await read(t.catalog.get(key));
       if (!row || deadline(row)<=Date.now()) return;
       const blob = row.id ? await read(t.files.get(row.id)) : null;
       if (row.id && !blob) return;
       if (blob) known.set(blob, Promise.resolve(row.id));
       touch(key);
-      return {...row, blob};
+      return {...row, keepUntil:deadline(row), blob};
     });
+    // Keep streams outside the transaction. Migrate older files on use
+    // without scanning the device or resetting their retention clock.
+    if (result?.blob) {
+      if (result.originalType===undefined && mapFiles.candidate(result.blob)) compactOld(result).catch(()=>{});
+      result.blob=await mapFiles.unpack(result.blob,result.originalType);
+    }
+    return result;
   }
   const empty = () => ({count:0, bytes:0, files:0});
   const kinds = ['terrain','ski','satellite','basemap'];
@@ -286,6 +331,10 @@ const deviceStore = (() => {
     }
   }
   async function put(kind, row, migrating = false) {
+    if (row && mapFiles.candidate(row.blob)) {
+      const blob=await mapFiles.pack(row.blob);
+      row={...row,blob,originalType:row.blob.type};
+    }
     await diskSpace.check();
     if (!row) {
       await flushTouches();
@@ -375,7 +424,9 @@ const deviceStore = (() => {
       [key,await add(blob)])));
     const nodes = await Promise.all(pack.grid.nodes.map(json));
     const row = await json(pack.row);
-    const ski = pack.skiFiles ? await Promise.all(pack.skiFiles.map(add)) : pack.ski ? [await json(pack.ski)] : null;
+    const skiFile = async blob => add(await mapFiles.pack(blob));
+    const ski = pack.skiFiles ? await Promise.all(pack.skiFiles.map(skiFile)) :
+      pack.ski ? [await skiFile(new Blob([JSON.stringify(pack.ski)],{type:'application/json'}))] : null;
     const refs = [...files.keys()];
     const manifest = {...pack, refs, tiles, ski, skiFiles:undefined, regional:!!pack.skiFiles,
       row, grid:{...pack.grid,nodes}};
@@ -433,6 +484,7 @@ const deviceStore = (() => {
     pack.row = await parse(pack.row);
     pack.grid.nodes = await Promise.all(pack.grid.nodes.map(parse));
     if (pack.ski) {
+      await Promise.all(pack.ski.map(async hash=>files.set(hash,await mapFiles.unpack(files.get(hash)))));
       const rows = (await Promise.all(pack.ski.map(parse))).flat();
       if (pack.regional) {
         pack.skiFiles = pack.ski.map(hash => files.get(hash));

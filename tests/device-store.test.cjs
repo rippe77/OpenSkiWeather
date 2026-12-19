@@ -6,6 +6,45 @@ const source = fs.readFileSync(__dirname + '/../dist/device-store.js', 'utf8');
 const MiB = 1048576;
 const categories = ['terrain', 'live', 'weather', 'ski','satellite','basemap'];
 
+function codec(overrides) {
+  return vm.runInNewContext(source+'\nmapFiles',{Blob,Response,CompressionStream,DecompressionStream,...overrides});
+}
+
+test('Lossless disk compression preserves JSON, TIFF ranges and file reuse',async()=>{
+  const files=codec();
+  for (const original of [
+    new Blob([JSON.stringify({name:'Ylläs 雪',geometry:Array(300).fill([25.12,66.1,0])})],{type:'application/json'}),
+    new Blob([new Uint8Array(32768).fill(42)],{type:'image/tiff'}),
+    new Blob([new Uint8Array(256*256*4)],{type:'image/bmp'}),
+  ]) {
+    const stored=await files.pack(original);
+    assert.equal(stored.type,'application/gzip');
+    assert.ok(stored.size<original.size);
+    assert.equal(await files.pack(original),stored);
+    const read=await files.unpack(stored,original.type);
+    assert.equal(read.type,original.type);
+    assert.deepEqual(await read.arrayBuffer(),await original.arrayBuffer());
+    assert.equal(await files.pack(read),stored);
+  }
+});
+
+test('Skip encoded images, preserve plain files and retain originals on codec failure or growth',async()=>{
+  const files=codec();
+  for (const format of ['png','jpeg','webp','avif','gif']) {
+    const image=new Blob([new Uint8Array(1000)],{type:'image/'+format});
+    assert.equal(await files.pack(image),image);
+  }
+  const bytes=new Blob([require('node:crypto').randomBytes(1024)]);
+  assert.equal(await files.pack(bytes),bytes);
+  const plain=new Blob(['ski'.repeat(1000)]);
+  assert.equal(await files.unpack(plain),plain);
+  for (const overrides of [{CompressionStream:undefined},{DecompressionStream:undefined},
+    {CompressionStream:class {constructor(){throw Error('disabled');}}}]) {
+    assert.equal(await codec(overrides).pack(plain),plain);
+  }
+  await assert.rejects(files.unpack(new Blob(['bad gzip'],{type:'application/gzip'})));
+});
+
 function fixture() {
   let estimate;
   const navigator = {storage:{estimate: async () => estimate}};

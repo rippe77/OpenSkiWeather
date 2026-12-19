@@ -259,6 +259,7 @@ test('Viewed regional maps retain separate credits, URLs, and offline images',as
 
 test('Storage respects Expires, missing freshness for open maps and explicit restrictions',async()=>{
   for (const [id,control,stored] of [['mapant','',1],['canada','',1],['japan','',1],
+    ['opentopo','',1],['imagery','public',1],['mono','',1],['mono','no-store',0],
     ['canada','max-age=0',0],['canada','no-store',0],['japan','no-store',0],['japan','max-age=0',0],
     ['france','private, no-store, max-age=1200',0],['france','private, no-cache',0],
     ['finland','private, no-store',0]]) {

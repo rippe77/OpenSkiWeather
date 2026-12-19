@@ -1,7 +1,7 @@
 'use strict';
 // Install after the first online visit. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-52';
+const version = 'luode-shell-53';
 const assets = [
   './',
   'openskiweather.svg',
@@ -15,7 +15,7 @@ const assets = [
   'vendor/leaflet.js',
   'vendor/maplibre-gl.css',
   'vendor/icons.svg',
-  'device-store.js?v=50',
+  'device-store.js?v=53',
   'terrain.js?v=50',
   'terrain-cache.js?v=50',
   'terrain-coverage.js?v=44',
@@ -39,10 +39,10 @@ const assets = [
   'sun-overlay.js?v=37',
   'point-analysis.js?v=27',
   'satellite-data.js?v=40',
-  'satellite-cache.js?v=50',
+  'satellite-cache.js?v=53',
   'satellite.js?v=51',
   'topo-maps.js?v=51',
-  'photo-tiles.js?v=52',
+  'photo-tiles.js?v=53',
   'satellite-worker.js?v=50',
   'satellite-pack.js?v=42',
   'map-link.js?v=44',
@@ -56,7 +56,7 @@ const assets = [
   'offline.js?v=44',
   'vendor/delaunator.min.js',
   'grid-detail.js?v=50',
-  'ski-data.js?v=50',
+  'ski-data.js?v=53',
   'ski-map.js?v=50',
   'models.js?v=23',
   'model-chooser.js?v=30',
@@ -64,7 +64,7 @@ const assets = [
   'layer-help.js?v=51',
   'jma.js?v=10',
   'live-data.js?v=22',
-  'live-cache.js?v=51',
+  'live-cache.js?v=53',
   'local-maps.js?v=50',
   'observations.js?v=10',
   'bulletins.js?v=51',
