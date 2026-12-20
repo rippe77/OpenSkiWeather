@@ -1,7 +1,7 @@
 'use strict';
 // Install after the first online visit. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-56';
+const version = 'luode-shell-57';
 const assets = [
   './',
   'openskiweather.svg',
@@ -10,7 +10,7 @@ const assets = [
   'openskiweather-512.png',
   'openskiweather-maskable-512.png',
   'manifest.webmanifest',
-  'style.css?v=56',
+  'style.css?v=57',
   'vendor/leaflet.css',
   'vendor/leaflet.js',
   'vendor/maplibre-gl.css',
@@ -56,8 +56,8 @@ const assets = [
   'offline.js?v=56',
   'vendor/delaunator.min.js',
   'grid-detail.js?v=50',
-  'ski-data.js?v=56',
-  'ski-map.js?v=56',
+  'ski-data.js?v=57',
+  'ski-map.js?v=57',
   'models.js?v=23',
   'model-chooser.js?v=30',
   'layer-support.js?v=27',
@@ -73,16 +73,17 @@ const assets = [
   'vendor/geotiff.js?v=10',
   'vendor/proj4.js?v=10',
   'imagery.js?v=38',
-  'outdoor-data.js?v=56',
-  'outdoor-cache.js?v=56',
-  'outdoor-map.js?v=56',
+  'outdoor-data.js?v=57',
+  'outdoor-cache.js?v=57',
+  'feature-info.js?v=57',
+  'outdoor-map.js?v=57',
   'route-analysis.js?v=56',
-  'route-profile.js?v=56',
+  'route-profile.js?v=57',
   'gpx.js?v=55',
   'gpx-map.js?v=55',
   'map-tools.js?v=56',
   'browse-offline.js?v=50',
-  'app.js?v=56',
+  'app.js?v=57',
 ];
 const absolute = (path) => new URL(path, self.registration.scope).href;
 const urls = new Set(assets.map(absolute));

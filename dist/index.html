@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=56" />
+    <link rel="stylesheet" href="style.css?v=57" />
   </head>
   <body>
     <header>
@@ -128,8 +128,9 @@
             <span><abbr aria-label="Elevation">Elev.</abbr><small id="readDem"></small></span><strong id="readElevation">—</strong>
           </div>
           <div id="readSki" hidden>
-            <b id="readSkiName"></b>
+            <b id="readSkiName" dir="auto"></b>
             <small id="readSkiKind"></small>
+            <small id="readOutdoorNote" dir="auto" hidden></small>
             <button type="button" id="routeOpen" aria-haspopup="dialog" aria-controls="routeDialog" hidden>
               <span id="routeAction"></span><i data-icon="chevron-right"></i>
             </button>
@@ -871,10 +872,15 @@
       <div class="pane-head"><strong id="outdoorKind"></strong>
         <button class="icon" id="closeOutdoor" aria-label="Close Outdoor details"><i data-icon="x"></i></button>
       </div>
-      <h2 id="outdoorTitle"></h2>
-      <p id="outdoorText"></p>
+      <h2 id="outdoorTitle" dir="auto"></h2>
+      <p id="outdoorType" hidden></p>
+      <p id="outdoorDescription" dir="auto" hidden></p>
+      <div id="outdoorEnglish" class="feature-english" aria-live="polite" hidden></div>
+      <p id="outdoorText" dir="auto"></p>
+      <dl id="outdoorFacts" hidden></dl>
       <small id="outdoorCoord"></small>
       <p id="outdoorSource"></p>
+      <div id="outdoorOther" hidden></div>
       <p class="outdoor-note">Check access, availability and conditions with the operator. A mapped route does not establish winter suitability. Treat untreated water before drinking.</p>
       <button class="apply" id="outdoorPoint">Weather at this point</button>
     </dialog>
@@ -887,6 +893,7 @@
       </div>
       <h2 id="routeTitle" dir="auto"></h2>
       <p id="routeDescription" dir="auto" lang=""></p>
+      <div id="routeEnglish" class="feature-english" aria-live="polite" hidden></div>
       <dl id="routeStats">
         <div id="routeLine"><dt>Mapped length</dt><dd id="routeLength"></dd></div>
         <div id="routeHeights"><dt>Elevation range</dt><dd id="routeRange"></dd></div>
@@ -1237,8 +1244,8 @@
     <script src="offline.js?v=56"></script>
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=50"></script>
-    <script src="ski-data.js?v=56"></script>
-    <script src="ski-map.js?v=56"></script>
+    <script src="ski-data.js?v=57"></script>
+    <script src="ski-map.js?v=57"></script>
     <script src="model-chooser.js?v=30"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=27"></script>
@@ -1251,17 +1258,18 @@
     <script src="bulletins.js?v=51"></script>
     <script src="live-panel.js?v=51"></script>
     <script src="imagery.js?v=38"></script>
-    <script src="outdoor-data.js?v=56"></script>
-    <script src="outdoor-cache.js?v=56"></script>
-    <script src="outdoor-map.js?v=56"></script>
+    <script src="outdoor-data.js?v=57"></script>
+    <script src="outdoor-cache.js?v=57"></script>
+    <script src="feature-info.js?v=57"></script>
+    <script src="outdoor-map.js?v=57"></script>
     <script src="route-analysis.js?v=56"></script>
-    <script src="route-profile.js?v=56"></script>
+    <script src="route-profile.js?v=57"></script>
     <script src="gpx.js?v=55"></script>
     <script src="gpx-map.js?v=55"></script>
     <script src="map-tools.js?v=56"></script>
     <script src="sun-overlay.js?v=55"></script>
     <script src="point-analysis.js?v=27"></script>
     <script src="browse-offline.js?v=50"></script>
-    <script src="app.js?v=56"></script>
+    <script src="app.js?v=57"></script>
   </body>
 </html>

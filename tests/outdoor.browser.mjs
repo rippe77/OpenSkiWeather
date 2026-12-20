@@ -9,13 +9,15 @@ export async function checkOutdoor(page, screenshot=async()=>{}) {
     requests++;
     const q=new URL(r.request().url()).searchParams.get('data');
     const elements=q.includes('alpine_hut')?
-      [{type:'node',id:9001,lat:47.0003,lon:10.006,tags:{name:'North <b>hut</b>',tourism:'alpine_hut',capacity:'8'}}]:
+      [{type:'node',id:9001,lat:47.0003,lon:10.006,tags:{name:'North <b>hut</b>',tourism:'alpine_hut',capacity:'8',beds:'6',toilets:'no',
+        'name:en':'North hut',description:'Hütte mit Ofen.','description:en':'Hut with stove.'}},
+        {type:'node',id:9003,lat:47.0004,lon:10.006,tags:{name:'Neighbour',tourism:'alpine_hut',fee:'no'}}]:
       q.includes('via_ferrata')?[{type:'relation',id:9002,tags:{route:'hiking',name:'Test ridge'},
         members:[{type:'way',geometry:[{lat:47,lon:9.99},{lat:47,lon:10.01}]}]}]:[];
     return r.fulfill({json:{elements},headers:{'Access-Control-Allow-Origin':'*'}});
   });
-  const switchTo=async (lat,lon)=> {
-    await page.evaluate(([lat,lon])=>map.setView([lat,lon],14,{animate:false}) && null,[lat,lon]);
+  const switchTo=async (lat,lon,z=14)=> {
+    await page.evaluate(([lat,lon,z])=>map.setView([lat,lon],z,{animate:false}) && null,[lat,lon,z]);
     await page.waitForFunction(()=>!movingMap);
   };
   await switchTo(47,10);
@@ -39,6 +41,14 @@ export async function checkOutdoor(page, screenshot=async()=>{}) {
   assert.equal(await page.locator('#outdoorTitle').textContent(),'North <b>hut</b>');
   assert.equal(await page.locator('#outdoorTitle b').count(),0);
   assert.match(await page.locator('#outdoorText').innerText(),/capacity 8/);
+  assert.equal(await page.locator('#outdoorDescription').innerText(),'Hütte mit Ofen.');
+  assert.match(await page.locator('#outdoorEnglish').innerText(),/North hut.*Hut with stove/s);
+  assert.match(await page.locator('#outdoorFacts').innerText(),/Beds.*6.*Toilets.*no/s);
+  await screenshot('hut');
+  await page.click('#outdoorOther button');
+  assert.equal(await page.locator('#outdoorTitle').textContent(),'Neighbour');
+  assert(await page.locator('#outdoorEnglish').isHidden());
+  assert.match(await page.locator('#outdoorFacts').innerText(),/Fee.*no/s);
   await page.click('#closeOutdoor');
   await page.evaluate(()=>pinInspection(L.latLng(47,10.001)));
   await page.waitForSelector('#routeProfile');
@@ -47,7 +57,7 @@ export async function checkOutdoor(page, screenshot=async()=>{}) {
   await page.waitForSelector('#nearbyList button');
   assert.match(await page.locator('#nearbyList').innerText(),/33 m off/);
   await screenshot('route');
-  await page.click('#nearbyList button');
+  await page.locator('#nearbyList button').first().click();
   assert(await page.locator('#outdoorDialog').isVisible());
   await page.click('#closeOutdoor');
   await page.click('#profileClose');
@@ -61,7 +71,7 @@ export async function checkOutdoor(page, screenshot=async()=>{}) {
       new AbortController().signal,null,pack.outdoor);
     await deviceStore.remove(id);
     return saved.files.some(f=>f.rows.some(r=>r.label==='Test ridge')) &&
-      saved.files.some(f=>f.rows.some(r=>r.note==='capacity 8'));
+      saved.files.some(f=>f.rows.some(r=>r.note==='capacity 8' && r.english==='Hut with stove.'));
   }));
   if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
   await page.click('[data-group="outdoor"]');
@@ -81,5 +91,72 @@ export async function checkOutdoor(page, screenshot=async()=>{}) {
       new AbortController().signal);
     return fetched.files.some(file=>file.rows.some(f=>f.label.includes('Abiskojaure')));
   }));
-  await page.unroute(pattern);
+  const lipas='https://lipas.fi/**', site='https://api.lipas.fi/**', translate='https://api.mymemory.translated.net/**';
+  const headers={'Access-Control-Allow-Origin':'*'};
+  const description='Talvella auki.';
+  const requestsToTranslate=[];
+  let details=0;
+  await page.route(lipas,r=>r.fulfill({headers,json:{features:[{id:'sample',
+    geometry:{type:'LineString',coordinates:[[27.1,67.02],[27.2,67.02]]},
+    properties:{tyyppikoodi:4402,id:101,nimi_fi:'Esimerkkilatu',tyyppi_nimi_fi:'Hiihtolatu',
+      tyyppi_nimi_en:'Ski track',lisatieto_fi:description}}]}}));
+  await page.route(site,r=>{
+    details++;
+    return r.fulfill({headers,json:{'lipas-id':101,status:'active',properties:{
+      'ski-track-traditional?':true,'lit-route-length-km':0}}});
+  });
+  await page.route(translate,r=>{
+    requestsToTranslate.push(r.request().url());
+    return r.fulfill({headers,json:{responseStatus:200,responseData:{translatedText:'Open in winter.'}}});
+  });
+  await switchTo(67.02,27.15,9);
+  const oldRequests=requests;
+  await toggle('Cross-country skiing');
+  await page.waitForFunction(()=>$('outdoorStatus').textContent.includes('Zoom in'));
+  assert.equal(requests,oldRequests);
+  await switchTo(67.02,27.15,10);
+  await page.waitForFunction(()=>outdoorMap.sections().some(f=>f.k==='nordic'));
+  assert.equal(await page.evaluate(()=>{
+    skiMap.read(L.latLng(67.02,27.15),false);
+    return $('readSkiName').textContent;
+  }),'Esimerkkilatu');
+  assert.equal(details,0);
+  await page.evaluate(()=>{
+    // Simulate a browser with an unresponsive on-device capability check.
+    window.savedTranslator=Object.getOwnPropertyDescriptor(window,'Translator');
+    Object.defineProperty(window,'Translator',{configurable:true,value:{availability:()=>new Promise(()=>{})}});
+    pinInspection(L.latLng(67.02,27.15));
+  });
+  await page.click('#profileDetails');
+  await page.waitForSelector('#outdoorFacts');
+  assert.match(await page.locator('#outdoorFacts').innerText(),/0 km.*Classic.*Yes/s);
+  assert.equal(await page.locator('#outdoorDescription').innerText(),description);
+  assert.match(await page.locator('#outdoorType').innerText(),/Hiihtolatu.*Ski track/);
+  assert.equal(requestsToTranslate.length,0);
+  await page.click('#outdoorEnglish button');
+  await page.waitForFunction(()=>$('outdoorEnglish').textContent.includes('Open in winter.'));
+  assert.deepEqual([...new URL(requestsToTranslate[0]).searchParams],[['q',description],['langpair','fi|en']]);
+  assert.equal(await page.locator('#outdoorDescription').innerText(),description);
+  await screenshot('translation');
+  await page.click('#closeOutdoor');
+  await page.evaluate(()=>{
+    if (window.savedTranslator) Object.defineProperty(window,'Translator',window.savedTranslator);
+    else delete window.Translator;
+    delete window.savedTranslator;
+  });
+  await page.context().setOffline(true);
+  try {
+    await page.waitForFunction(()=>!navigator.onLine);
+    await page.click('#profileDetails');
+    await page.waitForSelector('#outdoorFacts');
+    await page.waitForFunction(()=>$('outdoorEnglish').textContent.includes('Open in winter.'));
+  } finally { await page.context().setOffline(false); }
+  assert.equal(details,1);
+  assert.equal(requestsToTranslate.length,1);
+  await page.click('#closeOutdoor');
+  await page.click('#profileClose');
+  if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
+  await page.click('[data-group="outdoor"]');
+  await toggle('Cross-country skiing');
+  for (const route of [pattern,lipas,site,translate]) await page.unroute(route);
 }

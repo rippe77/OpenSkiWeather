@@ -59,8 +59,11 @@ for (const [country,code] of [['Q34','se'],['Q17','jp']]) {
     const [lon,lat]=row.coord.value.slice(6,-1).split(' ').map(Number);
     const stf=row.site?.value;
     if (unique.has(id) && unique.get(id)[4]) continue;
+    const details={name:row.native?.value,description:row.description?.value,english:row.english?.value,
+      elevation:row.height && Number(row.height.value),capacity:row.beds && Number(row.beds.value),
+      operator:row.operatorLabel?.value};
     unique.set(id,[id,row.placeLabel.value,lon,lat,
-      /^https:\/\/www\.svenskaturistforeningen\.se\/boende\/[a-z0-9-]+\/$/.test(stf)?stf:null]);
+      /^https:\/\/www\.svenskaturistforeningen\.se\/boende\/[a-z0-9-]+\/$/.test(stf)?stf:null,details]);
   }
   store(code,'Wikidata · CC0',[...unique.values()]);
 }

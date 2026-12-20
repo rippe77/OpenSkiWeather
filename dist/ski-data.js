@@ -238,5 +238,5 @@ const skiData = (() => {
     if (!valid()) throw new DOMException('View changed', 'AbortError');
     return result;
   }
-  return { line, packVersion: 3, palette, describe, decode, forLayers, routeInfo, files, extent, intersects, load };
+  return { minZoom: 10, line, packVersion: 3, palette, describe, decode, forLayers, routeInfo, files, extent, intersects, load };
 })();

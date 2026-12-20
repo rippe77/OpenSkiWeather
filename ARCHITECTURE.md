@@ -44,7 +44,7 @@ flowchart TD
 | History | `history.js`, `history-map.js` | Completed local days and map statistics for 7, 14 or 30 days |
 | Terrain | `map.js`, `terrain.js`, `terrain-data.js`, `terrain-cache.js`, `relief.js` | Leaflet and canvas in 2D, lazy MapLibre GL JS and software fallback for 3D, decoded elevation for slope and aspect |
 | Ski layers | `ski-data.js`, `ski-map.js` | A zoom-11 spatial index selects regional files for lifts, pistes, freeride and touring. The renderers filter shared geometry by use. Offline areas save every available use regardless of layer visibility |
-| Outdoor | `outdoor-data.js`, `outdoor-cache.js`, `outdoor-map.js` | Select regional sources and bounded queries, retain separate point and line records, render on canvas or MapLibre and reuse the ski line picker. The weather grid is independent |
+| Outdoor | `outdoor-data.js`, `outdoor-cache.js`, `outdoor-map.js`, `feature-info.js` | Select regional sources and bounded queries, retain separate point and line records, render on canvas or MapLibre and reuse the ski line picker. Public feature details keep source descriptions and English versions together. The weather grid is independent |
 | Route profiles | `route-analysis.js`, `route-profile.js` | Sample each separate line by horizontal distance. Share one terrain mosaic with the sunlight worker and read weather from the active forecast grid. Abort tile work on close and discard superseded results |
 | Personal GPX tracks | `gpx.js`, `gpx-map.js` | Read GPX locally, preserve track breaks, project lines and points on canvas or drape them on MapLibre terrain. One saved visibility switch covers all files |
 | Map tools | `map-tools.js` | One-shot device location, metric scale, multi-point distance and the phone timeline |

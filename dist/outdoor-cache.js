@@ -2,7 +2,7 @@
 // Cache whole, outward-rounded geographic windows. A closer zoom can reuse
 // one larger window, and offline pans can combine overlapping smaller ones.
 const outdoorCache = (() => {
-  const hour=3600000, memory=new Map(), pending=new Map(), failures=new Map();
+  const schema=2, hour=3600000, memory=new Map(), pending=new Map(), failures=new Map();
   const intersects=([w,s,e,n],[a,b,c,d])=> w<c && s<d && e>a && n>b;
   const covers=([w,s,e,n],[a,b,c,d])=>w<=a && s<=b && e>=c && n>=d;
   const age=key=>key==='closure' ? hour/2 : 7*24*hour;
@@ -32,7 +32,7 @@ const outdoorCache = (() => {
   }
   async function index() {
     const rows=await deviceStore.outdoorIndex().catch(()=>[]);
-    const files=new Map(rows.map(row=>[row.key,row]));
+    const files=new Map(rows.filter(row=>row.bounds).map(row=>[row.key,row]));
     for (const [k,v] of memory) files.set(k,v);
     return [...files.values()].filter(f=>usable(f,Date.now())).sort((a,b)=>b.at-a.at);
   }
@@ -55,7 +55,7 @@ const outdoorCache = (() => {
         if (text.length>limit) throw Error('Zoom in for Outdoor data');
         return outdoorData.parse(job,job.source==='no' ? text : JSON.parse(text));
       });
-    const meta={key,bounds,group:job.key,source:job.source,at:Date.now(),partial:value.partial};
+    const meta={schema,key,bounds,group:job.key,source:job.source,at:Date.now(),partial:value.partial};
     const file={...meta,rows:value.rows};
     const blob=new Blob([JSON.stringify(file)],{type:'application/json'});
     keep({...file,blob});
@@ -109,22 +109,27 @@ const outdoorCache = (() => {
       for (const area of windows(view)) queue.push({job,area});
     }
     async function run({job,area}) {
-      const matches=files.filter(f=>f.group===job.key && usable(f,Date.now(),!!pack) && intersects(f.bounds,area));
+      // A combined routes file covers Nordic-only requests. The converse
+      // is a useful preview offline, but must never claim complete coverage.
+      const coversGroup=f=>f.group===job.key || job.key==='nordic' && f.group==='routes';
+      const matches=files.filter(f=>(coversGroup(f) || job.key==='routes' && f.group==='nordic' && selection.has('nordic')) &&
+        usable(f,Date.now(),!!pack) && intersects(f.bounds,area));
       // Prefer a complete covering window to stale or clipped fragments.
-      matches.sort((a,b)=>Number(covers(b.bounds,area)&&!b.partial)-Number(covers(a.bounds,area)&&!a.partial));
+      const score=f=>Number(coversGroup(f))*4+Number(covers(f.bounds,area)&&!f.partial)*2+Number(f.schema===schema);
+      matches.sort((a,b)=>score(b)-score(a));
       const cached=[];
       for (const entry of matches) {
         signal.throwIfAborted();
         const f=entry.rows ? entry : await read(entry).catch(()=>null);
         if (!f) continue;
         cached.push(f);
-        if (covers(f.bounds,area) || cached.length>=10) break;
+        if (coversGroup(f) && covers(f.bounds,area) && !f.partial || cached.length>=10) break;
       }
       signal.throwIfAborted();
       const rounded=roundBox(area,job.key);
-      const whole=cached.find(f=>covers(f.bounds,area) &&
+      const whole=cached.find(f=>coversGroup(f) && covers(f.bounds,area) &&
         (!f.partial || covers(rounded,f.bounds)));
-      const expired=whole && Date.now()-whole.at>age(job.key);
+      const expired=whole && (whole.schema!==schema || Date.now()-whole.at>age(job.key));
       const id=job.key+'/'+area.join(',');
       if (cached.length) {
         results.set(id,cached);
@@ -162,6 +167,7 @@ const outdoorCache = (() => {
     // without enabling it or fetching unrequested detail for a new area.
     const extra=[];
     const allowed=new Set(outdoorData.plans(new Set(outdoorData.names),region.ids).map(j=>j.key));
+    allowed.add('nordic');
     const used=new Set();
     for (const meta of await index()) {
       if (!allowed.has(meta.group) || used.has(meta.group) || !covers(meta.bounds,view)) continue;

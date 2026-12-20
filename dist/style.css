@@ -3191,7 +3191,7 @@ body.disconnected .search,
   font-size: 0.91rem;
   font-weight: 630;
 }
-#readSki:has(#routeOpen:not([hidden])) b {
+#readSki b, #readSki small {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -3201,6 +3201,7 @@ body.disconnected .search,
   font-size: 0.81rem;
   color: #c4d5d1;
 }
+#readOutdoorNote { color: var(--muted); margin-top: 3px; }
 #routeOpen {
   display: flex;
   justify-content: space-between;
@@ -4669,7 +4670,36 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 #outdoorControls a, #outdoorSource a, #outdoorKind { color: var(--lime); }
 #outdoorDialog { width: min(390px,94vw); overflow-wrap: anywhere; }
 #outdoorTitle { font-size: 1.12rem; margin-top: 14px; }
-#outdoorText { white-space: pre-line; font-size: .91rem; line-height: 1.5; }
+.feature-english {
+  border-left: 2px solid var(--lime);
+  background: #223832;
+  padding: 9px 11px;
+  margin-block: 10px;
+  border-radius: 0 7px 7px 0;
+  overflow-wrap: anywhere;
+}
+.feature-english strong { color: var(--lime); font-size: .8rem; }
+.feature-english p { white-space: pre-line; font-size: .91rem; line-height: 1.5; margin: 4px 0 0; }
+.feature-english > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.feature-english p + div { margin-top: 8px; }
+.feature-english select, .feature-english button {
+  flex: 1 1 auto; min-height: 36px; border-radius: 6px; padding: 5px 7px; font-size: .82rem;
+}
+.feature-english select { background: #152722; color: var(--fg); border: 1px solid #446157; }
+#outdoorLocal .ico, #outdoorSource .ico { width: 13px; height: 13px; vertical-align: middle; }
+.feature-english button { color: var(--lime); background: #375448; font-weight: 600; }
+.feature-english button:disabled { opacity: .6; }
+.feature-english small { flex-basis: 100%; color: var(--muted); font-size: .76rem; }
+#outdoorFacts { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 0 12px; }
+#outdoorFacts div { font-size: .81rem; }
+#outdoorFacts dd { text-align: right; }
+#outdoorOther { font-size: .82rem; margin-bottom: 12px; }
+#outdoorOther button {
+  text-align: left; width: 100%; color: var(--lime); min-height: 36px;
+  background: #233832; border-radius: 6px; margin-top: 5px; padding: 6px 9px;
+}
+#outdoorType { font-size: .83rem; color: var(--muted); }
+#outdoorText, #outdoorDescription { white-space: pre-line; font-size: .91rem; line-height: 1.5; }
 #nearbyList { max-height: min(185px,24dvh); overflow: auto; overscroll-behavior: contain; }
 #routeProfile.folded #nearbyList { display: none; }
 #nearbyList button:not(.icon) { width: 100%; display: grid; grid-template-columns: 58px 20px 1fr 62px;

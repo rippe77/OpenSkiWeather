@@ -328,7 +328,7 @@ const routeProfile = (() => {
     $('profileNearby').setAttribute('aria-expanded','false');
     details.hidden = !feature.route && !feature.outdoor;
     if (feature.outdoor) {
-      details.textContent='Route details';
+      details.textContent=feature.description?'Route description':'Route details';
       details.onclick=()=>outdoorMap.details(feature);
     } else if (feature.route) {
       const info = skiData.routeInfo(feature.record);

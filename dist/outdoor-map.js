@@ -11,7 +11,8 @@ const outdoorMap = (() => {
     return el;
   };
   function link([title,url]) {
-    const a=node('a',title+' ↗');
+    const a=node('a',title+' ');
+    a.insertAdjacentHTML('beforeend',icon('external-link'));
     a.href=url;
     a.target='_blank';
     a.rel='noopener noreferrer';
@@ -108,7 +109,9 @@ const outdoorMap = (() => {
     if (!force && signature===key) return;
     moving();
     signature=key;
+    const hadFeatures=lines.length || marks.length;
     lines=[]; marks=[];
+    if (hadFeatures) renderInspection();
     updateCredits([]);
     if (glReady) drawGL([]);
     const zoomIn=[...selected].some(k=>!controlRows.get(k).row.hidden && zoom<layers[k][3]);
@@ -116,8 +119,17 @@ const outdoorMap = (() => {
       status.textContent='Tap a line for its profile or a symbol for details.';
       return;
     }
-    const hint=zoomIn?'Zoom in for more detail.':'';
-    if (!flags.size || view[2]-view[0]>2 || view[3]-view[1]>1.2) {
+    // Bound wide or tilted views without losing every route at the centre.
+    let clipped=false;
+    for (const [i,limit] of [[0,3],[1,1.8]]) {
+      const span=view[i+2]-view[i];
+      if (span<=limit) continue;
+      view[i]+=(span-limit)/2;
+      view[i+2]=view[i]+limit;
+      clipped=true;
+    }
+    const hint=clipped?'Showing the centre. Zoom in for full coverage.':zoomIn?'Zoom in for more detail.':'';
+    if (!flags.size) {
       status.textContent=hint || 'Zoom in or select a local layer.';
       return;
     }
@@ -187,17 +199,24 @@ const outdoorMap = (() => {
     return f.k==='closure'?0 : f.k==='path'?5 : f.source==='osm'?3 :
       f.source==='huts'?1 : ['se','jp'].includes(f.source)?4:2;
   }
+  // Keep even short connectors in the line network. Thin the strokes at
+  // overview scales so adjacent trails are still distinguishable.
+  const casing=z=>Math.min(2,1+z-skiData.minZoom);
+  function stroke(k,z) {
+    return k==='closure'?5:k==='path'?1.6:Math.min(3,1.4+.8*(z-skiData.minZoom));
+  }
   function drawGL(features) {
     const id='luode-outdoors', source=gl.getSource(id);
     if (!source && !features.length) return;
+    const z=gl.getZoom()+1;
     const data={type:'FeatureCollection',features:features.map(f=>({type:'Feature',
-      properties:{colour:f.colour,width:f.k==='closure'?5:f.k==='path'?1.5:3},
+      properties:{colour:f.colour,width:stroke(f.k,z),casing:casing(z)},
       geometry:{type:'LineString',coordinates:f.line}}))};
     if (source) return source.setData(data);
     gl.addSource(id,{type:'geojson',data,maxzoom:16,tolerance:.45});
     for (const edge of [true,false]) {
       gl.addLayer({id:id+(edge?'-edge':'-path'),source:id,type:'line',layout:{'line-cap':'round','line-join':'round'},
-        paint:{'line-color':edge?'#ffffffb0':['get','colour'],'line-width':['+',edge?2:0,['get','width']]}},
+        paint:{'line-color':edge?'#ffffffb0':['get','colour'],'line-width':['+',edge?['get','casing']:0,['get','width']]}},
         gl.getLayer('luode-gpx-edge')?'luode-gpx-edge':undefined);
     }
   }
@@ -227,8 +246,8 @@ const outdoorMap = (() => {
         else if (p) ctx.moveTo(p.x,p.y);
         last=p;
       }
-      const width=f.k==='closure'?5:f.k==='path'?1.6:2.9;
-      ctx.strokeStyle='#ffffffb0'; ctx.lineWidth=width+2; ctx.stroke();
+      const width=stroke(f.k,map.getZoom());
+      ctx.strokeStyle='#ffffffb0'; ctx.lineWidth=width+casing(map.getZoom()); ctx.stroke();
       ctx.strokeStyle=f.colour; ctx.lineWidth=width;
       if (f.k==='path' || f.k==='winter') ctx.setLineDash([6,4]);
       ctx.stroke();
@@ -251,12 +270,22 @@ const outdoorMap = (() => {
       ctx.fillStyle='white'; ctx.fillText(layers[f.k][1],p.x,p.y+.5,15);
     }
     canvas.hidden=!rows.length;
+    renderInspection();
   }
   function details(f) {
     const [lon,lat]=f.line[0];
     $('outdoorKind').textContent=f.line.length===1 && f.source==='it' ? f.kind+' · Trailhead' : f.kind;
     $('outdoorTitle').textContent=f.label;
-    $('outdoorText').textContent=f.note || 'No further description available.';
+    $('outdoorTitle').lang=f.lang||'';
+    const types=[f.nativeType,f.englishType].filter(Boolean);
+    $('outdoorType').textContent=[...new Set(types)].join(' · ');
+    $('outdoorType').hidden=!types.length;
+    $('outdoorDescription').textContent=f.description||'';
+    $('outdoorDescription').lang=f.lang||'';
+    $('outdoorDescription').hidden=!f.description;
+    $('outdoorText').textContent=f.note || (f.description || f.attributes?.length || types.length ? '':'No further description available.');
+    $('outdoorText').hidden=!$('outdoorText').textContent;
+    featureInfo.show($('outdoorDialog'),$('outdoorEnglish'),f);
     $('outdoorPoint').hidden=f.line.length!==1;
     $('outdoorPoint').position=L.latLng(lat,lon);
     $('outdoorCoord').textContent=(f.line.length===1 ? lat.toFixed(5)+', '+lon.toFixed(5)+' · ' : '')+
@@ -264,7 +293,27 @@ const outdoorMap = (() => {
     const [name,url]=sources[f.source];
     $('outdoorSource').replaceChildren(link([name,url]));
     if (f.href) $('outdoorSource').append(' · ',link(['Original record',f.href]));
-    $('outdoorDialog').showModal();
+    // A symbol can hide another provider's record. Keep their attribution,
+    // amenities and descriptions separate even when coordinates coincide.
+    const other=$('outdoorOther');
+    other.replaceChildren();
+    if (f.line.length===1) {
+      const here=L.latLng(lat,lon);
+      for (const candidate of marks) {
+        if (candidate.id===f.id) continue;
+        const [x,y]=candidate.line[0];
+        const distance=here.distanceTo([y,x]);
+        if (distance>30) continue;
+        const provider=candidate.source==='osm'?'OpenStreetMap':sources[candidate.source][0].split(' · ')[0];
+        const button=node('button',candidate.label+' · '+provider+' · '+Math.round(distance)+' m');
+        button.onclick=()=>details(candidate);
+        other.append(button);
+      }
+    }
+    other.hidden=!other.childElementCount;
+    if (!other.hidden) other.prepend(node('strong','Other records within 30 m'));
+    if (!$('outdoorDialog').open) $('outdoorDialog').showModal();
+    $('outdoorDialog').scrollTop=0;
   }
   function pointAt(ll) {
     if (!shown.length) return;

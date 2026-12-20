@@ -135,12 +135,12 @@ const skiMap = (() => {
     const valid = () => generation === token && !movingMap;
     const z = scale();
     const selected = new Set(Object.keys(controls).filter((key) => enabled(controls[key])));
-    if (!selected.size || z < 10 || (offlineMode && !offlinePack?.ski)) {
+    if (!selected.size || z < skiData.minZoom || (offlineMode && !offlinePack?.ski)) {
       if (glReady) renderGL([]);
       notice(
         !selected.size
           ? ''
-          : z < 10
+          : z < skiData.minZoom
             ? 'Zoom in for ski layers'
             : offlinePack
               ? 'Update this area online to add ski data.'
@@ -553,6 +553,7 @@ const skiMap = (() => {
       ? 'Update this saved area online to add route details.'
       : 'No written description in the map data.');
     $('routeDescription').classList.toggle('missing', !info?.description);
+    featureInfo.show(dialog,$('routeEnglish'),{description:info?.description,line:f.parts[0]});
     $('routeLine').hidden = area;
     if (!area) {
       // The line may be a single section. Its order does not imply a direction of travel.
@@ -590,14 +591,31 @@ const skiMap = (() => {
   }
   function read(latlng, pinned) {
     const el = $('readSki');
-    const f = offlinePack && !offlineBounds.contains(latlng) ? null : nearest(latlng, pinned ? 11 : 6);
+    const tolerance = pinned ? 11 : 6;
+    const f = offlinePack && !offlineBounds.contains(latlng) ? null :
+      outdoorMap.pointAt(latlng) || nearest(latlng,tolerance,outdoorMap.sections()) || nearest(latlng,tolerance);
     el.hidden = !f;
     if (!f) return;
     el.style.setProperty('--ski', f.type === 2 ? '#e4efea' : f.colour);
     $('readSkiName').textContent = f.label || f.kind;
+    const open = $('routeOpen');
+    open.setAttribute('aria-controls',f.outdoor ? 'outdoorDialog' : 'routeDialog');
+    const preview=$('readOutdoorNote');
+    preview.hidden=true;
+    if (f.outdoor) {
+      preview.textContent=f.english || f.description || f.note || '';
+      preview.hidden=!preview.textContent;
+      const point=f.line.length===1;
+      const name=f.englishName && f.englishName!==f.label ? f.englishName : '';
+      const type=f.label===f.kind ? '' : f.kind;
+      $('readSkiKind').textContent=[name,type,!pinned && (point?'Click for details':'Click for profile')].filter(Boolean).join(' · ');
+      open.hidden=!pinned;
+      $('routeAction').textContent=point?'Place details':'Route details';
+      open.onclick=()=>outdoorMap.details(f);
+      return;
+    }
     const kind = f.label ? f.kind : '';
     $('readSkiKind').textContent = !pinned && (f.route || f.type===0) ? [kind, f.type===0 ? 'Click for profile' : 'Click for details'].filter(Boolean).join(' · ') : kind;
-    const open = $('routeOpen');
     open.hidden = !pinned || !f.route;
     if (!open.hidden) {
       const info = skiData.routeInfo(f.record);

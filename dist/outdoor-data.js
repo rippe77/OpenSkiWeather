@@ -4,17 +4,18 @@
 const outdoorData = (() => {
   // Display name, map glyph, colour, minimum zoom (Leaflet scale).
   const layers = {
-    hike:['Hiking routes','◆','#e58b1f',12],
+    hike:['Hiking routes','◆','#e58b1f',skiData.minZoom],
     path:['Trails','┈','#86513d',14],
-    winter:['Winter hiking','✳︎','#dc519a',12],
-    shoe:['Snowshoe','❄︎','#6266c8',12],
-    nordic:['Cross-country skiing','≋','#1382bc',12],
-    mtb:['Mountain biking','◇','#219060',12],
-    ferrata:['Via ferrata','⋀','#c3432c',12],
-    closure:['Closures & detours','!','#cd213d',12],
-    historic:['Historic trails','◇','#81525b',12],
+    winter:['Winter hiking','✳︎','#dc519a',skiData.minZoom],
+    shoe:['Snowshoe','❄︎','#6266c8',skiData.minZoom],
+    nordic:['Cross-country skiing','≋','#1382bc',skiData.minZoom],
+    mtb:['Mountain biking','◇','#219060',skiData.minZoom],
+    ferrata:['Via ferrata','⋀','#c3432c',skiData.minZoom],
+    closure:['Closures & detours','!','#cd213d',skiData.minZoom],
+    historic:['Historic trails','◇','#81525b',skiData.minZoom],
     hut:['Mountain huts','⌂','#c64b39',11],
     cabin:['Wilderness huts','⌂','#965030',11],
+    chalet:['Chalets & cabins','⌂','#89613c',11],
     shelter:['Shelters','△','#71502e',11],
     camp:['Campsites','⛺︎','#387544',11],
     fire:['Fireplaces','♨','#be5723',11],
@@ -49,6 +50,44 @@ const outdoorData = (() => {
     Math.abs(p[0])<=180 && Math.abs(p[1])<=90;
   const text = v => typeof v==='string' || Number.isFinite(v) ? String(v).trim().slice(0,1000) : '';
   const join = (...items) => items.map(text).filter(Boolean).join(' · ');
+  const prose=v=>typeof v==='string' ? v.trim().slice(0,6000) : '';
+  const refugeNames={
+    'Eau à moins de 100m':'Water within 100 m','Eau à proximité':'Nearby water',
+    'Eau gratuite en libre accès':'Free water access','Poêle':'Stove','Cheminée':'Fireplace',
+    'Couvertures':'Blankets','Latrines':'Toilet','Manque un mur':'Missing wall',
+    'Places sur Matelas':'Mattress places','Forêt à proximité':'Nearby forest',
+    'Forêt à moins de 100m':'Forest within 100 m'
+  };
+  function equipment(p) {
+    const rows=[];
+    for (const [k,v] of Object.entries(p.info_comp||{})) {
+      if (k==='places' && p.places?.valeur!=null) continue;
+      const name=text(v?.nom), value=text(v?.valeur);
+      if (!name || !value) continue;
+      const label=Object.hasOwn(refugeNames,name) ? refugeNames[name] : name;
+      const translation=({Oui:'Yes',Non:'No',Inconnu:'Unknown'})[value];
+      rows.push([label,typeof translation==='string'?translation:value]);
+    }
+    return rows;
+  }
+  const fields=[
+    'access','access:conditional','opening_hours','opening_hours:seasonal','seasonal','winter_room',
+    'reservation','fee','charge','beds','capacity:beds','capacity:pitches','capacity:tents','capacity:winter_room',
+    'mattress','blankets','heating','fireplace','stove','wood_provided','kitchen','cooking','gas','drinking_water',
+    'toilets','shower','hot_water','sauna','power_supply','electricity','internet_access','mobile_phone:reception',
+    'wheelchair','pets','dog','lockable','tents','cabins','caravans','bench','bin','picnic_table','openfire',
+    'surface','trail_visibility','sac_scale','mtb:scale','network','osmc:symbol','operator'
+  ];
+  function attributes(t) {
+    const rows=[];
+    for (const key of fields) {
+      const value=text(t[key]);
+      if (!value) continue;
+      const field=key.replaceAll('_',' ').replaceAll(':',' · ');
+      rows.push([field[0].toUpperCase()+field.slice(1),value.replaceAll('_',' ')]);
+    }
+    return rows.length ? rows : undefined;
+  }
   function region([lat,lon], country) {
     const within = (w,s,e,n) => lon>=w && lon<=e && lat>=s && lat<=n;
     const ids = [], links = [];
@@ -81,7 +120,9 @@ const outdoorData = (() => {
         jobs.push({source,key});
     }
     add('osm','places',places);
-    add('osm','routes',osmRoutes);
+    // A wide ski view should not have to download an entire hiking/MTB network.
+    const onlyNordic=selection.has('nordic') && !osmRoutes.some(k=>k!=='nordic' && selection.has(k));
+    add('osm',onlyNordic?'nordic':'routes',osmRoutes);
     add('osm','access',access);
     add('osm','path',['path']);
     add('fi','pisteet',['hut','shelter','cabin','camp','fire']);
@@ -105,9 +146,10 @@ const outdoorData = (() => {
     const url = (root,params) => root+'?'+new URLSearchParams(params);
     if (source==='osm') {
       const byType = {
-        places:'nwr["tourism"~"^(alpine_hut|wilderness_hut|camp_site|viewpoint)$"];nwr["amenity"~"^(shelter|drinking_water|bbq)$"];nwr["natural"~"^(peak|spring|saddle)$"];node["mountain_pass"="yes"];nwr["leisure"="firepit"];',
+        places:'nwr["tourism"~"^(alpine_hut|wilderness_hut|chalet|camp_site|viewpoint)$"];nwr["amenity"~"^(shelter|drinking_water|bbq)$"];nwr["natural"~"^(peak|spring|saddle)$"];node["mountain_pass"="yes"];nwr["leisure"="firepit"];',
         access:'nwr["amenity"="parking"];nwr["highway"="trailhead"];nwr["ford"];way["bridge"]["highway"~"^(track|path|footway|bridleway|cycleway|steps)$"];',
-        routes:'rel["route"~"^(hiking|foot|mtb|snowshoe|ski|piste|winter_hiking)$"];way["piste:type"~"^(nordic|hike|snowshoe)$"];way["highway"="via_ferrata"];way["mtb:scale"];',
+        nordic:'rel["piste:type"="nordic"];rel["route"="ski"]["ski"="nordic"];way["piste:type"="nordic"];',
+        routes:'rel["piste:type"="nordic"];rel["route"~"^(hiking|foot|mtb|snowshoe|ski|piste|winter_hiking)$"];way["piste:type"~"^(nordic|hike|snowshoe)$"];way["highway"="via_ferrata"];way["mtb:scale"];',
         path:'way["highway"~"^(path|footway|bridleway|steps)$"]["area"!="yes"];',
       };
       const output=key==='places'||key==='access' ? 'center' : 'geom('+bbox+')';
@@ -119,7 +161,7 @@ const outdoorData = (() => {
       return url('https://lipas.fi/geoserver/lipas/ows',{
         service:'WFS',version:'1.0.0',request:'GetFeature',typeName:'lipas:lipas_kaikki_'+key,
         CQL_FILTER:"tyyppikoodi IN ("+codes+") AND BBOX(the_geom,"+box+",'EPSG:4326')",
-        propertyName:'the_geom,tyyppikoodi,nimi_fi,lisatieto_fi,tyyppi_nimi_en,tyyppi_nimi_fi'+(points?'':',reitti_nimi_fi'),
+        propertyName:'the_geom,id,kunta_nimi_fi,tyyppikoodi,nimi_fi,lisatieto_fi,tyyppi_nimi_en,tyyppi_nimi_fi'+(points?'':',reitti_nimi_fi'),
         outputFormat:'application/json',srsName:'EPSG:4326',maxFeatures:5000});
     }
     if (source==='no') {
@@ -127,7 +169,7 @@ const outdoorData = (() => {
       return url('https://wfs.geonorge.no/skwms1/wfs.turogfriluftsruter',{
         service:'WFS',request:'GetFeature',version:'2.0.0',typenames:'app:'+key,bbox:bbox+','+crs,srsName:crs,count:2000});
     }
-    if (source==='huts') return url('https://www.refuges.info/api/bbox',{bbox:box,format:'geojson'});
+    if (source==='huts') return url('https://www.refuges.info/api/bbox',{bbox:box,format:'geojson',detail:'complet'});
     if (source==='ch') return url('https://api3.geo.admin.ch/rest/services/ech/MapServer/identify',{
       geometryType:'esriGeometryEnvelope',geometry:box,imageDisplay:'800,600,96',mapExtent:box,layers:'all:'+swiss[key],
       returnGeometry:true,sr:4326,lang:'en',tolerance:0,geometryFormat:'geojson'});
@@ -144,10 +186,10 @@ const outdoorData = (() => {
     if (group==='path') return 'path';
     if (group==='access') return t.ford && t.ford!=='no' || t.bridge && t.bridge!=='no' ? 'bridge' :
       t.amenity==='parking' || t.highway==='trailhead' ? 'start' : null;
-    if (group==='routes') {
+    if (group==='routes' || group==='nordic') {
       if (t.highway==='via_ferrata') return 'ferrata';
-      if (t.route==='mtb' || t['mtb:scale']) return 'mtb';
       if (t['piste:type']==='nordic' || (t.route==='ski' && t.ski==='nordic')) return 'nordic';
+      if (t.route==='mtb' || t['mtb:scale']) return 'mtb';
       if (t.route==='snowshoe' || t['piste:type']==='snowshoe') return 'shoe';
       if (t.route==='winter_hiking' || t['piste:type']==='hike' || t.winter_hiking==='yes') return 'winter';
       if (t.route==='hiking' || t.route==='foot') return 'hike';
@@ -155,20 +197,21 @@ const outdoorData = (() => {
     }
     if (t.mountain_pass==='yes') return 'pass';
     if (t.leisure==='firepit') return 'fire';
-    return ({alpine_hut:'hut',wilderness_hut:'cabin',camp_site:'camp',viewpoint:'view'})[t.tourism] ||
+    return ({alpine_hut:'hut',wilderness_hut:'cabin',chalet:'chalet',camp_site:'camp',viewpoint:'view'})[t.tourism] ||
       ({shelter:'shelter',drinking_water:'water',bbq:'fire'})[t.amenity] ||
       ({peak:'peak',spring:'spring',saddle:'pass'})[t.natural];
   }
   function parse({source,key},data) {
     const rows=[];
     let partial=false;
-    const add=(id,k,geometry,name,info,href,detour) => {
+    const add=(id,k,geometry,name,info,href,extra={}) => {
       if (!Object.hasOwn(layers,k) || !geometry) return;
       const label=text(name) || layers[k][0], note=text(info);
+      const group=key==='nordic'?'routes':key;
       const put=(suffix,points) => {
         if (!points.length || !points.every(valid)) return;
         const line=points.map(([x,y])=>[x,y]);
-        rows.push({id:source+'/'+key+'/'+id+suffix,k,label,note,source,href,detour,line});
+        rows.push({id:source+'/'+group+'/'+id+suffix,k,label,note,source,href,...extra,line});
       };
       const {type,coordinates:c}=geometry;
       if (type==='Point') put('',[c]);
@@ -187,15 +230,25 @@ const outdoorData = (() => {
         const id=item.type+'/'+item.id;
         const operatorSite=typeof t.website==='string' && /^https:\/\/www\.(?:mountainbothies\.org\.uk\/bothies|svenskaturistforeningen\.se\/boende)\/[a-z0-9/-]+$/.test(t.website);
         const href=operatorSite ? t.website : 'https://www.openstreetmap.org/'+id;
-        const name=join(t.name||t['name:en'],t.ref);
-        const info=join(t.description||t['description:en'],t.shelter_type,t.highway==='trailhead'?'Trailhead':'',
+        const local=(field)=>{
+          const variants=Object.keys(t).filter(k=>k.startsWith(field+':') && /^[a-z]{2}$/.test(k.slice(field.length+1)));
+          const native=variants.find(k=>!k.endsWith(':en') && (!t[field] || t[k]===t[field]));
+          const read=field==='description' ? prose:text;
+          const en=read(t[field+':en']);
+          const value=read(t[field]) || read(t[native]) || en;
+          return {value,lang:native?.slice(-2) || (value && value===en ? 'en':undefined),en:en && en!==value ? en:undefined};
+        };
+        const title=local(t['piste:name'] && k==='nordic'?'piste:name':'name'), desc=local('description');
+        const name=join(title.value,t.ref);
+        const extra={englishName:title.en,description:desc.value||undefined,english:desc.en,
+          lang:desc.lang || (!desc.value ? title.lang:undefined),attributes:attributes(t)};
+        const info=join(text(t.shelter_type).replaceAll('_',' '),t.highway==='trailhead'?'Trailhead':'',
           t.ford && t.ford!=='no' ? 'Ford' : '',t.ele && Number.isFinite(+t.ele) ? t.ele+' m':'',
-          ...['sac_scale','trail_visibility','surface','mtb:scale','network','osmc:symbol','access','seasonal',
-            'opening_hours','capacity','reservation','fee','drinking_water','fireplace','toilets','operator']
-            .filter(a=>text(t[a])).map(a=>a.replaceAll('_',' ')+' '+text(t[a])));
+          ...['piste:difficulty','piste:grooming','piste:oneway',t['piste:lit']?'piste:lit':'lit','capacity']
+            .filter(a=>text(t[a])).map(a=>a.replace('piste:','').replaceAll('_',' ')+' '+text(t[a]).replaceAll('_',' ')));
         if (key==='places' || key==='access') {
           const p=item.center||item;
-          add(id,k,{type:'Point',coordinates:[p.lon,p.lat]},name,info,href);
+          add(id,k,{type:'Point',coordinates:[p.lon,p.lat]},name,info,href,extra);
           continue;
         }
         // Clipped Overpass geometry may have nulls between visits to the view.
@@ -221,12 +274,16 @@ const outdoorData = (() => {
             for (let i=1;i<part.length;i++) last.push(part[i]);
           } else joined.push(part);
         }
-        add(id,k,{type:'MultiLineString',coordinates:joined},name,info,href);
+        const geometry={type:'MultiLineString',coordinates:joined};
+        add(id,k,geometry,name,info,href,extra);
+        // A ski track can be mapped on the same way as a summer bike trail.
+        if (key==='routes' && k==='nordic' && (t.route==='mtb' || t['mtb:scale']))
+          add(id+'/mtb','mtb',geometry,name,info,href,extra);
       }
     } else if (Object.hasOwn(extracts,source)) {
       if (!/^\d{4}-\d\d-\d\d$/.test(data.date)) throw Error('Invalid regional extract');
       const edition='Edition '+data.date;
-      for (const [id,label,x,y,extra] of data.rows) {
+      for (const [id,label,x,y,extra,details={}] of data.rows) {
         if (source==='historic') {
           add(id,'historic',{type:'LineString',coordinates:skiData.line(x)},label,
             join('Historical record only. Public access and a passable trail are not established.',edition));
@@ -234,8 +291,11 @@ const outdoorData = (() => {
           add(id,'camp',{type:'Point',coordinates:[x,y]},label,join(id,extra+' campsites',edition));
         } else if (/^Q[0-9]+$/.test(id)) {
           const stf=/^https:\/\/www\.svenskaturistforeningen\.se\/boende\/[a-z0-9-]+\/$/.test(extra);
-          add(id,'hut',{type:'Point',coordinates:[x,y]},label,edition,
-            stf ? extra : 'https://www.wikidata.org/wiki/'+id);
+          const info=join(Number.isFinite(details.elevation)?details.elevation+' m':'',
+            Number.isFinite(details.capacity)?'capacity '+details.capacity:'',details.operator,edition);
+          add(id,'hut',{type:'Point',coordinates:[x,y]},details.name||label,info,
+            stf ? extra : 'https://www.wikidata.org/wiki/'+id,
+            {lang:source==='se'?'sv':'ja',englishName:text(label),description:prose(details.description),english:prose(details.english)});
         }
       }
     } else if (source==='no') {
@@ -251,16 +311,20 @@ const outdoorData = (() => {
           return line;
         });
         add(get('lokalId'),key==='Skiløype'?'nordic':'hike',{type:'MultiLineString',coordinates:lines},
-          get('rutenavn'),join(get('rutenummer'),get('gradering'),get('oppdateringsdato')?.slice(0,10)));
+          get('rutenavn'),join(get('rutenummer'),get('gradering'),get('oppdateringsdato')?.slice(0,10)),undefined,{lang:'no'});
       }
     } else if (source==='it') {
       partial=data.TotalPages>1;
       for (const item of data.Items) {
         if (item.LicenseInfo?.License!=='CC0' || item.LicenseInfo.ClosedData || item.Active===false) continue;
         const p=item.GpsInfo?.find(p=>p.Gpstype?.includes('starting'));
-        if (p) add(item.Id,item.TagIds?.includes('winter hiking')?'winter':'hike',
-          {type:'Point',coordinates:[p.Longitude,p.Latitude]},item.Detail?.en?.Title||item.Shortname,
-          join('Trailhead',item.Detail?.en?.BaseText));
+        if (!p) continue;
+        const lang=['it','de','en'].find(key=>item.Detail?.[key]?.BaseText) ||
+          ['it','de','en'].find(key=>item.Detail?.[key]?.Title);
+        const local=item.Detail?.[lang], en=item.Detail?.en;
+        add(item.Id,item.TagIds?.includes('winter hiking')?'winter':'hike',
+          {type:'Point',coordinates:[p.Longitude,p.Latitude]},local?.Title||item.Shortname,'',undefined,
+          {lang,englishName:text(en?.Title),description:prose(local?.BaseText),english:prose(en?.BaseText)});
       }
     } else {
       const items=source==='ch' ? data.results : data.features;
@@ -270,19 +334,34 @@ const outdoorData = (() => {
         if (source==='fi') {
           const k=({301:'shelter',302:'cabin',304:'hut',202:'camp',206:'fire',4404:'hike',4405:'hike',
             4402:'nordic',4411:'mtb'})[p.tyyppikoodi];
-          add(f.id,k,f.geometry,p.reitti_nimi_fi||p.nimi_fi,join(p.tyyppi_nimi_en||p.tyyppi_nimi_fi,p.lisatieto_fi));
+          const site=Number(p.id);
+          const lipas=Number.isSafeInteger(site) && site>0 ? site : undefined;
+          add(f.id,k,f.geometry,p.reitti_nimi_fi||p.nimi_fi,
+            join(p.reitti_nimi_fi && p.nimi_fi!==p.reitti_nimi_fi ? p.nimi_fi:'',p.kunta_nimi_fi),
+            lipas && 'https://www.lipas.fi/liikuntapaikat/'+lipas,
+            {lipas,lang:'fi',nativeType:text(p.tyyppi_nimi_fi),englishType:text(p.tyyppi_nimi_en),
+              description:prose(p.lisatieto_fi),english:prose(p.lisatieto_en),englishName:text(p.reitti_nimi_en||p.nimi_en)});
         } else if (source==='huts') {
           const k=({10:'hut',7:'cabin',9:'hut',23:'spring',29:'shelter'})[p.type?.id];
           if (!Number.isSafeInteger(f.id)) continue;
-          add(f.id,k,f.geometry,p.nom,join(p.type?.valeur,Number.isFinite(p.coord?.alt)?p.coord.alt+' m':'',
-            p.places?.valeur!=null ? p.places.valeur+' beds':'',
-            ...Object.values(p.info_comp||{}).map(v=>join(v?.nom,v?.valeur))),
-            'https://www.refuges.info/point/'+f.id+'/');
+          const desc=[p.etat?.valeur,p.remarque?.valeur,p.acces?.valeur].map(prose).filter(Boolean).join('\n');
+          const attrs=equipment(p);
+          add(f.id,k,f.geometry,p.nom,join(Number.isFinite(p.coord?.alt)?p.coord.alt+' m':'',
+            p.places?.valeur!=null ? p.places.valeur+' beds':''),
+            'https://www.refuges.info/point/'+f.id+'/',
+            {lang:'fr',nativeType:text(p.type?.valeur),englishType:({7:'Unstaffed hut',10:'Staffed hut',
+              9:'Trail hostel',23:'Water point',29:'Shelter'})[p.type?.id],
+              description:desc || prose(p.description?.valeur),attributes:attrs});
         } else if (source==='ch' && f.layerBodId===swiss[key]) {
           const detour=p.sperrungen_type==='detour';
-          const title=key==='closure' ? join(detour?'Detour':'Closure',p.title_en) : p.namer||p.hikingtype;
+          const lang=['de','fr','it'].find(l=>p['abstract_'+l]||p['title_'+l]);
+          const title=key==='closure' ? p['title_'+lang]||p.title_en|| (detour?'Detour':'Closure') : p.namer||p.hikingtype;
+          const link=/^https:\/\/schweizmobil\.ch\/en\/[a-z-]+\/route-\d+$/.test(p.chmurl_en) ? p.chmurl_en:undefined;
           add(f.featureId,key,f.geometry,title,
-            join(p.sperrungen_type_en,p.duration_en,p.reason_en,p.abstract_en,p.beschreibr,p.technikr_en),undefined,detour||undefined);
+            join(p.sperrungen_type_en,p.duration_en,p.reason_en,p.beschreibr,p.technikr_en),link,
+            {detour:detour||undefined,lang,englishName:text(p.title_en),
+              nativeType:join(p['sperrungen_type_'+lang],p['duration_'+lang],p['reason_'+lang]),
+              description:prose(p['abstract_'+lang]||p.abstract_en),english:prose(p.abstract_en)});
         } else if (source==='us' && p.trail_type==='TERRA') {
           add(f.id,'hike',f.geometry,p.trail_name,join('Forest trail',p.trail_surface));
         }

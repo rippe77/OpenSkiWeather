@@ -74,7 +74,8 @@ test('Regional attributes survive extraction. Swiss detours differ from closed w
   const hut=data.parse({source:'huts',key:'refuges'},{features:[{id:378,
     geometry:{type:'Point',coordinates:[6.92459,45.90445]},properties:{type:{id:7},places:{valeur:8},
       info_comp:{eau:{nom:'Water',valeur:'No'}}}}]}).rows[0];
-  assert.match(hut.note,/8 beds.*Water.*No/);
+  assert.match(hut.note,/8 beds/);
+  assert.deepEqual(plain(hut.attributes),[['Water','No']]);
   assert.equal(hut.k,'cabin');
 });
 
@@ -171,4 +172,108 @@ test('Failed revalidation keeps old places visible and backs off. A saved area r
   assert.equal(second.files.length,1);
   assert.equal(second.files[0],first.files[0]);
   assert.equal((await load(view,second)).files[0].rows[0].k,'hut');
+});
+
+test('Marked routes start with pistes, including shared Nordic and MTB ways. Minor paths stay local',()=>{
+  const ski=vm.runInNewContext(source('ski-data')+';skiData');
+  for (const k of data.routes) assert.equal(data.layers[k][3],k==='path'?14:ski.minZoom);
+  assert.equal(ski.minZoom,10);
+  const elements=[{type:'way',id:10,tags:{'piste:type':'nordic','mtb:scale':'0',
+    'piste:name':'Test trail','piste:difficulty':'easy','piste:grooming':'classic+skating','piste:lit':'no',lit:'yes'},
+    geometry:[{lon:27,lat:67},{lon:27.002,lat:67}]}];
+  const both=data.parse({source:'osm',key:'routes'},{elements}).rows;
+  assert.deepEqual(plain(both.map(f=>f.k)),['nordic','mtb']);
+  assert.notEqual(both[0].id,both[1].id);
+  assert.match(both[0].note,/easy.*classic\+skating.*lit no/);
+  const [job]=data.plans(new Set(['nordic']),['fi']);
+  const query=new URL(data.request(job,[27,66.8,27.5,67.1])).searchParams.get('data');
+  assert.match(query,/nordic/);
+  assert.doesNotMatch(query,/hiking|mtb:scale/);
+  assert.equal(data.parse(job,{elements}).rows.length,1);
+});
+
+test('Outdoor names and descriptions retain both languages and present only mapped amenities',()=>{
+  const elements=[{type:'node',id:1,lat:60,lon:24,tags:{tourism:'chalet','name:fi':'Mökki','name:en':'Cabin',
+    'description:fi':'Vain talvella.','description:en':'Winter only.',beds:'4',toilets:'no',heating:'wood_stove'}},
+    {type:'node',id:2,lat:46,lon:7,tags:{tourism:'alpine_hut',name:'Refuge',description:'En montagne',
+      'description:en':'In the mountains',winter_room:'yes',reservation:'required',fee:'yes'}}];
+  const [cabin,hut]=data.parse({source:'osm',key:'places'},{elements}).rows;
+  assert.equal(cabin.k,'chalet');
+  assert.equal(cabin.label,'Mökki');
+  assert.equal(cabin.englishName,'Cabin');
+  assert.equal(cabin.lang,'fi');
+  assert.equal(cabin.description,'Vain talvella.');
+  assert.equal(cabin.english,'Winter only.');
+  assert.deepEqual(plain(cabin.attributes),[['Beds','4'],['Heating','wood stove'],['Toilets','no']]);
+  assert.equal(hut.description,'En montagne');
+  assert.equal(hut.english,'In the mountains');
+  assert.deepEqual(plain(hut.attributes),[['Winter room','yes'],['Reservation','required'],['Fee','yes']]);
+});
+
+test('Regional huts keep native notes and structured equipment, including unknowns and zero values',()=>{
+  const geometry={type:'Point',coordinates:[6.5,45.9]};
+  const job={source:'huts',key:'refuges'};
+  assert.equal(new URL(data.request(job,[6,45,7,46])).searchParams.get('detail'),'complet');
+  const [hut]=data.parse(job,{features:[{id:12,geometry,properties:{nom:'Exemple',type:{id:7,valeur:'cabane non gardée'},
+    remarque:{valeur:'La nuit.'},acces:{valeur:'À pied.'},info_comp:{
+      poele:{nom:'Poêle',valeur:'Oui'},eau:{nom:'Eau à proximité',valeur:'Inconnu'},places_matelas:{nom:'Places sur Matelas',valeur:0}
+    }}}]}).rows;
+  assert.equal(hut.description,'La nuit.\nÀ pied.');
+  assert.equal(hut.nativeType,'cabane non gardée');
+  assert.equal(hut.englishType,'Unstaffed hut');
+  assert.deepEqual(plain(hut.attributes),[['Stove','Yes'],['Nearby water','Unknown'],['Mattress places','0']]);
+  const [fi]=data.parse({source:'fi',key:'pisteet'},{features:[{id:'a',geometry,properties:{tyyppikoodi:301,id:1234,
+    tyyppi_nimi_fi:'Laavu',tyyppi_nimi_en:'Lean-to',lisatieto_fi:'Polun varrella'}}]}).rows;
+  assert.equal(fi.description,'Polun varrella');
+  assert.equal(fi.lipas,1234);
+  assert.equal(fi.englishType,'Lean-to');
+  for (const source of ['se','jp']) {
+    const raw=JSON.parse(fs.readFileSync(__dirname+'/../dist/outdoor-'+source+'.json'));
+    const rows=data.parse({source,key:source},raw).rows;
+    assert.ok(rows.some(f=>f.english && f.description && f.label!==f.englishName));
+    assert.ok(rows.some(f=>f.note.includes('capacity')));
+  }
+});
+
+test('Site facts preserve zero and translations respect UTF-8 limits even for Japanese notes',()=>{
+  const api=vm.runInNewContext(source('feature-info')+';featureInfo',{TextEncoder});
+  assert.deepEqual(plain(api.facts({properties:{'route-length-km':7,'lit-route-length-km':0,
+    'ski-track-traditional?':true,'free-use?':false,'toilet?':null}})),
+    [['Network / route','7 km'],['Lit','0 km'],['Classic','Yes'],['Free access','No']]);
+  const text='山小屋の説明'.repeat(65)+'🏔'.repeat(50);
+  const parts=api.segments(text);
+  assert.equal(parts.join(''),text);
+  for (const p of parts) assert.ok(Buffer.byteLength(p)<=500 && p.isWellFormed());
+});
+
+test('Earlier Outdoor files stay visible offline, then refresh to fetch newly supported fields',async()=>{
+  const {records,load,navigator,calls}=cache();
+  const bounds=[6,45,7,46], key='outdoor/1/places/'+bounds;
+  const old={key,bounds,group:'places',source:'osm',at:1e11};
+  const blob=new Blob([JSON.stringify({...old,rows:[{label:'Saved hut',note:'Old text'}]})]);
+  records.set(key,{...old,blob});
+  navigator.onLine=false;
+  assert.equal((await load(bounds)).files[0].rows[0].note,'Old text');
+  assert.equal(calls(),0);
+  navigator.onLine=true;
+  const updated=await load(bounds);
+  assert.equal(updated.files[0].schema,2);
+  await load(bounds);
+  assert.equal(calls(),1);
+  assert.equal((await load(bounds,{files:[blob]})).files[0].rows[0].note,'Old text');
+});
+
+test('A combined route window can supply Nordic skiing. Nordic alone is partial for other activities',async()=>{
+  const {outdoor,calls}=cache();
+  const view=[27.1,67,27.2,67.1];
+  const pack=group=>({files:[new Blob([JSON.stringify({key:group,at:1e11,schema:2,group,bounds:view,rows:[]})])]});
+  const load=(group,keys)=>outdoor.load(view,new Set(keys),[],new AbortController().signal,null,pack(group));
+  const result=await load('routes',['nordic']);
+  assert.equal(result.files.length,1);
+  assert.equal(result.missing,0);
+  const partly=await load('nordic',['nordic','hike']);
+  assert.equal(partly.files.length,1);
+  assert.equal(partly.missing,1);
+  assert.equal((await load('nordic',['hike'])).files.length,0);
+  assert.equal(calls(),0);
 });
