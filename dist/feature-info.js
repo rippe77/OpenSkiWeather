@@ -63,7 +63,7 @@ const featureInfo = (() => {
     if (!Number.isSafeInteger(id) || id<1) return;
     const key='lipas-site/1/'+id;
     const saved=await cached(key);
-    if (saved) show(saved.rows);
+    if (saved) show([...attributes,...saved.rows]);
     if (signal.aborted || offlineMode || !navigator.onLine || saved && Date.now()-saved.at<7*864e5) return;
     try {
       const rows=await apiMonitor.fetchJSON('https://api.lipas.fi/v2/sports-sites/'+id,
@@ -72,7 +72,7 @@ const featureInfo = (() => {
           return facts(data);
         });
       if (signal.aborted) return;
-      show(rows);
+      show([...attributes,...rows]);
       await store(key,{rows});
     } catch {} // Keep previously retrieved facts and the WFS description.
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-// Only synthetic routes are used. Exercise the same tap handler used by
+// Use local inventories and mock all external data. Exercise the tap handler used by
 // Leaflet and MapLibre, with the terrain and forecast requests blocked.
 export async function checkOutdoor(page, screenshot=async()=>{}) {
   const pattern='https://overpass.openstreetmap.fr/**';
@@ -189,6 +189,69 @@ export async function checkOutdoor(page, screenshot=async()=>{}) {
   if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
   await page.click('[data-group="outdoor"]');
   await toggle('Wilderness huts');
+  // The Finnish lines must work without Overpass, also from a saved area.
+  await switchTo(67.02,27.15,10);
+  assert(await page.locator('#sledLegend').isHidden());
+  await toggle('Snowmobile routes');
+  await page.waitForFunction(()=>outdoorMap.sections().some(f=>f.k==='sled' && f.source==='fi'));
+  assert.equal(await page.evaluate(()=>mapLink.parse(new URL(mapLink.create()).hash).params.get('outdoor')),'sled');
+  await page.locator('#sledLegend').scrollIntoViewIfNeeded();
+  await screenshot('sled');
+  assert(await page.evaluate(async()=>{
+    const bounds=[27.13,67.02,27.16,67.05], signal=new AbortController().signal;
+    const pack=await outdoorMap.save(bounds,null,signal);
+    const saved=await outdoorCache.load(bounds,new Set(['sled']),['fi'],signal,null,pack);
+    return saved.files.some(f=>f.group==='fisled' && f.rows.some(r=>r.sled==='trail' && r.encoded));
+  }));
+  await page.context().setOffline(true);
+  try {
+    await page.waitForFunction(()=>!navigator.onLine);
+    await switchTo(67.03997,27.1421);
+    await page.waitForFunction(()=>outdoorMap.sections().some(f=>f.label.includes('Kiimaselän')));
+    await page.evaluate(()=>pinInspection(L.latLng(67.03997,27.1421)));
+    await page.click('#profileDetails');
+    assert.match(await page.locator('#outdoorType').innerText(),/Moottorikelkkaura.*Snowmobile trail/);
+    assert(await page.locator('#sledWarning').isVisible());
+    await screenshot('trail');
+    await page.click('#closeOutdoor');
+    await page.click('#profileClose');
+
+    // Site-wide statistics must not erase a section's permit notice.
+    await page.evaluate(()=>deviceStore.put('outdoor',{key:'lipas-site/1/526534',at:Date.now(),
+      blob:new Blob([JSON.stringify({rows:[['Network / route','12 km']]})],{type:'application/json'})}));
+    await switchTo(64.16459,27.06255);
+    await page.waitForFunction(()=>outdoorMap.sections().some(f=>f.lipas===526534));
+    await page.evaluate(()=>pinInspection(L.latLng(64.16459,27.06255)));
+    await page.click('#profileDetails');
+    await page.waitForFunction(()=>$('outdoorFacts').textContent.includes('12 km'));
+    assert.match(await page.locator('#outdoorFacts').innerText(),/Permit or fee reported/);
+    await screenshot('permit');
+    await page.click('#closeOutdoor');
+    await page.click('#profileClose');
+  } finally { await page.context().setOffline(false); }
+
+  await page.unroute(pattern);
+  await page.route(pattern,r=>{
+    const q=new URL(r.request().url()).searchParams.get('data');
+    const elements=q.includes('snowmobile')?[{type:'way',id:9004,
+      tags:{name:'Lake crossing',snowmobile:'designated',ice_road:'yes',toll:'snowmobile'},
+      geometry:[{lat:67.85,lon:20.21},{lat:67.85,lon:20.25}]}]:[];
+    return r.fulfill({headers,json:{elements}});
+  });
+  await switchTo(67.85,20.23);
+  await page.waitForFunction(()=>outdoorMap.sections().some(f=>f.sled==='ice'));
+  assert(await page.evaluate(()=>outdoorMap.sections().every(f=>f.source==='osm')));
+  await page.evaluate(()=>pinInspection(L.latLng(67.85,20.23)));
+  await page.click('#profileDetails');
+  assert.match(await page.locator('#outdoorType').innerText(),/Ice crossing/);
+  assert.match(await page.locator('#outdoorFacts').innerText(),/Toll.*snowmobile/s);
+  await screenshot('ice');
+  await page.click('#closeOutdoor');
+  await page.click('#profileClose');
+  if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
+  await page.click('[data-group="outdoor"]');
+  await toggle('Snowmobile routes');
+  assert(await page.locator('#sledLegend').isHidden());
   await page.unroute(pattern);
   await page.unroute(lipas);
   await switchTo(47,10);

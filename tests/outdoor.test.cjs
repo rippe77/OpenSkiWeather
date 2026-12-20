@@ -88,7 +88,8 @@ test('Regional snapshot data stays in bounds, is separately credited and never e
     assert.equal(new Set(rows.map(r=>r.id)).size,raw.rows.length);
     assert.ok(!fs.readFileSync(__dirname+'/../dist/sw.js','utf8').includes(path));
     for (const r of rows) {
-      assert.ok(r.line.every(([x,y])=>x>=b[0]&&x<=b[2]&&y>=b[1]&&y<=b[3]),r.id);
+      assert.ok(data.lineFor(r).every(([x,y])=>x>=b[0]&&x<=b[2]&&y>=b[1]&&y<=b[3]),r.id);
+      if (source==='fisled') assert.ok(data.lineFor(r).length>1 && r.k==='sled');
       if (source==='historic') assert.ok(r.line.length>1 && r.k==='historic');
     }
   }
@@ -312,4 +313,56 @@ test('National extract survives lost providers and keeps live OSM IDs, original 
   assert.ok(!raw.rows.some(r=>r.tags.phone || r.tags.email || r.tags['contact:phone']));
   assert.throws(()=>data.parse(job,{date:raw.date,rows:[]}));
   assert.throws(()=>data.parse(job,{date:'invalid',rows:raw.rows}));
+});
+
+test('Snowmobile requests are opt-in, separate from ski tracks and include route member access tags',()=>{
+  assert.equal(data.layers.sled[3],data.layers.nordic[3]);
+  assert.deepEqual(plain(jobs(['sled'],67,27,'FI')),['sled','fisled']);
+  assert.deepEqual(plain(jobs(['sled'],67.9,20.3,'SE')),['sled']);
+  assert.deepEqual(plain(jobs(['sled'],47,-72,'CA')),['sled']);
+  assert.deepEqual(plain(jobs(['nordic'],67,27,'FI')),['nordic','reitit']);
+  const q=new URL(data.request({source:'osm',key:'sled'},[19,67,20,68])).searchParams.get('data');
+  for (const fragment of ['rel["route"="snowmobile"]','way(r.sled)','way["snowmobile"]','out geom(67,19,68,20)'])
+    assert.ok(q.includes(fragment));
+  assert.doesNotMatch(q,/hiking|nordic/);
+});
+
+test('Snowmobile routes preserve names and split at denied, fee and ice sections without duplicate ways',()=>{
+  const way=(id,tags={})=>({id,type:'way',tags,geometry:[{lon:id,lat:50},{lon:id+1,lat:50}]});
+  const route=(id,refs,tags={})=>({type:'relation',id,tags:{route:'snowmobile',name:'Ridge',...tags},
+    members:refs.map(ref=>({type:'way',ref}))});
+  const elements=[route(50,[1,2,3,4,5,6,7]),way(1),way(2),way(3,{snowmobile:'no'}),
+    way(4,{toll:'snowmobile'}),way(5,{ice_road:'yes','snowmobile:conditional':'no @ (Apr-Nov)'}),
+    way(6,{access:'private'}),way(7),way(8,{snowmobile:'yes',highway:'residential'}),
+    way(9,{snowmobile:'permissive',highway:'track','snowmobile:name':'Side trail'}),
+    way(10,{snowmobile:'designated',charge:'0'}),way(11,{snowmobile:'permit'}),
+    way(12,{snowmobile:'private'}),way(13,{snowmobile:'yes',highway:'track'}),
+    route(51,[13],{access:'private'}),way(14,{route:'snowmobile',state:'proposed'})];
+  const rows=data.parse({source:'osm',key:'sled'},{elements}).rows;
+  assert.deepEqual(plain(rows.map(r=>r.sled)),['route','permit','ice','route','trail','route','permit']);
+  assert.deepEqual(plain(rows.map(r=>r.line.map(p=>p[0]))),[[1,2,3],[4,5],[5,6],[7,8],[9,10],[10,11],[11,12]]);
+  assert.ok(rows.slice(0,4).every(r=>r.label==='Ridge' && r.href.endsWith('/relation/50')));
+  assert.equal(rows[4].label,'Side trail');
+  assert.ok(rows[2].attributes.some(([k,v])=>k.includes('conditional') && v.includes('Apr-Nov')));
+  assert.equal(new Set(rows.map(r=>r.id)).size,rows.length);
+});
+
+test('Finland keeps official routes separate from other snowmobile trails and decodes each line on demand',()=>{
+  const job={source:'fisled',key:'fisled'}, raw=JSON.parse(fs.readFileSync(__dirname+'/../dist/outdoor-fisled.json'));
+  const {rows}=data.parse(job,raw);
+  assert.match(raw.license,/LIPAS.*CC BY 4.0/);
+  assert.ok(rows.every(r=>r.k==='sled' && !r.line && r.source==='fi' && r.href.endsWith('/'+r.lipas)));
+  assert.ok(rows.filter(r=>r.sled==='route' && r.nativeType==='Moottorikelkkareitti').length>800);
+  assert.ok(rows.filter(r=>r.nativeType==='Moottorikelkkaura').length>1500);
+  assert.ok(rows.some(r=>r.sled==='ice' && r.label.includes('jääreitti')));
+  assert.ok(rows.some(r=>r.sled==='permit' && r.description.includes('Maksullinen kelkkaura')));
+  assert.ok(rows.some(r=>r.label.includes('Jääsjärvi') && r.sled!=='ice'));
+  assert.ok(rows.some(r=>r.description.includes('ei tarvitse ostaa') && r.sled!=='permit'));
+  const trail=rows.find(r=>r.label.includes('Kiimaselän'));
+  const line=data.lineFor(trail);
+  assert.ok(line.length>1);
+  assert.equal(line,data.lineFor(trail));
+  assert.equal(trail.line,undefined);
+  assert.throws(()=>data.parse(job,{date:raw.date,rows:[]}));
+  assert.throws(()=>data.parse(job,{date:raw.date,rows:[['bad',9,4402]]}));
 });

@@ -1,7 +1,7 @@
 'use strict';
 // Install after the first online visit. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-58';
+const version = 'luode-shell-59';
 const assets = [
   './',
   'openskiweather.svg',
@@ -10,7 +10,7 @@ const assets = [
   'openskiweather-512.png',
   'openskiweather-maskable-512.png',
   'manifest.webmanifest',
-  'style.css?v=57',
+  'style.css?v=59',
   'vendor/leaflet.css',
   'vendor/leaflet.js',
   'vendor/maplibre-gl.css',
@@ -73,10 +73,10 @@ const assets = [
   'vendor/geotiff.js?v=10',
   'vendor/proj4.js?v=10',
   'imagery.js?v=38',
-  'outdoor-data.js?v=58',
+  'outdoor-data.js?v=59',
   'outdoor-cache.js?v=57',
-  'feature-info.js?v=57',
-  'outdoor-map.js?v=58',
+  'feature-info.js?v=59',
+  'outdoor-map.js?v=59',
   'route-analysis.js?v=56',
   'route-profile.js?v=57',
   'gpx.js?v=55',

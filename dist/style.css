@@ -4655,6 +4655,14 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 #outdoorRows h3:not(:first-child), #outdoorLocal {
   border-top: 1px solid var(--line); padding-top: 10px; margin-top: 9px;
 }
+#sledLegend {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(115px,1fr)); gap: 5px;
+  padding: 8px; color: var(--fg); font-size: .75rem; background: #1d312e; border-radius: 6px;
+}
+#sledLegend span { display: flex; align-items: center; gap: 5px; }
+#sledLegend i { width: 18px; border-top: 3px solid; }
+#outdoorControls #sledLegend p { grid-column: 1/-1; margin: 0; }
+#sledWarning { color: #ffd697; font-size: .85rem; }
 #outdoorRows .layer-row + .layer-row { margin-top: 2px; }
 #outdoorRows .layer-row:has(button[aria-pressed=true]) { background: #2b4038; }
 #outdoorRows button:first-child[aria-pressed=true] { color: var(--lime); }
@@ -4693,6 +4701,7 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 #outdoorFacts { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 0 12px; }
 #outdoorFacts div { font-size: .81rem; }
 #outdoorFacts dd { text-align: right; }
+#sledWarning:not([hidden]) ~ #outdoorFacts { grid-template-columns: 1fr; }
 #outdoorOther { font-size: .82rem; margin-bottom: 12px; }
 #outdoorOther button {
   text-align: left; width: 100%; color: var(--lime); min-height: 36px;

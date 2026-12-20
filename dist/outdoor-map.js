@@ -50,6 +50,7 @@ const outdoorMap = (() => {
     refresh(true);
   }
   function sync() {
+    $('sledLegend').hidden=!selected.has('sled');
     for (const [k,{label,button}] of controlRows) {
       label.setAttribute('aria-pressed',String(selected.has(k)));
       syncLayerToggle(button,layers[k][0],selected.has(k));
@@ -69,6 +70,22 @@ const outdoorMap = (() => {
       label.onclick=button.onclick=()=>toggle(k);
       row.append(label,button);
       list.append(row);
+      if (k==='sled') {
+        const legend=node('div','');
+        legend.id='sledLegend';
+        legend.hidden=true;
+        label.setAttribute('aria-describedby',legend.id);
+        for (const [mode,[title,colour]] of Object.entries(outdoorData.sledStyles)) {
+          const key=node('span',title);
+          const swatch=node('i','');
+          swatch.style.borderColor=colour;
+          if (mode==='ice') swatch.style.borderTopStyle='dashed';
+          key.prepend(swatch);
+          legend.append(key);
+        }
+        legend.append(node('p','Check permits, closures and ice locally. Some crossings are unmarked.'));
+        list.append(legend);
+      }
       if (k==='cabin') {
         const hint=node('p','Finland · Includes open, day, reservable and rental huts.');
         hint.id='finlandHutsHint';
@@ -197,11 +214,12 @@ const outdoorMap = (() => {
     const ordered=finland ? [...files].sort((a,b)=>Number(a.group==='fihuts')-Number(b.group==='fihuts')) : files;
     for (const file of ordered) {
       for (const f of file.rows) {
-        if (seen.has(f.id) || !flags && f.line.length!==1) continue;
+        if (seen.has(f.id) || !flags && f.line?.length!==1) continue;
         const type=finland && outdoorData.finnishHut(f);
         const k=type && (!flags || flags.has('cabin')) ? 'cabin':f.k;
         if (flags && !flags.has(k) && !(f.source==='it' && flags.has('start'))) continue;
-        const line=f.line;
+        if (f.encoded && !skiData.intersects(f,view)) continue;
+        const line=outdoorData.lineFor(f);
         let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity;
         for (const [x,y] of line) {
           w=Math.min(w,x); s=Math.min(s,y); e=Math.max(e,x); n=Math.max(n,y);
@@ -210,14 +228,16 @@ const outdoorMap = (() => {
         if (!skiData.intersects({bounds},view)) continue;
         seen.add(f.id);
         const [kind,,normal]=layers[k];
-        const colour=f.detour?'#008078':normal;
-        output.push({...f,...type,k,outdoor:true,at:file.at,kind,colour,bounds,type:0,parts:[line]});
+        const colour=f.sled ? outdoorData.sledStyles[f.sled][1] : f.detour?'#008078':normal;
+        const title=f.sled ? 'Snowmobile · '+outdoorData.sledStyles[f.sled][0] : kind;
+        output.push({...f,...type,k,line,outdoor:true,at:file.at,kind:title,colour,bounds,type:0,parts:[line]});
       }
     }
     // Give local records and closure notices priority over overlapping lines.
     return output.sort((a,b)=>priority(a)-priority(b));
   }
   function priority(f) {
+    if (f.sled==='ice' || f.sled==='permit') return 1;
     return f.k==='closure'?0 : f.k==='cabin' && f.englishType?1 : f.k==='path'?5 : f.source==='osm'?3 :
       f.source==='huts'?1 : ['se','jp'].includes(f.source)?4:2;
   }
@@ -232,13 +252,16 @@ const outdoorMap = (() => {
     if (!source && !features.length) return;
     const z=gl.getZoom()+1;
     const data={type:'FeatureCollection',features:features.map(f=>({type:'Feature',
-      properties:{colour:f.colour,width:stroke(f.k,z),casing:casing(z)},
+      properties:{colour:f.colour,width:stroke(f.k,z),casing:casing(z),ice:f.sled==='ice'},
       geometry:{type:'LineString',coordinates:f.line}}))};
     if (source) return source.setData(data);
     gl.addSource(id,{type:'geojson',data,maxzoom:16,tolerance:.45});
-    for (const edge of [true,false]) {
-      gl.addLayer({id:id+(edge?'-edge':'-path'),source:id,type:'line',layout:{'line-cap':'round','line-join':'round'},
-        paint:{'line-color':edge?'#ffffffb0':['get','colour'],'line-width':['+',edge?['get','casing']:0,['get','width']]}},
+    for (const part of ['edge','path','ice']) {
+      const edge=part==='edge', ice=part==='ice';
+      gl.addLayer({id:id+'-'+part,source:id,type:'line',layout:{'line-cap':'round','line-join':'round'},
+        ...(!edge && {filter:['==',['get','ice'],ice]}),
+        paint:{'line-color':edge?'#ffffffb0':['get','colour'],'line-width':['+',edge?['get','casing']:0,['get','width']],
+          ...(ice && {'line-dasharray':[2,2]})}},
         gl.getLayer('luode-gpx-edge')?'luode-gpx-edge':undefined);
     }
   }
@@ -271,7 +294,8 @@ const outdoorMap = (() => {
       const width=stroke(f.k,map.getZoom());
       ctx.strokeStyle='#ffffffb0'; ctx.lineWidth=width+casing(map.getZoom()); ctx.stroke();
       ctx.strokeStyle=f.colour; ctx.lineWidth=width;
-      if (f.k==='path' || f.k==='winter') ctx.setLineDash([6,4]);
+      if (f.sled==='ice') ctx.setLineDash([2*width,2*width]);
+      else if (f.k==='path' || f.k==='winter') ctx.setLineDash([6,4]);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -302,7 +326,9 @@ const outdoorMap = (() => {
   }
   function details(f) {
     const [lon,lat]=f.line[0];
-    $('outdoorKind').textContent=f.line.length===1 && f.source==='it' ? f.kind+' · Trailhead' : f.kind;
+    $('outdoorKind').textContent=f.sled ? layers.sled[0] : f.line.length===1 && f.source==='it' ? f.kind+' · Trailhead' : f.kind;
+    $('sledWarning').hidden=!f.sled;
+    $('outdoorNote').hidden=!!f.sled;
     $('outdoorTitle').textContent=f.label;
     $('outdoorTitle').lang=f.lang||'';
     const types=[f.nativeType,f.englishType].filter(Boolean);

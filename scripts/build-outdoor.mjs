@@ -1,6 +1,7 @@
 // Rebuild the small regional extracts from reviewed downloads. See DATA_SOURCES.md.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { encodeLine } from './outdoor-polyline.mjs';
 
 const [dir,date]=process.argv.slice(2);
 if (!dir || !/^\d{4}-\d\d-\d\d$/.test(date)) throw Error('Expected input directory and YYYY-MM-DD');
@@ -25,26 +26,11 @@ for (const {properties:p,geometry:g} of catalog('bcsitesAll')) {
 }
 store('bc',bc,camps);
 
-// Same latitude-first polyline5 format as the ski files.
-function delta(d) {
-  let bits=d<0 ? ~(d<<1) : d<<1, result='';
-  while (bits>=32) {
-    result+=String.fromCharCode(95+(bits&31));
-    bits>>>=5;
-  }
-  return result+String.fromCharCode(63+bits);
-}
 const trails=[];
 for (const {properties:p,geometry:g} of catalog('bctrails')) {
   const lines=g.type==='LineString'?[g.coordinates]:g.coordinates;
   for (const [i,line] of lines.entries()) {
-    let a=0,b=0,s='';
-    for (const [x,y] of line) {
-      const lat=Math.round(y*1e5), lon=Math.round(x*1e5);
-      if (s && lat===a && lon===b) continue;
-      s+=delta(lat-a)+delta(lon-b);
-      a=lat; b=lon;
-    }
+    const s=encodeLine(line);
     const label=[p.LEGAL_TRAIL_NAME,p.TRADITIONAL_NAME].filter(v=>v && v!=='<Null>').join(' · ');
     trails.push([p.HIST_TRAIL_ID+'-'+i,label,s]);
   }

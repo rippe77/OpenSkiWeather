@@ -9,6 +9,7 @@ const outdoorData = (() => {
     winter:['Winter hiking','✳︎','#dc519a',skiData.minZoom],
     shoe:['Snowshoe','❄︎','#6266c8',skiData.minZoom],
     nordic:['Cross-country skiing','≋','#1382bc',skiData.minZoom],
+    sled:['Snowmobile routes','S','#5d4bdf',skiData.minZoom],
     mtb:['Mountain biking','◇','#219060',skiData.minZoom],
     ferrata:['Via ferrata','⋀','#c3432c',skiData.minZoom],
     closure:['Closures & detours','!','#cd213d',skiData.minZoom],
@@ -30,9 +31,10 @@ const outdoorData = (() => {
   const names = Object.keys(layers);
   const routes = names.slice(0,names.indexOf('hut'));
   const places = names.slice(routes.length,names.indexOf('start')), access = ['start','bridge'];
-  const osmRoutes = routes.filter(k => !['path','closure','historic'].includes(k));
+  const osmRoutes = routes.filter(k => !['path','closure','historic','sled'].includes(k));
   const sources = {
     osm:['© OpenStreetMap contributors · ODbL','https://www.openstreetmap.org/copyright'],
+    fisled:['LIPAS · Finland snowmobile routes · CC BY 4.0','https://api.lipas.fi/'],
     fihuts:['© OpenStreetMap contributors · Finland huts · ODbL','https://www.openstreetmap.org/copyright'],
     fi:['LIPAS · University of Jyväskylä · CC BY 4.0','https://api.lipas.fi/'],
     no:['Kartverket · Turrutebasen · CC BY 4.0','https://kartkatalog.geonorge.no/metadata/turrutebasen/d1422d17-6d95-4ef1-96ab-8af31744dd63'],
@@ -46,7 +48,7 @@ const outdoorData = (() => {
     it:['Open Data Hub · LTS · CC0','https://tourism.api.opendatahub.com/'],
   };
   // Lazy regional files. Their publication date is independent of the cache age.
-  const extracts={fihuts:[19,59,32,71],bc:[-140,47,-113,61],historic:[-140,47,-113,61],se:[10,55,25,70],jp:[122,24,147,46]};
+  const extracts={fisled:[19,59,32,71],fihuts:[19,59,32,71],bc:[-140,47,-113,61],historic:[-140,47,-113,61],se:[10,55,25,70],jp:[122,24,147,46]};
   const valid = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) &&
     Math.abs(p[0])<=180 && Math.abs(p[1])<=90;
   const text = v => typeof v==='string' || Number.isFinite(v) ? String(v).trim().slice(0,1000) : '';
@@ -124,6 +126,8 @@ const outdoorData = (() => {
         jobs.push({source,key});
     }
     add('osm','places',places);
+    add('osm','sled',['sled']);
+    if (regionIds.includes('fi') && selection.has('sled')) jobs.push({source:'fisled',key:'fisled'});
     // A wide ski view should not have to download an entire hiking/MTB network.
     const onlyNordic=selection.has('nordic') && !osmRoutes.some(k=>k!=='nordic' && selection.has(k));
     add('osm',onlyNordic?'nordic':'routes',osmRoutes);
@@ -154,13 +158,15 @@ const outdoorData = (() => {
       const byType = {
         places:'nwr["tourism"~"^(alpine_hut|wilderness_hut|chalet|camp_site|viewpoint)$"];nwr["amenity"~"^(shelter|drinking_water|bbq)$"];nwr["natural"~"^(peak|spring|saddle)$"];node["mountain_pass"="yes"];nwr["leisure"="firepit"];',
         access:'nwr["amenity"="parking"];nwr["highway"="trailhead"];nwr["ford"];way["bridge"]["highway"~"^(track|path|footway|bridleway|cycleway|steps)$"];',
+        sled:'.sled;way(r.sled);way["route"="snowmobile"];way["snowmobile"];way["highway"="snowmobile"];way["piste:type"="snowmobile"];',
         nordic:'rel["piste:type"="nordic"];rel["route"="ski"]["ski"="nordic"];way["piste:type"="nordic"];',
         routes:'rel["piste:type"="nordic"];rel["route"~"^(hiking|foot|mtb|snowshoe|ski|piste|winter_hiking)$"];way["piste:type"~"^(nordic|hike|snowshoe)$"];way["highway"="via_ferrata"];way["mtb:scale"];',
         path:'way["highway"~"^(path|footway|bridleway|steps)$"]["area"!="yes"];',
       };
+      const prefix=key==='sled'?'rel["route"="snowmobile"]->.sled;':'';
       const output=key==='places'||key==='access' ? 'center' : 'geom('+bbox+')';
       return url('https://overpass.openstreetmap.fr/api/interpreter',
-        {data:'[out:json][timeout:22][bbox:'+bbox+'];('+byType[key]+');out '+output+' 12000;'});
+        {data:'[out:json][timeout:22][bbox:'+bbox+'];'+prefix+'('+byType[key]+');out '+output+' 12000;'});
     }
     if (source==='fi') {
       const points=key==='pisteet', codes=points?'301,302,304,202,206':'4402,4404,4405,4411';
@@ -188,6 +194,84 @@ const outdoorData = (() => {
     throw Error('Unknown Outdoor source');
   }
 
+  const sledStyles={
+    route:['Designated route','#5d4bdf'],
+    trail:['Trail or access','#ba3b91'],
+    permit:['Permit or fee','#d45b12'],
+    ice:['Ice crossing','#008b9b'],
+  };
+  const sledFields=['snowmobile','snowmobile:conditional','access','access:conditional','seasonal',
+    'opening_hours','toll','toll:snowmobile','fee','charge','ice_road','winter_road','operator','surface'];
+  const blocked=t=>['no','private','use_sidepath','agricultural','forestry','proposed'].includes(t.snowmobile) ||
+    t.area==='yes' || t.state==='proposed' || t.disused==='yes' || t.abandoned==='yes' || ['construction','proposed'].includes(t.highway) ||
+    (['private','no'].includes(t.access) || ['private','no'].includes(t.motor_vehicle)) &&
+      !['designated','yes','permissive','official','permit'].includes(t.snowmobile);
+  function sledStyle(t,signed) {
+    if (t.ice_road==='yes' || t.ice_road==='designated' || t.surface==='ice') return 'ice';
+    const charge=t.charge && !/^(?:no|0(?:[.,]0+)?(?: |$))/.test(t.charge);
+    if (charge || ['permit','customers','members'].includes(t.snowmobile) || t.access==='permit' ||
+        ['yes','snowmobile'].includes(t.toll) || t['toll:snowmobile']==='yes' || t.fee==='yes') return 'permit';
+    if (t.snowmobile==='permissive') return 'trail';
+    return signed || ['designated','official'].includes(t.snowmobile) ? 'route':'trail';
+  }
+  // Only explicit statements in the Finnish record count. A place name
+  // like Jääsjärvi or a note about not needing a permit is insufficient.
+  function lipasSled(code,label,description) {
+    const route=code===4421, attributes=[];
+    const ice=/(?:^|[ (])jää(?:reitti|ura|yhteys|osuus)\b/im.test(label+'\n'+description) ||
+      /kulkee talvisin jäätä pitkin/i.test(description);
+    const fee=/(?:^|[.\n]\s*)maksullinen (?:moottori)?kelkkaura\b|reitti on maksullinen|ilman uralupaa ajaminen kielletty/i.test(description);
+    if (fee) attributes.push(['Access','Permit or fee reported']);
+    if (ice) attributes.push(['Terrain','Includes ice crossing']);
+    if (/ura on suljettuna/i.test(description)) attributes.push(['Source notice','Closure mentioned. Verify current status.']);
+    return {sled:ice?'ice':fee?'permit':route?'route':'trail',
+      nativeType:route?'Moottorikelkkareitti':'Moottorikelkkaura',
+      englishType:route?'Official snowmobile route':'Snowmobile trail',
+      attributes:attributes.length ? attributes:undefined};
+  }
+  // Preserve membership order, names and refs. Break the line at a denied
+  // way or a change of access or ice tags, even within a signed route.
+  function snowmobileWays(elements) {
+    const ways=new Map(), members=new Set(), output=[];
+    for (const w of elements) if (w.type==='way' && Number.isSafeInteger(w.id)) ways.set(w.id,w);
+    for (const rel of elements) {
+      if (rel.type!=='relation' || rel.tags?.route!=='snowmobile' || !Number.isSafeInteger(rel.id)) continue;
+      let group;
+      for (const [index,member] of (rel.members||[]).entries()) {
+        if (member.type!=='way') continue;
+        members.add(member.ref);
+        const way=ways.get(member.ref);
+        if (!way || blocked(rel.tags) || blocked(way.tags||{})) { group=null; continue; }
+        const t={...rel.tags};
+        for (const key of sledFields) if (way.tags?.[key]) t[key]=way.tags[key];
+        const style=sledStyle(t,true), signature=JSON.stringify([style,...sledFields.map(k=>t[k])]);
+        if (group?.signature!==signature) {
+          group={...rel,tags:t,style,signature,part:index+1,members:[]};
+          output.push(group);
+        }
+        group.members.push(way);
+      }
+    }
+    for (const w of ways.values()) {
+      const t=w.tags||{};
+      if (members.has(w.id) || blocked(t)) continue;
+      const signed=t.route==='snowmobile' || t.highway==='snowmobile' || t['piste:type']==='snowmobile';
+      // Legal access on an ordinary road doesn't make it a snowmobile trail.
+      const track=!t.highway || ['path','track','bridleway'].includes(t.highway) ||
+        t.ice_road==='yes' || t.winter_road==='yes' || t['snowmobile:name'];
+      if (!signed && !['designated','official'].includes(t.snowmobile) &&
+          !(track && ['yes','customers','members','permissive','permit'].includes(t.snowmobile))) continue;
+      output.push({...w,style:sledStyle(t,signed)});
+    }
+    return output;
+  }
+  // National polylines stay compact on disk. Decode only visible sections.
+  const decoded=new WeakMap();
+  function lineFor(row) {
+    if (!row.encoded) return row.line;
+    if (!decoded.has(row)) decoded.set(row,skiData.line(row.encoded));
+    return decoded.get(row);
+  }
   function osmKey(t,group) {
     if (group==='path') return 'path';
     if (group==='access') return t.ford && t.ford!=='no' || t.bridge && t.bridge!=='no' ? 'bridge' :
@@ -253,8 +337,8 @@ const outdoorData = (() => {
     if (source==='osm') {
       if (data.remark || !Array.isArray(data.elements)) throw Error('Incomplete Overpass response');
       partial=data.elements.length>=12000;
-      for (const item of data.elements) {
-        const t=item.tags || {}, k=edition?'cabin':osmKey(t,key);
+      for (const item of key==='sled'?snowmobileWays(data.elements):data.elements) {
+        const t=item.tags || {}, k=edition?'cabin':key==='sled'?'sled':osmKey(t,key);
         if (!k || !Number.isSafeInteger(item.id) || !['way','node','relation'].includes(item.type)) continue;
         const id=item.type+'/'+item.id;
         const operatorSite=typeof t.website==='string' && /^https:\/\/www\.(?:mountainbothies\.org\.uk\/bothies|svenskaturistforeningen\.se\/boende)\/[a-z0-9/-]+$/.test(t.website);
@@ -268,9 +352,17 @@ const outdoorData = (() => {
           return {value,lang:native?.slice(-2) || (value && value===en ? 'en':undefined),en:en && en!==value ? en:undefined};
         };
         const title=local(t['piste:name'] && k==='nordic'?'piste:name':'name'), desc=local('description');
-        const name=join(title.value,t.ref);
+        const name=k==='sled' ? join(t['snowmobile:name']||title.value,t['snowmobile:ref']||t.ref) : join(title.value,t.ref);
         const extra={englishName:title.en,description:desc.value||undefined,english:desc.en,
           lang:desc.lang || (!desc.value ? title.lang:undefined),attributes:attributes(t)};
+        if (k==='sled') {
+          extra.sled=item.style;
+          extra.englishType=sledStyles[item.style][0];
+          const facts=extra.attributes||[];
+          for (const tag of ['snowmobile','snowmobile:conditional','toll','toll:snowmobile','ice_road','winter_road'])
+            if (text(t[tag])) facts.push([tag[0].toUpperCase()+tag.slice(1).replaceAll('_',' ').replace(':',' · '),text(t[tag])]);
+          if (facts.length) extra.attributes=facts;
+        }
         if (key==='places') {
           if (edition) extra.edition=edition;
           const localName=t['name:fi']||t['name:sv'];
@@ -309,13 +401,25 @@ const outdoorData = (() => {
           } else joined.push(part);
         }
         const geometry={type:'MultiLineString',coordinates:joined};
-        add(id,k,geometry,name,info,href,extra);
+        add(key==='sled' && item.part ? id+'/'+item.part:id,k,geometry,name,info,href,extra);
         // A ski track can be mapped on the same way as a summer bike trail.
         if (key==='routes' && k==='nordic' && (t.route==='mtb' || t['mtb:scale']))
           add(id+'/mtb','mtb',geometry,name,info,href,extra);
       }
     } else if (Object.hasOwn(extracts,source)) {
       if (!/^\d{4}-\d\d-\d\d$/.test(data.date)) throw Error('Invalid regional extract');
+      if (source==='fisled') {
+        if (!data.rows?.length) throw Error('Empty LIPAS inventory');
+        for (const [id,lipas,code,label,town,description,bounds,encoded] of data.rows) {
+          if (!Number.isSafeInteger(lipas) || lipas<=0 || ![4421,4422].includes(code) ||
+              !Array.isArray(bounds) || bounds.length!==4 || !valid(bounds) || !valid(bounds.slice(2)) ||
+              typeof encoded!=='string' || !encoded) throw Error('Invalid LIPAS section');
+          rows.push({id:'fi/sled/'+id,k:'sled',source:'fi',...lipasSled(code,label,description),label:text(label)||layers.sled[0],
+            lipas,lang:'fi',note:text(town),description:prose(description),edition:data.date,bounds,encoded,
+            href:'https://www.lipas.fi/liikuntapaikat/'+lipas});
+        }
+        return {rows,partial};
+      }
       const edition='Edition '+data.date;
       for (const [id,label,x,y,extra,details={}] of data.rows) {
         if (source==='historic') {
@@ -403,5 +507,5 @@ const outdoorData = (() => {
     }
     return {rows,partial};
   }
-  return {layers,names,routes,places,access,sources,extracts,region,plans,request,parse,finnishHut};
+  return {layers,names,routes,places,access,sources,extracts,region,plans,request,parse,finnishHut,sledStyles,lineFor};
 })();

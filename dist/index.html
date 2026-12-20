@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=57" />
+    <link rel="stylesheet" href="style.css?v=59" />
   </head>
   <body>
     <header>
@@ -874,6 +874,7 @@
       </div>
       <h2 id="outdoorTitle" dir="auto"></h2>
       <p id="outdoorType" hidden></p>
+      <p id="sledWarning" hidden>Verify permits, opening status and ice conditions locally. A mapped line does not confirm permission or safe ice.</p>
       <p id="outdoorDescription" dir="auto" hidden></p>
       <div id="outdoorEnglish" class="feature-english" aria-live="polite" hidden></div>
       <p id="outdoorText" dir="auto"></p>
@@ -881,7 +882,7 @@
       <small id="outdoorCoord"></small>
       <p id="outdoorSource"></p>
       <div id="outdoorOther" hidden></div>
-      <p class="outdoor-note">Check access, availability and conditions with the operator. A mapped route does not establish winter suitability. Treat untreated water before drinking.</p>
+      <p id="outdoorNote" class="outdoor-note">Check access, availability and conditions with the operator. A mapped route does not establish winter suitability. Treat untreated water before drinking.</p>
       <button class="apply" id="outdoorPoint">Weather at this point</button>
     </dialog>
     <dialog id="routeDialog" aria-labelledby="routeTitle">
@@ -1258,10 +1259,10 @@
     <script src="bulletins.js?v=51"></script>
     <script src="live-panel.js?v=51"></script>
     <script src="imagery.js?v=38"></script>
-    <script src="outdoor-data.js?v=58"></script>
+    <script src="outdoor-data.js?v=59"></script>
     <script src="outdoor-cache.js?v=57"></script>
-    <script src="feature-info.js?v=57"></script>
-    <script src="outdoor-map.js?v=58"></script>
+    <script src="feature-info.js?v=59"></script>
+    <script src="outdoor-map.js?v=59"></script>
     <script src="route-analysis.js?v=56"></script>
     <script src="route-profile.js?v=57"></script>
     <script src="gpx.js?v=55"></script>
