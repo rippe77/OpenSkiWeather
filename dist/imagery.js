@@ -1,11 +1,12 @@
 'use strict';
 // Independent image sources share one projection, frame clock and tile cache.
 const imageryMap = (() => {
-  const { periods, covers, indices, times, tilePlan, colours } = jmaData;
+  const { periods, indices, times, tilePlan, colours } = jmaData;
   const products = { ...jmaData.products, ...liveData.products };
   const params = new URLSearchParams(location.search);
-  const local = Object.keys(jmaData.products).find((id) => id.slice(3).toLowerCase() === params.get('jma'));
-  const shortcut = local || Object.keys(liveData.products).find((id) => id === params.get('live'));
+  // Keep the original ?jma=radar, rain, snow and depth links working.
+  const legacy = Object.keys(jmaData.products).find((id) => id.slice(3).toLowerCase() === params.get('jma'));
+  const shortcut = legacy || Object.keys(products).find((id) => id === params.get('live'));
   let source = null, lastMask, lastFrame;
   const zoom = () => glReady ? gl.getZoom() + 1 : map.getZoom();
   function feed(id) {
@@ -15,7 +16,7 @@ const imageryMap = (() => {
   const catalogs = new Map();
   const canvas = $('jmaCanvas'), glName = 'jma-weather';
   let key, product, frames = [], index = -1, live = true, snowHours = 3;
-  let previous = 'wind', available = false, session = 0, lastCheck = 0;
+  let previous = 'wind', session = 0, lastCheck = 0;
   let playing = false, pending, retryFrame, timelineWarning = '', lastOverlay, lastPlan;
   let warmTimer, warming, direction = -1;
   const scans = new Map();
@@ -25,10 +26,6 @@ const imageryMap = (() => {
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   });
   const selected = () => [...active].find((id) => products[id]);
-  function inRegion() {
-    const p = glReady ? gl.getCenter() : map.getCenter();
-    return !offlineMode && covers(p.lat, p.lng);
-  }
   function setup() {
     $('satYear').textContent = new Date().getUTCFullYear();
     if (offlineMode) return;
@@ -36,10 +33,12 @@ const imageryMap = (() => {
     if (shortcut || livePanel.shortcut) {
       const areas = { alps: 0, norway: 1, canada: 2, japan: 3, finland: 4, andes: 5, nz: 6, utah: 7, au: 8, australia: 8, chile: 9, austria: 10, swiss: 11, sweden: 12, hotham: 13, ushuaia: 14, argentina: 5 };
       const area = params.get('area');
-      if (local) place = presets[3];
+      const japan = !!jmaData.products[shortcut] && (legacy || !area);
+      if (japan) place = presets[3];
       else if (Object.hasOwn(areas, area)) place = presets[areas[area]];
-      map.setView(place.slice(2), local ? 11 : livePanel.shortcut ? 9 : shortcut === 'radar' ? 8 : 7, { animate: false });
-      group = local ? 'japan' : 'live';
+      map.setView(place.slice(2), japan ? 11 : livePanel.shortcut ? 9 : shortcut === 'radar' ? 8 : 7, { animate: false });
+      group = 'live';
+      if (shortcut) livePanel.maps();
       if (shortcut && localMaps.allowed(shortcut,place.slice(2))) {
         active.clear();
         active.add(shortcut);
@@ -50,7 +49,6 @@ const imageryMap = (() => {
       for (const param of ['jma', 'live', 'area']) url.searchParams.delete(param);
       history.replaceState(null, '', url);
     }
-    region();
     $('jmaExit').onclick = exit;
     $('jmaLive').onclick = () => {
       pause();
@@ -96,23 +94,6 @@ const imageryMap = (() => {
       else if (key) scheduleWarm();
     });
   }
-  function region() {
-    const visible = inRegion();
-    $('jmaTab').hidden = !visible;
-    if (available === visible) return;
-    available = visible;
-    if (!visible) {
-      if (group === 'japan') group = 'sky';
-      if (jmaData.products[selected()]) {
-        restore();
-        if (!pastMap) {
-          sync();
-          syncTerrain();
-        }
-      }
-    }
-    if (!pastMap) renderLayers();
-  }
   function underlay(ids) {
     return ids.includes(previous) ? previous : ids.at(-1);
   }
@@ -122,7 +103,7 @@ const imageryMap = (() => {
     active.delete(old);
     if (!active.size) active.add(layerSupport.reason(previous) ? 'temp' : previous);
     if (layer === old) layer = underlay([...active]);
-    if (!keepGroup && (group === 'japan' || group === 'live'))
+    if (!keepGroup && group === 'live')
       group = Object.keys(groups).find((g) => groups[g].includes(layer)) || 'sky';
   }
   function exit({keepGroup = false} = {}) {
@@ -149,7 +130,7 @@ const imageryMap = (() => {
   }
   function sync(force = false) {
     const candidate = selected();
-    const next = !pastMap && !offlineMode && (available || liveData.products[candidate]) ? candidate : undefined;
+    const next = !pastMap && !offlineMode && candidate && localMaps.allowed(candidate) ? candidate : undefined;
     if (!force && next === key) return;
     const targetTime = !live && frames[index]?.t;
     if (key) {
@@ -813,13 +794,23 @@ const imageryMap = (() => {
   }
   let allowedKey = '';
   function viewport() {
-    region();
     livePanel.viewport();
-    const signature=Object.keys(localMaps.products).filter(k=>localMaps.allowed(k)).join();
+    const visible = groups.live.filter(id => localMaps.allowed(id));
+    const signature = visible.join();
     if (allowedKey!==signature) {
       allowedKey=signature;
-      if (localMaps.products[selected()] && !localMaps.allowed(selected()) && !pastMap) {
-        const old=selected();
+      const old = selected();
+      if (jmaData.products[old] && !visible.includes(old)) {
+        // Keep Live open and restore the underlying forecast on leaving Japan.
+        restore(true);
+        if (!pastMap) {
+          sync();
+          syncTerrain();
+          renderLayers();
+        }
+        return;
+      }
+      if (localMaps.products[old] && !visible.includes(old) && !pastMap) {
         const replacement=old==='opera' || old==='fiRadar' || old==='usRate' || old==='caRain' ?
           ['fiRadar','opera','caRain','usRate','radar'].find(k=>localMaps.allowed(k)) : undefined;
         if (replacement) { enableLayer(replacement,false); return; }

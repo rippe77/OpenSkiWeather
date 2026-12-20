@@ -66,6 +66,7 @@ const localMaps = (() => {
     ca: [-141, 41, -52, 65],
   };
   function allowed(id, p = center()) {
+    if (jmaData.products[id]) return jmaData.covers(...p);
     const region = products[id]?.region;
     if (!region) return true;
     const cc = typeof regionalBulletins === 'undefined' ? '' : regionalBulletins.country(p);

@@ -12,7 +12,7 @@ const env = {
   apiMonitor: { fetchJSON: async (url) => JSON.parse(read(url)) },
 };
 const { lm, obs, rep } = vm.runInNewContext(
-  ['local-maps.js', 'observations.js', 'bulletins.js'].map(read).join('\n') +
+  ['jma.js', 'local-maps.js', 'observations.js', 'bulletins.js'].map(read).join('\n') +
     '\n;({lm:localMaps,obs:observations,rep:regionalBulletins})',
   env,
 );
@@ -36,6 +36,8 @@ test('Regional tools use the country at the actual map centre including cross-bo
     const ll = [lat, lon];
     assert.equal(rep.country(ll), cc);
     assert.ok(rep.link(ll)[1].startsWith('https://'));
+    for (const id of ['jmaRadar', 'jmaRain', 'jmaSnow', 'jmaDepth'])
+      assert.equal(lm.allowed(id, ll), cc === 'JP');
     assert.equal(lm.allowed('noWetness', ll), cc === 'NO');
     assert.equal(lm.allowed('fiRadar', ll), cc === 'FI');
     assert.equal(lm.allowed('usType', ll), cc === 'US');

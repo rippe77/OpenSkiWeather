@@ -290,9 +290,9 @@ Play the days in sequence, scrub to a date or select **Full period**. Map the pr
 
 ## Live data
 
-Open **Live → Maps** to follow a front. In Japan, open **JMA** for the local layers. Choose one image sequence, adjust its opacity and combine it with terrain or a forecast layer. Play the frames, scrub to a time or return to **Live**. Look at the image timestamp as well as the model hour. The **Satellite** basemap shows the ground. **Satellite clouds** uses infrared images to track cloud systems day and night.
+Open **Live → Maps** to follow a front. In Japan, JMA radar, precipitation, snowfall and snow depth appear first. Find AMeDAS observations under **Live → Stations** and the JMA MSM forecast under **Weather model** in the Weather tab. Choose one image sequence, adjust its opacity and combine it with terrain or a forecast layer. Play the frames, scrub to a time or return to **Live**. Look at the image timestamp as well as the model hour. The **Satellite** basemap shows the ground. **Satellite clouds** uses infrared images to track cloud systems day and night.
 
-Selecting a Live or JMA image keeps your active forecast layers. The colour scale and opacity follow the selected image. **Grid detail** identifies the forecast variable and units for the samples, minimum and maximum. To see the image alone, turn off the forecast layers. To return to the previous layer's settings, remove the image using its check mark.
+Selecting a Live image keeps your active forecast layers. The colour scale and opacity follow the selected image. **Grid detail** identifies the forecast variable and units for the samples, minimum and maximum. To see the image alone, turn off the forecast layers. To return to the previous layer's settings, remove the image using its check mark.
 
 Once the selected image appears, the map starts loading the rest of the timeline for the visible area, nearest times first. Dragging the timeline gives your chosen time priority. This can use extra data even if you never press **Play**. Large images, cache space and provider limits can prevent the full series from loading. Background loading skips ECCC imagery and pauses when the browser reports Data Saver, a 2G connection or a hidden page.
 

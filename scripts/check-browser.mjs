@@ -10,6 +10,7 @@ import { checkAreas } from '../tests/areas.browser.mjs';
 import { checkOutdoor } from '../tests/outdoor.browser.mjs';
 import { checkSatellitePicker } from '../tests/satellite-picker.browser.mjs';
 import { checkImageryCache } from '../tests/imagery-cache.browser.mjs';
+import { checkJapanLive } from '../tests/jma.browser.mjs';
 import { checkNavigation } from '../tests/navigation.browser.mjs';
 import { checkTopoMaps, checkLocalMapOffline } from '../tests/topo-maps.browser.mjs';
 
@@ -815,6 +816,7 @@ async function check(browser, origin, width) {
   await checkLiveCache(page);
   await checkPlayback(page, origin);
   await checkLongTimeline(page, origin);
+  await checkJapanLive(page);
   await checkAnalysis(page);
   console.log(width + 'px · Cache, diagnostics, playback and mountain analysis passed. Checking offline startup.');
   await page.evaluate(async () => {

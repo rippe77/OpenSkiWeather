@@ -16,7 +16,7 @@ On phones, reserve a single bottom row for the time on the left and a horizontal
 
 Scroll the Layers pane as a whole so a swipe over a map layer or station moves the same list. Preserve the scroll position during updates and start at the top when switching tabs. Under **Terrain**, list the four ski layers below slope angle and aspect. Each has an independent toggle so switching groups leaves the chosen ski layers on the map.
 
-Selecting a radar by name used to replace the forecast. Removing it could leave the layer settings empty. Show one Live or JMA image at a time and preserve the forecast selection and sampling queue. Label the forecast grid separately from the image scale and hide numerical forecast badges while adjusting an image. Check both the layer name and the plus button, then remove the image without leaving the tab.
+Selecting a radar by name used to replace the forecast. Removing it could leave the layer settings empty. List local imagery first in **Live → Maps**, including all four JMA products in Japan. Use the same coverage check for layer selection and shared views. Show one Live image at a time and preserve the forecast selection and sampling queue. Label the forecast grid separately from the image scale and hide numerical forecast badges while adjusting an image. Check both the layer name and the plus button, then remove the image without leaving the tab.
 
 Freeride and ski touring are optional layers so visitors can focus on pistes or isolate a route. A touring line can be an ascent. Keep its explicit use independent of difficulty, draw shared sections once in purple when touring is on and retain both uses in the point details. The [ski map tests](../tests/ski-map.test.cjs) check filtering, shared geometry and saved areas.
 

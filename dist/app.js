@@ -18,7 +18,7 @@
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '65');
+      url.searchParams.set('reloadShell', '66');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -174,8 +174,11 @@ const groups = {
     'sinceThaw', 'freshRain', 'cycles', 'drift'],
   outdoor: [],
   terrain: ['contours', 'slope', 'aspect', 'sunlight', 'exposure'],
-  live: [...Object.keys(localMaps.products).filter(k=>localMaps.products[k].region), 'radar', 'satellite', 'snowCover', 'imerg'],
-  japan: Object.keys(jmaData.products),
+  live: [
+    ...Object.keys(jmaData.products),
+    ...Object.keys(localMaps.products).filter(k=>localMaps.products[k].region),
+    'radar', 'satellite', 'snowCover', 'imerg',
+  ],
 };
 const icons = {
   wind: 'wind',
@@ -549,7 +552,7 @@ function renderLayers() {
 }
 function enableLayer(id, replace = false) {
   if (layerSupport.reason(id)) return;
-  // Live and JMA replace the image sequence, not the forecast beneath it.
+  // Switching Live images preserves the forecast beneath them.
   const image = !!imageryMap.products[id];
   imageryMap.before(id);
   if (replace && !image && id !== 'contours') {

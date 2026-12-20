@@ -145,7 +145,6 @@ const layerHelp = (() => {
       gridDots: 'Show where the model was sampled. Interpolated colours between samples are estimates.',
       heightTab: 'Compare the forecast at three elevations above sea level at this point.',
       historyRainKey: historyTips.precip, historySnowKey: historyTips.snow,
-      jmaTab: 'Local radar, precipitation and snow maps for Japan.',
       liveTab: 'Regional radar, satellite and snow maps, nearby stations, short forecasts and avalanche bulletins.',
     };
     for (const [id, label] of Object.entries(controls)) $(id).title = label;

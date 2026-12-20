@@ -1,7 +1,7 @@
 'use strict';
 // Install after the first online visit. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-65';
+const version = 'luode-shell-66';
 const assets = [
   './',
   'openskiweather.svg',
@@ -10,7 +10,7 @@ const assets = [
   'openskiweather-512.png',
   'openskiweather-maskable-512.png',
   'manifest.webmanifest',
-  'style.css?v=65',
+  'style.css?v=66',
   'vendor/leaflet.css',
   'vendor/leaflet.js',
   'vendor/maplibre-gl.css',
@@ -48,7 +48,7 @@ const assets = [
   'photo-tiles.js?v=63',
   'satellite-worker.js?v=50',
   'satellite-pack.js?v=42',
-  'map-link.js?v=64',
+  'map-link.js?v=66',
   'particles.js?v=50',
   'terrain-worker.js?v=60',
   'contours.wasm?v=50',
@@ -69,18 +69,18 @@ const assets = [
   'models.js?v=23',
   'model-chooser.js?v=30',
   'layer-support.js?v=27',
-  'layer-help.js?v=51',
+  'layer-help.js?v=66',
   'jma.js?v=10',
   'live-data.js?v=22',
   'live-cache.js?v=53',
-  'local-maps.js?v=50',
+  'local-maps.js?v=66',
   'observations.js?v=10',
   'bulletins.js?v=61',
   'live-panel.js?v=51',
   'radar-worker.js?v=50',
   'vendor/geotiff.js?v=10',
   'vendor/proj4.js?v=10',
-  'imagery.js?v=64',
+  'imagery.js?v=66',
   'outdoor-data.js?v=59',
   'outdoor-cache.js?v=62',
   'feature-info.js?v=59',
@@ -93,7 +93,7 @@ const assets = [
   'gps.js?v=65',
   'map-tools.js?v=65',
   'browse-offline.js?v=63',
-  'app.js?v=65',
+  'app.js?v=66',
 ];
 const absolute = (path) => new URL(path, self.registration.scope).href;
 const urls = new Set(assets.map(absolute));

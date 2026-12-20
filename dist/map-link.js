@@ -70,8 +70,7 @@ const mapLink = (() => {
       const id=parts[1];
       if (!Object.hasOwn(defs,id) || !Object.values(groups).some(group=>group.includes(id))) continue;
       if (imageryMap.products[id]) {
-        if (image || (jmaData.products[id] && !jmaData.covers(...initial.center)) ||
-            (localMaps.products[id] && !localMaps.allowed(id,initial.center))) continue;
+        if (image || !localMaps.allowed(id,initial.center)) continue;
         image=true;
       }
       restored.add(id);

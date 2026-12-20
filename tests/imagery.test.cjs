@@ -62,7 +62,7 @@ async function viewer(t, { expires = 0, saveData = false, provider = 'FMI',
     liveData: { products: { scan: { name: 'Scan' } } },
     localMaps: {
       products: { scan: { id: 'scan', name: 'Scan', local: true, provider, phase: 'Radar', raw: true, maxAge: 1800 } },
-      frames: async () => rows, reset() {},
+      allowed: () => true, frames: async () => rows, reset() {},
       async fetchScan(s, frame, signal) {
         signal.throwIfAborted();
         downloads.push(frame.t);

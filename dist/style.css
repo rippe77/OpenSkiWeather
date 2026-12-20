@@ -3663,18 +3663,6 @@ body.disconnected .search,
 #jmaCanvas {
   image-rendering: pixelated;
 }
-#jmaTab {
-  flex: 0 0 40px;
-  color: var(--lime);
-}
-#jmaTab[aria-pressed='true'] {
-  color: #17241b;
-  background: var(--lime);
-}
-#groups:has(#jmaTab:not([hidden])) button {
-  padding-inline: 3px;
-  font-size: 0.77rem;
-}
 .jma-row {
   padding-right: 1px;
 }
@@ -3920,8 +3908,6 @@ body.disconnected .search,
 #liveTab { color: #a7ddff; }
 #liveTab[aria-pressed='true'] { background: #244354; color: #c6ecff; }
 #groups button { padding-inline: 3px; flex: 1 1 auto; }
-#groups #jmaTab { flex: 1 1 auto; }
-#groups:has(#jmaTab:not([hidden])) button { font-size: .75rem; padding-inline: 2px; }
 #layersPane .jma-row > button:first-child { gap: 5px; padding-left: 4px; }
 #layersPane .jma-row { gap: 1px; min-height: 38px; }
 .jma-row > button:first-child span { padding-left: 2px; }
@@ -3943,7 +3929,6 @@ body.disconnected .search,
 /* Regional data remains usable in narrow map panes and in the touch sheet. */
 #liveTab { color:var(--lime); }
 #liveTab::before { content:"";width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;margin-right:4px;vertical-align:2px; }
-#groups:has(#jmaTab:not([hidden])) #liveTab::before { display: none; }
 .live-pane #modelButton,.live-pane #modelEdge,.live-detail .layer-settings {display:none!important}
 #liveMenu {flex:none}
 #liveMenu .between {margin:0 2px 6px;font-size:.81rem}
@@ -4630,9 +4615,7 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 #routeProfile.folded #profileFold .ico { transform: rotate(180deg); }
 #routeProfile.folded #profileGraph { height: 66px; }
 
-/* The optional JMA tab needs a second row on the narrow layer sheet. */
 #groups button { padding-inline: 1px; font-size: .735rem; }
-#groups:has(#jmaTab:not([hidden])) { display: grid; grid-template-columns: repeat(3,1fr); }
 #groups #liveTab::before { display: none; }
 #outdoorCanvas { z-index: 3; }
 #outdoorControls { padding-right: 2px; }
