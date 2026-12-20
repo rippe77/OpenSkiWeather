@@ -277,3 +277,39 @@ test('A combined route window can supply Nordic skiing. Nordic alone is partial 
   assert.equal((await load('nordic',['hike'])).files.length,0);
   assert.equal(calls(),0);
 });
+
+test('Finnish huts use one existing layer and distinguish mixed huts from availability or fee tags',()=>{
+  const keys=['cabin'];
+  assert.ok(jobs(keys,67.02,27.15,'FI').includes('fihuts'));
+  assert.ok(!jobs(keys,68.3,18.6,'SE').includes('fihuts'));
+  assert.ok(!jobs(['shelter'],67.02,27.15,'FI').includes('fihuts'));
+  const kind=(label,extra={})=>data.finnishHut({label,source:'osm',k:'cabin',...extra})?.englishType;
+  assert.equal(kind('Karhunjuomalampi päivätupa'),'Day hut');
+  assert.equal(kind('Stugan ödestuga'),'Open wilderness hut');
+  assert.equal(kind('Varaus- ja autiotupa'),'Open wilderness hut / Reservable hut');
+  assert.equal(kind('Autio- ja varaustuvat'),'Open wilderness hut / Reservable hut');
+  assert.equal(kind('Maja varaustupa',{englishName:'Rental hut'}),'Reservable hut');
+  assert.equal(kind('Vuokrakämppä',{k:'chalet'}),'Rental hut');
+  assert.equal(kind('Päivätupa',{k:'shelter',source:'fi'}),'Day hut');
+  assert.equal(kind('Maja',{attributes:[['Fee','yes']]}),undefined);
+  assert.equal(kind('Autiotupa',{k:'fire'}),undefined);
+});
+
+test('National extract survives lost providers and keeps live OSM IDs, original names and amenity details',()=>{
+  const job={source:'fihuts',key:'fihuts'};
+  const raw=JSON.parse(fs.readFileSync(__dirname+'/../dist/'+data.request(job,[])));
+  const {rows}=data.parse(job,raw);
+  assert.ok(rows.every(f=>f.k==='cabin' && f.source==='osm' && f.edition===raw.date));
+  assert.ok(rows.some(f=>f.label==='Huttujärvi vuokratupa'));
+  assert.ok(rows.some(f=>f.label==='Huttuloma autiotupa'));
+  assert.ok(rows.some(f=>f.label==='Karhunjuomalampi päivätupa'));
+  const hut=rows.find(f=>f.label==='Sioskuru varaustupa');
+  assert.match(hut.englishName,/Reservable/);
+  assert.equal(new Map(hut.attributes).get('Reservation'),'required');
+  const live=data.parse({source:'osm',key:'places'},{elements:raw.rows.filter(r=>r.tags.name===hut.label)});
+  assert.equal(hut.id,live.rows[0].id);
+  assert.equal(hut.href,live.rows[0].href);
+  assert.ok(!raw.rows.some(r=>r.tags.phone || r.tags.email || r.tags['contact:phone']));
+  assert.throws(()=>data.parse(job,{date:raw.date,rows:[]}));
+  assert.throws(()=>data.parse(job,{date:'invalid',rows:raw.rows}));
+});

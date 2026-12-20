@@ -159,4 +159,38 @@ export async function checkOutdoor(page, screenshot=async()=>{}) {
   await page.click('[data-group="outdoor"]');
   await toggle('Cross-country skiing');
   for (const route of [pattern,lipas,site,translate]) await page.unroute(route);
+
+  // The regional file must stand alone when both live services are down.
+  await page.route(pattern,r=>r.abort());
+  await page.route(lipas,r=>r.abort());
+  assert(await page.locator('#finlandHutsHint').isVisible());
+  await toggle('Wilderness huts');
+  await page.waitForFunction(()=>outdoorMap.pointAt(L.latLng(67.0201894,27.1759204))?.label.includes('Karhunjuomalampi'));
+  await page.evaluate(()=>pinInspection(L.latLng(67.0201894,27.1759204)));
+  assert.match(await page.locator('#outdoorType').innerText(),/Päivätupa.*Day hut/);
+  assert.match(await page.locator('#outdoorCoord').innerText(),/Edition/);
+  await screenshot('day-hut');
+  await page.click('#closeOutdoor');
+  await page.context().setOffline(true);
+  try {
+    await page.waitForFunction(()=>!navigator.onLine);
+    // A different part of Finland is covered by the same cached inventory.
+    await switchTo(68.29784,23.817,13);
+    await page.waitForFunction(()=>outdoorMap.pointAt(L.latLng(68.29784,23.817))?.label.includes('Sioskuru'));
+    await page.evaluate(()=>pinInspection(L.latLng(68.29784,23.817)));
+    const first=await page.locator('#outdoorType').innerText();
+    await screenshot('combined-huts');
+    await page.locator('#outdoorOther button').filter({hasText:'Sioskuru'}).first().click();
+    const both=first+' '+await page.locator('#outdoorType').innerText();
+    assert.match(both,/Varaustupa.*Reservable hut/);
+    assert.match(both,/Autiotupa.*Open wilderness hut/);
+    await page.click('#closeOutdoor');
+  } finally { await page.context().setOffline(false); }
+  if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
+  await page.click('[data-group="outdoor"]');
+  await toggle('Wilderness huts');
+  await page.unroute(pattern);
+  await page.unroute(lipas);
+  await switchTo(47,10);
+  await page.waitForFunction(()=>$('finlandHutsHint').hidden);
 }

@@ -30,6 +30,14 @@ const outdoorMap = (() => {
     const list=$('outdoorLocal');
     list.hidden=!entries.length;
     list.replaceChildren(node('strong','Local sources'),...entries.map(link));
+    const finland=region.ids.includes('fi');
+    $('finlandHutsHint').hidden=!finland;
+    if (finland) {
+      const file=node('a','Download Finnish hut data · ODbL');
+      file.href='outdoor-fihuts.json';
+      file.download='outdoor-fihuts.json';
+      list.append(file);
+    }
     controlRows.get('historic').row.hidden=!region.ids.includes('historic');
     controlRows.get('closure').row.hidden=!region.ids.includes('ch');
   }
@@ -61,6 +69,13 @@ const outdoorMap = (() => {
       label.onclick=button.onclick=()=>toggle(k);
       row.append(label,button);
       list.append(row);
+      if (k==='cabin') {
+        const hint=node('p','Finland · Includes open, day, reservable and rental huts.');
+        hint.id='finlandHutsHint';
+        hint.hidden=true;
+        label.setAttribute('aria-describedby',hint.id);
+        list.append(hint);
+      }
       controlRows.set(k,{row,label,button});
     }
     if (!offlineMode) try {
@@ -103,7 +118,9 @@ const outdoorMap = (() => {
     const region=offlinePack?.outdoor?.region || regionAt(localNet.center());
     local(region);
     const view=skiData.extent(box()), zoom=glReady?gl.getZoom()+1:map.getZoom();
-    const flags=new Set([...selected].filter(k=>zoom>=layers[k][3] && (k!=='closure'||region.ids.includes('ch')) &&
+    const finland=region.ids.includes('fi');
+    const minZoom=k=>finland && k==='cabin' ? skiData.minZoom : layers[k][3];
+    const flags=new Set([...selected].filter(k=>zoom>=minZoom(k) && (k!=='closure'||region.ids.includes('ch')) &&
       (k!=='historic'||region.ids.includes('historic'))));
     const key=[...view,zoom,glReady,!!relief,...flags,...region.ids].join('/');
     if (!force && signature===key) return;
@@ -114,7 +131,7 @@ const outdoorMap = (() => {
     if (hadFeatures) renderInspection();
     updateCredits([]);
     if (glReady) drawGL([]);
-    const zoomIn=[...selected].some(k=>!controlRows.get(k).row.hidden && zoom<layers[k][3]);
+    const zoomIn=[...selected].some(k=>!controlRows.get(k).row.hidden && zoom<minZoom(k));
     if (!selected.size || !flags.size && !zoomIn) {
       status.textContent='Tap a line for its profile or a symbol for details.';
       return;
@@ -143,14 +160,14 @@ const outdoorMap = (() => {
       const preview=files=>{
         cancelAnimationFrame(renderTask);
         renderTask=requestAnimationFrame(()=>{
-          if (!signal.aborted) draw(files,flags,view);
+          if (!signal.aborted) draw(files,flags,view,finland);
         });
       };
       try {
         const result=await outdoorCache.load(view,flags,region.ids,signal,preview,offlinePack?.outdoor);
         if (signal.aborted) return;
         cancelAnimationFrame(renderTask);
-        draw(result.files,flags,view);
+        draw(result.files,flags,view,finland);
         const count=marks.length+lines.length;
         status.textContent=[count ? count.toLocaleString('en')+' points & sections.' : 'No features in this view.',
           result.missing || result.partial ? 'Partial coverage.' : '',result.stale ? 'Showing older data.' : '',
@@ -174,11 +191,16 @@ const outdoorMap = (() => {
       credits.add(id);
     }
   }
-  function entries(files,include,view) {
+  function entries(files,flags,view,finland) {
     const seen=new Set(), output=[];
-    for (const file of files) {
+    // Prefer live OSM tags over the national fallback for the same object.
+    const ordered=finland ? [...files].sort((a,b)=>Number(a.group==='fihuts')-Number(b.group==='fihuts')) : files;
+    for (const file of ordered) {
       for (const f of file.rows) {
-        if (seen.has(f.id) || !include(f)) continue;
+        if (seen.has(f.id) || !flags && f.line.length!==1) continue;
+        const type=finland && outdoorData.finnishHut(f);
+        const k=type && (!flags || flags.has('cabin')) ? 'cabin':f.k;
+        if (flags && !flags.has(k) && !(f.source==='it' && flags.has('start'))) continue;
         const line=f.line;
         let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity;
         for (const [x,y] of line) {
@@ -187,16 +209,16 @@ const outdoorMap = (() => {
         const bounds=[w,s,e,n];
         if (!skiData.intersects({bounds},view)) continue;
         seen.add(f.id);
-        const [kind,,normal]=layers[f.k];
+        const [kind,,normal]=layers[k];
         const colour=f.detour?'#008078':normal;
-        output.push({...f,outdoor:true,at:file.at,kind,colour,bounds,type:0,parts:[line]});
+        output.push({...f,...type,k,outdoor:true,at:file.at,kind,colour,bounds,type:0,parts:[line]});
       }
     }
     // Give local records and closure notices priority over overlapping lines.
     return output.sort((a,b)=>priority(a)-priority(b));
   }
   function priority(f) {
-    return f.k==='closure'?0 : f.k==='path'?5 : f.source==='osm'?3 :
+    return f.k==='closure'?0 : f.k==='cabin' && f.englishType?1 : f.k==='path'?5 : f.source==='osm'?3 :
       f.source==='huts'?1 : ['se','jp'].includes(f.source)?4:2;
   }
   // Keep even short connectors in the line network. Thin the strokes at
@@ -220,8 +242,8 @@ const outdoorMap = (() => {
         gl.getLayer('luode-gpx-edge')?'luode-gpx-edge':undefined);
     }
   }
-  function draw(files,flags,view) {
-    const rows=entries(files,f=>flags.has(f.k) || f.source==='it' && flags.has('start'),view);
+  function draw(files,flags,view,finland) {
+    const rows=entries(files,flags,view,finland);
     updateCredits(rows);
     lines=rows.filter(f=>f.line.length>1);
     marks=rows.filter(f=>f.line.length===1);
@@ -254,15 +276,21 @@ const outdoorMap = (() => {
       ctx.setLineDash([]);
     }
     shown=[];
-    const occupied=new Set();
+    const occupied=new Map();
     ctx.textAlign='center'; ctx.textBaseline='middle';
     ctx.font='bold 13px system-ui, sans-serif';
     for (const f of marks) {
       const p=project(f.line[0]);
       if (!p || p.x<0 || p.y<0 || p.x>size.x || p.y>size.y) continue;
       const x=Math.floor(p.x/12),y=Math.floor(p.y/12);
-      if (occupied.has(x+','+y)) continue;
-      for (let dx=-1;dx<=1;dx++) for (let dy=-1;dy<=1;dy++) occupied.add((x+dx)+','+(y+dy));
+      const covered=occupied.get(x+','+y);
+      if (covered) {
+        // Several buildings can share a symbol even when more than 30 m
+        // apart. Keep all of their records reachable from the visible one.
+        if (finland && f.k==='cabin') (covered.huts??=[]).push(f);
+        continue;
+      }
+      for (let dx=-1;dx<=1;dx++) for (let dy=-1;dy<=1;dy++) occupied.set((x+dx)+','+(y+dy),f);
       shown.push({p,f});
       ctx.beginPath(); ctx.arc(p.x,p.y,10,0,Math.PI*2);
       ctx.fillStyle=f.colour; ctx.fill();
@@ -289,7 +317,7 @@ const outdoorMap = (() => {
     $('outdoorPoint').hidden=f.line.length!==1;
     $('outdoorPoint').position=L.latLng(lat,lon);
     $('outdoorCoord').textContent=(f.line.length===1 ? lat.toFixed(5)+', '+lon.toFixed(5)+' · ' : '')+
-      'Retrieved '+new Date(f.at).toISOString().slice(0,16).replace('T',' ')+' UTC';
+      (f.edition ? 'Edition '+f.edition+' · ':'')+'Retrieved '+new Date(f.at).toISOString().slice(0,16).replace('T',' ')+' UTC';
     const [name,url]=sources[f.source];
     $('outdoorSource').replaceChildren(link([name,url]));
     if (f.href) $('outdoorSource').append(' · ',link(['Original record',f.href]));
@@ -297,13 +325,17 @@ const outdoorMap = (() => {
     // amenities and descriptions separate even when coordinates coincide.
     const other=$('outdoorOther');
     other.replaceChildren();
+    let grouped=false;
     if (f.line.length===1) {
       const here=L.latLng(lat,lon);
       for (const candidate of marks) {
         if (candidate.id===f.id) continue;
         const [x,y]=candidate.line[0];
         const distance=here.distanceTo([y,x]);
-        if (distance>30) continue;
+        if (distance>30) {
+          if (!f.huts?.includes(candidate)) continue;
+          grouped=true;
+        }
         const provider=candidate.source==='osm'?'OpenStreetMap':sources[candidate.source][0].split(' · ')[0];
         const button=node('button',candidate.label+' · '+provider+' · '+Math.round(distance)+' m');
         button.onclick=()=>details(candidate);
@@ -311,7 +343,7 @@ const outdoorMap = (() => {
       }
     }
     other.hidden=!other.childElementCount;
-    if (!other.hidden) other.prepend(node('strong','Other records within 30 m'));
+    if (!other.hidden) other.prepend(node('strong',grouped?'Other records at this zoom':'Other records within 30 m'));
     if (!$('outdoorDialog').open) $('outdoorDialog').showModal();
     $('outdoorDialog').scrollTop=0;
   }
@@ -335,7 +367,7 @@ const outdoorMap = (() => {
     const region=offlinePack?.outdoor?.region||regionAt([(s+n)/2,(w+e)/2]);
     const result=await outdoorCache.load(area,new Set([...places,...access]),region.ids,signal,null,
       offlineMode ? offlinePack?.outdoor||{files:[]} : null);
-    return {points:entries(result.files,f=>f.line.length===1,area),
+    return {points:entries(result.files,null,area,region.ids.includes('fi')),
       partial:!!(result.missing||result.stale||result.partial)};
   }
   function save(view,old,signal) {

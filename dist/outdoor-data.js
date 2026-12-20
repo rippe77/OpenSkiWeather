@@ -33,6 +33,7 @@ const outdoorData = (() => {
   const osmRoutes = routes.filter(k => !['path','closure','historic'].includes(k));
   const sources = {
     osm:['© OpenStreetMap contributors · ODbL','https://www.openstreetmap.org/copyright'],
+    fihuts:['© OpenStreetMap contributors · Finland huts · ODbL','https://www.openstreetmap.org/copyright'],
     fi:['LIPAS · University of Jyväskylä · CC BY 4.0','https://api.lipas.fi/'],
     no:['Kartverket · Turrutebasen · CC BY 4.0','https://kartkatalog.geonorge.no/metadata/turrutebasen/d1422d17-6d95-4ef1-96ab-8af31744dd63'],
     huts:['Refuges.info · CC BY-SA 2.0','https://www.refuges.info/'],
@@ -45,7 +46,7 @@ const outdoorData = (() => {
     it:['Open Data Hub · LTS · CC0','https://tourism.api.opendatahub.com/'],
   };
   // Lazy regional files. Their publication date is independent of the cache age.
-  const extracts={bc:[-140,47,-113,61],historic:[-140,47,-113,61],se:[10,55,25,70],jp:[122,24,147,46]};
+  const extracts={fihuts:[19,59,32,71],bc:[-140,47,-113,61],historic:[-140,47,-113,61],se:[10,55,25,70],jp:[122,24,147,46]};
   const valid = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) &&
     Math.abs(p[0])<=180 && Math.abs(p[1])<=90;
   const text = v => typeof v==='string' || Number.isFinite(v) ? String(v).trim().slice(0,1000) : '';
@@ -91,7 +92,10 @@ const outdoorData = (() => {
   function region([lat,lon], country) {
     const within = (w,s,e,n) => lon>=w && lon<=e && lat>=s && lat<=n;
     const ids = [], links = [];
-    if (country==='FI') ids.push('fi');
+    if (country==='FI') {
+      ids.push('fi');
+      links.push(['Luontoon.fi · Huts','https://www.luontoon.fi/fi/lajit/retkeily-ja-ulkoilu/kartta?filter=cottage']);
+    }
     if (country==='NO') ids.push('no');
     if (country==='CH' || country==='LI' || within(9.47,47.05,9.64,47.26)) ids.push('ch');
     if (country==='US') ids.push('us');
@@ -125,6 +129,8 @@ const outdoorData = (() => {
     add('osm',onlyNordic?'nordic':'routes',osmRoutes);
     add('osm','access',access);
     add('osm','path',['path']);
+    // Load the small national file independently of live Overpass and WFS.
+    if (regionIds.includes('fi') && selection.has('cabin')) jobs.push({source:'fihuts',key:'fihuts'});
     add('fi','pisteet',['hut','shelter','cabin','camp','fire']);
     add('fi','reitit',['hike','nordic','mtb']);
     add('huts','refuges',['hut','cabin','shelter','water','spring']);
@@ -201,7 +207,30 @@ const outdoorData = (() => {
       ({shelter:'shelter',drinking_water:'water',bbq:'fire'})[t.amenity] ||
       ({peak:'peak',spring:'spring',saddle:'pass'})[t.natural];
   }
-  function parse({source,key},data) {
+  // The same building can have both open and reservable rooms. Only label
+  // a specific use when published names say so. A fee alone proves neither.
+  function finnishHut(f) {
+    if (!['osm','fi'].includes(f.source) || !['cabin','hut','shelter','chalet'].includes(f.k)) return;
+    const original=join(f.label,f.localName);
+    const name=(/tupa|tuvat|kämppä|stuga/i.test(original) ? original:join(original,f.englishName)).toLowerCase();
+    const types=[];
+    if (/autio(?:tu(?:pa|vat)|kämppä|-\s*(?:ja|&))|ödestuga|open wilderness hut/.test(name))
+      types.push(['Autiotupa','Open wilderness hut']);
+    if (/päivä(?:tu(?:pa|vat)|-\s*(?:ja|&))|raststuga|dagstuga|day(?:[ -]trip)? hut/.test(name))
+      types.push(['Päivätupa','Day hut']);
+    if (/varaus(?:tu(?:pa|vat)|-\s*(?:ja|&))|reserveringsstuga|reservable (?:wilderness )?hut/.test(name))
+      types.push(['Varaustupa','Reservable hut']);
+    if (/vuokra(?:tu(?:pa|vat)|kämppä|-\s*(?:ja|&))|hyresstuga|rental (?:wilderness )?hut/.test(name))
+      types.push(['Vuokratupa','Rental hut']);
+    if (!types.length) return;
+    return {nativeType:types.map(t=>t[0]).join(' / '),englishType:types.map(t=>t[1]).join(' / ')};
+  }
+  function parse({source,key,edition},data) {
+    if (source==='fihuts') {
+      if (!/^\d{4}-\d\d-\d\d$/.test(data.date) || !data.rows?.length) throw Error('Invalid hut inventory');
+      // Keep exactly the same identity as live OSM, including node vs way.
+      return parse({source:'osm',key:'places',edition:data.date},{elements:data.rows});
+    }
     const rows=[];
     let partial=false;
     const add=(id,k,geometry,name,info,href,extra={}) => {
@@ -225,7 +254,7 @@ const outdoorData = (() => {
       if (data.remark || !Array.isArray(data.elements)) throw Error('Incomplete Overpass response');
       partial=data.elements.length>=12000;
       for (const item of data.elements) {
-        const t=item.tags || {}, k= osmKey(t,key);
+        const t=item.tags || {}, k=edition?'cabin':osmKey(t,key);
         if (!k || !Number.isSafeInteger(item.id) || !['way','node','relation'].includes(item.type)) continue;
         const id=item.type+'/'+item.id;
         const operatorSite=typeof t.website==='string' && /^https:\/\/www\.(?:mountainbothies\.org\.uk\/bothies|svenskaturistforeningen\.se\/boende)\/[a-z0-9/-]+$/.test(t.website);
@@ -242,6 +271,11 @@ const outdoorData = (() => {
         const name=join(title.value,t.ref);
         const extra={englishName:title.en,description:desc.value||undefined,english:desc.en,
           lang:desc.lang || (!desc.value ? title.lang:undefined),attributes:attributes(t)};
+        if (key==='places') {
+          if (edition) extra.edition=edition;
+          const localName=t['name:fi']||t['name:sv'];
+          if (localName && localName!==title.value) extra.localName=text(localName);
+        }
         const info=join(text(t.shelter_type).replaceAll('_',' '),t.highway==='trailhead'?'Trailhead':'',
           t.ford && t.ford!=='no' ? 'Ford' : '',t.ele && Number.isFinite(+t.ele) ? t.ele+' m':'',
           ...['piste:difficulty','piste:grooming','piste:oneway',t['piste:lit']?'piste:lit':'lit','capacity']
@@ -369,5 +403,5 @@ const outdoorData = (() => {
     }
     return {rows,partial};
   }
-  return {layers,names,routes,places,access,sources,extracts,region,plans,request,parse};
+  return {layers,names,routes,places,access,sources,extracts,region,plans,request,parse,finnishHut};
 })();
