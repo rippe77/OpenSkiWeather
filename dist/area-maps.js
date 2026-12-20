@@ -146,7 +146,7 @@ const areaMaps = (() => {
       const item=maps?.[key], failed=maps?.failed?.includes(key);
       const note=!item?'Unavailable':key==='topo'?item.count+' features'+(item.partial?' · Partial':''):
         Math.floor(100*item.valid/item.total)+'% pixels · '+date(item);
-      rows.push([key==='topo'?(options.mono?'Monochrome':'Outdoor topo'):'Sentinel-2',note+(failed&&item?' · Kept earlier data':''),!!(failed||item?.partial||!item)]);
+      rows.push([key==='topo'?(options.mono?'OSM Mono':'Outdoor Topo'):'Sentinel-2',note+(failed&&item?' · Kept earlier data':''),!!(failed||item?.partial||!item)]);
     }
     for (const id of options?.local || []) {
       const item=maps?.local?.[id], failed=maps?.failed?.includes(id);
@@ -293,8 +293,8 @@ const areaMaps = (() => {
     const el=$('basemap');
     el.replaceChildren(new Option('Shaded relief','relief'));
     if (pack.maps?.topo) {
-      el.add(new Option('Outdoor topo','savedTopo'));
-      el.add(new Option('Monochrome','savedMono'));
+      el.add(new Option('Outdoor Topo','savedTopo'));
+      el.add(new Option('OSM Mono','savedMono'));
     }
     if (pack.maps?.image) el.add(new Option('Sentinel-2 · '+date(pack.maps.image),'savedImage'));
     const local=(pack.options?.local || Object.keys(pack.maps?.local || {}))

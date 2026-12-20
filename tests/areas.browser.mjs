@@ -118,7 +118,7 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
   assert.equal(await resume.count(),0);
   if (!await card.locator('details').evaluate(el=>el.open)) await card.locator('summary').click();
   assert.match(await card.innerText(),/100% pixels/);
-  assert.match(await card.innerText(),/Outdoor topo.*2 features/);
+  assert.match(await card.innerText(),/Outdoor Topo.*2 features/);
   assert.match(await card.innerText(),/MML Topo.*100% pixels/);
   assert.match(await card.innerText(),/MapAnt.*100% pixels/);
   assert.equal(warmHits,0);
@@ -205,7 +205,11 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
     await page.selectOption('#basemap','relief');
     await page.waitForFunction(()=>base.options.key==='relief' && !base.isLoading());
     await page.evaluate(async id=>{
+      const [w,t,e,b]=offlinePack.area.bounds;
+      const pos={z:18,x:Math.floor((w+e)*2**17),y:Math.floor((t+b)*2**17)};
+      if (!(await deviceStore.savedTopo(pos))?.blob.size) throw Error('Missing pinned vectors');
       await deviceStore.remove(id);
+      if (await deviceStore.savedTopo(pos)) throw Error('Orphaned vectors');
       const tile=areaLevels.range(offlinePack.area.bounds,offlinePack.area.z+1).at(0);
       if (await deviceStore.detailTile(offlinePack,'mapant',tile)) throw Error('Orphaned detail');
     },id);

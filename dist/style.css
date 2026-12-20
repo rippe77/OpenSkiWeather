@@ -4090,6 +4090,9 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
     color: var(--lime);
   }
   .compact-time .fold-time .ico { transform: rotate(180deg); }
+  /* Keep the two map data links above the bottom edge. The About
+     dialog also lists the tile host and all elevation providers. */
+  :is(.leaflet-control-attribution, .relief-credit) .map-source-extra { display: none; }
   #atlas {
     --rail: var(--clock-height, 44px);
     --clock-bottom: 22px;

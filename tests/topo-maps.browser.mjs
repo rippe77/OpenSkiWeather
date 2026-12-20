@@ -6,6 +6,11 @@ const regionalViews=[
   ['japan',[42.875,140.658],14],
 ];
 
+const waterPixel=(page)=>page.evaluate(()=>{
+  const tile=base.canvases().find(el=>el.painted);
+  return Array.from(tile.getContext('2d').getImageData(128,128,1,1).data);
+});
+
 export async function checkTopoMaps(page,fixture,terrainPattern) {
   const pattern=({hostname,pathname})=>
     ['a.tile.opentopomap.org','cache.kartverket.no','www.mapant.fi','paituli.csc.fi'].includes(hostname) ||
@@ -32,13 +37,35 @@ export async function checkTopoMaps(page,fixture,terrainPattern) {
   await move([67.798,24.81],15);
   assert.deepEqual(await options(),['finland','mapant']);
   assert.equal(requests.length,0);
+  // One square of water in a 4096-unit MVT. Both styles use this
+  // geometry, even when re-opened from disk in a different document.
+  const source='https://tiles.openfreemap.org/planet', paths=[];
+  const water=Buffer.from('GiB4AgoFd2F0ZXIogCASEhgDIg4JAAAagEAAAIBA/z8ADw==','base64');
+  await page.route(source+'**',route=>{
+    const url=route.request().url();
+    const headers={'Access-Control-Allow-Origin':'*','Cache-Control':'public, max-age=86400'};
+    if (url===source) return route.fulfill({headers,json:{tiles:[source+'/20261214_190122_pt/{z}/{x}/{y}.pbf']}});
+    paths.push(url);
+    return route.fulfill({headers,contentType:'application/vnd.mapbox-vector-tile',body:water});
+  });
+  await page.route(terrainPattern,r=>r.fulfill(fixture));
+  await select('outdoor');
+  await ready('outdoor');
+  assert.deepEqual(await waterPixel(page),[133,198,228,255]);
+  const count=paths.length;
+  assert(count && count===new Set(paths).size);
+  assert.match(await page.locator('.leaflet-control-attribution').innerText(),/OpenMapTiles/);
+  await select('osm');
+  await ready('osm');
+  assert.deepEqual(await waterPixel(page),[162,162,162,255]);
+  assert.equal(paths.length,count);
+  assert.equal(await page.evaluate(()=>mapLink.parse(new URL(mapLink.create()).hash).params.get('base')),'osm');
   await select('opentopo');
   await ready('opentopo');
   await select('mapant');
   await ready('mapant');
   assert.equal(await page.evaluate(()=>mapLink.parse(new URL(mapLink.create()).hash).params.get('base')),'mapant');
   assert.match(await page.locator('.leaflet-control-attribution').innerText(),/MapAnt/);
-  await page.route(terrainPattern,r=>r.fulfill(fixture));
   await page.evaluate(()=>software3D(0));
   await page.waitForFunction(()=>relief?.scene?.key==='mapant');
   const n=requests.filter(u=>u.includes('y=7890&x=18642')).length;
@@ -51,6 +78,14 @@ export async function checkTopoMaps(page,fixture,terrainPattern) {
     return [result.data.byteLength>0,(await readReliefTile(tile,'mapant'))?.data.length];
   }),[true,256*256*4]);
   assert.equal(requests.filter(u=>u.includes('y=7890&x=18642')).length,n);
+  assert.deepEqual(await page.evaluate(async ()=>{
+    const tile={z:15,x:18642,y:7890};
+    const result=await photoTiles.protocol({url:'luodephoto://osm/relief/15/18642/7890'},new AbortController());
+    const pixels=await readReliefTile(tile,'outdoor');
+    return [result.data.byteLength>0,...pixels.data.slice(0,4)];
+  }),[true,133,198,228,255]);
+  assert.equal(paths.length,count);
+  await page.unroute(source+'**');
   await page.evaluate(()=>end3D());
   await page.unroute(terrainPattern);
   for (const [id,point,zoom] of regionalViews) {
@@ -88,6 +123,15 @@ export async function checkLocalMapOffline(page,origin) {
   assert.equal(await page.locator('#basemap').inputValue(),'mapant');
   assert.match(await page.locator('.leaflet-control-attribution').innerText(),/MapAnt/);
   assert.deepEqual(await page.locator('#localBasemaps option').allTextContents(),['MML Topo','MapAnt']);
+  await page.selectOption('#basemap','osm',{force:true});
+  await page.waitForFunction(()=>displayedBase()==='osm' && !base.isLoading() && base.hasImage());
+  await page.evaluate(()=>browseOffline.remember());
+  await page.goto(origin+'/');
+  await page.waitForFunction(()=>!navigator.onLine && displayedBase()==='osm' && !base.isLoading() && base.hasImage());
+  assert.deepEqual(await waterPixel(page),[162,162,162,255]);
+  await page.selectOption('#basemap','outdoor',{force:true});
+  await page.waitForFunction(()=>displayedBase()==='outdoor' && !base.isLoading() && base.hasImage());
+  assert.deepEqual(await waterPixel(page),[133,198,228,255]);
   for (const [id,point,zoom] of regionalViews) {
     await page.evaluate(([point,zoom])=>{map.setView(point,zoom,{animate:false});},[point,zoom]);
     await page.selectOption('#basemap',id,{force:true});

@@ -2,6 +2,7 @@
 // Viewing never fetches neighbours. An explicit area save can reuse exact
 // local map pixels through the same bounded provider queues.
 const photoTiles = (() => {
+  const isOsm=key=>key==='osm' || key==='outdoor';
   const memory = new Map(), pending = new Map(), cooldown = new Map(), gaps = new Map();
   const decoded = new Map(), writes = new WeakMap();
   let bytes = 0, inventory, checkAt=0;
@@ -349,6 +350,7 @@ const photoTiles = (() => {
     } finally { bitmap.close(); }
   }
   async function tile(key,pos,ctx,signal,upgraded) {
+    if (isOsm(key)) return osmTiles.paint(key,pos,ctx,signal);
     if (sentinel.isScene(key)) return scenes.paint(key,pos,ctx,signal);
     const result=navigator.onLine ? await read(key,pos,signal,!!upgraded) : null;
     if (!result || result.failure)
@@ -408,7 +410,7 @@ const photoTiles = (() => {
           done(error,el);
           // One bounded retry for an interrupted connection without an
           // offline event. HTTP refusals and rate limits must not loop.
-          if (hosted && navigator.onLine && (interrupted || el.coarse)) timer=setTimeout(()=>{
+          if (hosted && !isOsm(key) && navigator.onLine && (interrupted || el.coarse)) timer=setTimeout(()=>{
             if (el.retry && navigator.onLine && !pending.has(address(key,pos))) el.retry();
           },4000);
         } else {
@@ -441,8 +443,9 @@ const photoTiles = (() => {
   function disconnect() {
     // Let pending requests resolve from the local cache immediately.
     inventory=null;
+    osmTiles.disconnect();
     for (const job of pending.values()) job.controller.abort();
     pending.clear();
   }
-  return {layer,protocol,tile,forArea,lifetime,disconnect,reconnect(){inventory=null;},usage:()=>bytes};
+  return {isOsm,layer,protocol,tile,forArea,lifetime,disconnect,reconnect(){inventory=null;},usage:()=>bytes};
 })();

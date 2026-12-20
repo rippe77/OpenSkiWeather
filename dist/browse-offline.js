@@ -37,7 +37,7 @@ const browseOffline = (() => {
   async function backdrop(signal) {
     const network = navigator.connection;
     if (!navigator.onLine || document.hidden || network?.saveData || /2g/.test(network?.effectiveType) ||
-        $('basemap').value === 'relief' || glReady || relief || !diskSpace.limit('terrain')) return;
+        $('basemap').value === 'relief' || photoTiles.isOsm(displayedBase()) || glReady || relief || !diskSpace.limit('terrain')) return;
     const [west,north,east,south] = box();
     // Reduce resolution until at most twelve 256px tiles cover the view.
     let z = Math.min(13,map.getZoom()), n;
@@ -85,7 +85,7 @@ const browseOffline = (() => {
     $('offlineButton').classList.remove('disconnected');
     document.body.classList.remove('disconnected');
     photoTiles.reconnect();
-    if (bases[displayedBase()][0]) {
+    if (bases[displayedBase()][0] || photoTiles.isOsm(displayedBase())) {
       if (glReady) gl.refreshTiles('base');
       else if (relief) relief.schedule();
       else base?.recover?.();

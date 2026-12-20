@@ -169,9 +169,10 @@ class ReliefView {
       cy = Math.floor(center.y) - top;
     const metres = (40075016.69 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / (tiles * 256);
     const pass = sentinel.isScene(key) ? scenes.pass() : null;
+    const kind = photoTiles.isOsm(key) ? reliefKind() : null;
     const old = this.scene;
     const reuse =
-      old && old.z === z && old.left === left && old.top === top && old.size === size && old.key === key && old.pass === pass;
+      old && old.z === z && old.left === left && old.top === top && old.size === size && old.key === key && old.pass === pass && old.kind === kind;
     const heights = reuse ? old.heights : new Float32Array(size * size).fill(NaN);
     const rgba = reuse ? old.rgba : new Uint8ClampedArray(size * size * 4);
     const ready = reuse ? old.ready : new Set();
@@ -181,6 +182,7 @@ class ReliefView {
       ready,
       stale:false,
       pass,
+      kind,
       key,
       z,
       center,
@@ -220,7 +222,7 @@ class ReliefView {
       const ref = heights[cy * size + cx];
       if (!Number.isFinite(ref)) return;
       scene.ref = ref;
-      if (!displayed) this.credit.innerHTML = offlinePack ? areaMaps.credit(key) : key === 'relief' ? demCredit : baseCredit(key) + ' · ' + demCredit;
+      if (!displayed) this.credit.innerHTML = offlinePack ? areaMaps.credit(key) : key === 'relief' || photoTiles.isOsm(key) ? baseCredit(key) : baseCredit(key) + ' · ' + demCredit;
       this.scene = scene;
       this.render(!final);
       if (!displayed) {

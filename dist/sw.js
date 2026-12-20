@@ -1,7 +1,7 @@
 'use strict';
 // Install after the first online visit. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-62';
+const version = 'luode-shell-63';
 const assets = [
   './',
   'openskiweather.svg',
@@ -10,12 +10,12 @@ const assets = [
   'openskiweather-512.png',
   'openskiweather-maskable-512.png',
   'manifest.webmanifest',
-  'style.css?v=61',
+  'style.css?v=63',
   'vendor/leaflet.css',
   'vendor/leaflet.js',
   'vendor/maplibre-gl.css',
   'vendor/icons.svg',
-  'device-store.js?v=62',
+  'device-store.js?v=63',
   'terrain.js?v=60',
   'terrain-cache.js?v=50',
   'terrain-coverage.js?v=44',
@@ -27,7 +27,7 @@ const assets = [
   'weather-cache.js?v=50',
   'api-monitor.js?v=56',
   'weather.js?v=50',
-  'relief.js?v=62',
+  'relief.js?v=63',
   'analysis-core.js?v=55',
   'analysis-queue.js?v=60',
   'analysis-worker.js?v=55',
@@ -42,14 +42,17 @@ const assets = [
   'satellite-cache.js?v=53',
   'satellite.js?v=60',
   'topo-maps.js?v=51',
-  'photo-tiles.js?v=62',
+  'vendor/osm-vector.js',
+  'osm-style.js?v=63',
+  'osm-tiles.js?v=63',
+  'photo-tiles.js?v=63',
   'satellite-worker.js?v=50',
   'satellite-pack.js?v=42',
   'map-link.js?v=56',
   'particles.js?v=50',
   'terrain-worker.js?v=60',
   'contours.wasm?v=50',
-  'map.js?v=62',
+  'map.js?v=63',
   'forecast.js?v=50',
   'history.js?v=10',
   'history-map.js?v=50',
@@ -57,7 +60,7 @@ const assets = [
   'area-local.js?v=62',
   'swiss-offline.js?v=61',
   'area-tools.js?v=62',
-  'area-maps.js?v=62',
+  'area-maps.js?v=63',
   'offline.js?v=62',
   'vendor/delaunator.min.js',
   'grid-detail.js?v=50',
@@ -87,7 +90,7 @@ const assets = [
   'gpx.js?v=55',
   'gpx-map.js?v=55',
   'map-tools.js?v=56',
-  'browse-offline.js?v=50',
+  'browse-offline.js?v=63',
   'app.js?v=62',
 ];
 const absolute = (path) => new URL(path, self.registration.scope).href;

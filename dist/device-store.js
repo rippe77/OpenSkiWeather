@@ -450,6 +450,7 @@ const deviceStore = (() => {
     await commit(meta.id, { ...meta, bytes, bounds:pack.area.bounds, z:pack.area.z },manifest,files,signal);
   }
   function commit(id, meta, manifest, files, signal) {
+    savedVectors=undefined;
     return transaction([...stores,'areas','data'],'readwrite',async t => {
       const previous = await read(t.data.get(id));
       const prior = new Set(previous?.refs || []);
@@ -552,6 +553,29 @@ const deviceStore = (() => {
     }
   }
   const detailTile=(pack,kind,tile)=>transaction(['data','files'],'readonly',t=>detail(t,pack,kind,tile));
+  // In ordinary browsing read only the matching vector extract. Adjacent
+  // display tiles share its decompression and the parsed geometry.
+  let savedVectors;
+  async function savedTopo({z,x,y}) {
+    const n=2**z, u=(x+.5)/n, v=(y+.5)/n;
+    const inside=([w,t,e,b])=>u>=w && u<=e && v>=t && v<=b;
+    if (savedVectors?.until>Date.now() && inside(savedVectors.bounds)) return savedVectors.task;
+    const hit=await transaction(['areas','data','files'],'readonly',async t=>{
+      const entries=await read(t.areas.getAll());
+      for (const entry of entries.sort((a,b)=>b.at-a.at)) {
+        if (!entry.bounds || !inside(entry.bounds)) continue;
+        const pack=await read(t.data.get(entry.id));
+        const hash=pack.maps?.topo?.blob;
+        if (hash) return {hash,bounds:entry.bounds,blob:await read(t.files.get(hash))};
+      }
+    });
+    if (!hit?.blob) return;
+    if (savedVectors?.hash!==hit.hash || savedVectors.until<=Date.now()) {
+      savedVectors={hash:hit.hash,bounds:hit.bounds,until:Date.now()+30000,
+        task:mapFiles.unpack(hit.blob).then(blob=>({blob}))};
+    }
+    return savedVectors.task;
+  }
   // Browsing normally hits the source cache first. If that entry was
   // evicted, the matching area can still supply an offline raster without
   // opening all its weather, vector and terrain files.
@@ -644,6 +668,6 @@ const deviceStore = (() => {
   const outdoorIndex = () => transaction(['catalog'],'readonly',async t =>
     (await read(t.catalog.index('lru').getAll(rangeFor('outdoor'))))
       .filter(row => row.size && deadline(row)>Date.now()));
-  return { missing, saveDetails, detailTile, fallback, outdoorIndex, open, list, load, save, find, put, discard, compactScene, retention, usage, savedBytes, keys, terrain, importTerrain,
+  return { savedTopo, missing, saveDetails, detailTile, fallback, outdoorIndex, open, list, load, save, find, put, discard, compactScene, retention, usage, savedBytes, keys, terrain, importTerrain,
     basemapKeys, trim:() => put(), remove:id=>commit(id) };
 })();

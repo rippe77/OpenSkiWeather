@@ -58,6 +58,8 @@ const bases = {
   mono: ['World_Street_Map', 19],
   topo: ['World_Topo_Map', 19],
   relief: [null, terrainData.maxZoom],
+  osm: [null, terrainData.maxZoom],
+  outdoor: [null, terrainData.maxZoom],
   sentinel: [null,14],
   ...topoMaps.bases,
 };
@@ -89,13 +91,17 @@ const terrains = new Map(),
   heightTiles = new Map();
 function baseCredit(key) {
   if (key==='relief') return demCredit;
+  if (photoTiles.isOsm(key)) return '<span class="map-source-extra"><a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> · </span>'+
+    '<a href="https://openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> · '+
+    '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap<span class="map-source-extra"> contributors</span></a>'+
+    '<span class="map-source-extra"> · '+demCredit+'</span>';
   if (sentinel.isScene(key)) return '<a href="https://dataspace.copernicus.eu/" target="_blank" rel="noopener">Modified Copernicus Sentinel data</a> · AWS';
   if (topoMaps.get(key)) return topoMaps.get(key).credit;
   return mapCredit;
 }
 const reliefKind = () => active.has('contours') ? 'hillshade' : 'relief';
 const baseUrl = key => key==='relief' ? 'luodeterrain://' + reliefKind() + '/{z}/{x}/{y}' :
-  'luodephoto://' + key + '/' + (sentinel.isScene(key) ? scenes.pass() || 'pending' : 'map') + '/{z}/{x}/{y}';
+  'luodephoto://' + key + '/' + (sentinel.isScene(key) ? scenes.pass() || 'pending' : photoTiles.isOsm(key) ? reliefKind() : 'map') + '/{z}/{x}/{y}';
 function activity() {
   const msg = [gpuNote, tileNote, demNote, sunNote, gridNote, missingNote].filter(Boolean).join(' · ');
   $('activity').textContent = msg;
@@ -197,7 +203,7 @@ function showBase(k) {
           attribution: demCredit,
         })
       : photoTiles.layer({
-          key:k, updateWhenIdle:true,
+          key:k, updateWhenIdle:true, kind:photoTiles.isOsm(k) ? reliefKind() : undefined,
           className: k === 'mono' ? 'monochrome-map' : '',
           maxNativeZoom: bases[k][1],
           maxZoom: mapLink.maxZoom,
@@ -228,7 +234,7 @@ function showBase(k) {
     .on('load tileupdate', () => {
       if (ref === base && !ref.isLoading()) {
         if (bases[k][0]) creditBackdrop(ref.canvases().some(el=>el.coarse==='relief'));
-        tileNote = bases[k][0] ? ref.status() :
+        tileNote = bases[k][0] || photoTiles.isOsm(k) ? ref.status() :
           limited==='stale' ? 'Cached map · refresh failed' : errors && !loaded
             ? sentinel.isScene(k) ? '' : 'Basemap unavailable · try another map'
             : errors
@@ -558,7 +564,7 @@ function presentField({rgba,available,flow:nextFlow,stride},enabled,historic,ter
   particleLayer.update({
     key:[W,H,currentModel.id,terrainView,...modes].join('/'),
     flow:nextFlow, stride, w:W, h:H, dpr, cols, rows, modes, style,
-    animate:motionOn && !document.hidden, mono:!!offlinePack || $('basemap').value==='mono',
+    animate:motionOn && !document.hidden, mono:!!offlinePack || ['mono','osm'].includes($('basemap').value),
     minInterval:terrainView ? (light3D ? 48 : 32) : 0,
     count:Math.min(terrainView ? (light3D ? 195 : 750) : 2300,
       Math.ceil(W*H/(terrainView ? 950 : modes.length>1 ? 350 : 470))),
@@ -582,10 +588,11 @@ function syncTerrain() {
   demNote = '';
   // Shaded relief normally includes 100 m lines. Draw just one set when
   // the user selects the adjustable, zoom-dependent contours instead.
-  if (base && (offlinePack || displayedBase() === 'relief') && base.options.kind !== reliefKind()) {
+  if (base && (offlinePack || displayedBase() === 'relief' || photoTiles.isOsm(displayedBase())) && base.options.kind !== reliefKind()) {
     base.options.kind = reliefKind();
-    if (glReady) gl.getSource('base').setTiles([baseUrl('relief')]);
+    if (glReady) gl.getSource('base').setTiles([baseUrl(displayedBase())]);
     else if (!relief) base.redraw();
+    else if (photoTiles.isOsm(displayedBase())) relief.schedule();
   }
   for (const key of ['contours', 'slope', 'aspect']) {
     if (terrains.has(key) && (!active.has(key) || glReady || relief)) {
@@ -762,7 +769,7 @@ async function software3D(bearing) {
   try {
     reliefLibrary ??= new Promise((ok,fail)=>{
       const script = document.createElement('script');
-      script.src = 'relief.js?v=62';
+      script.src = 'relief.js?v=63';
       script.onload = ok;
       script.onerror = fail;
       document.head.append(script);
