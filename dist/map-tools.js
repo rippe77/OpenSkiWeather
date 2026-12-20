@@ -2,7 +2,7 @@
 // Horizontal distances use the same spherical earth as Leaflet. The scale
 // samples the screen at the centre, where a pitched view is least distorted.
 const mapTools = (() => {
-  let vertices = null, ticket = 0, dismiss;
+  let vertices = null;
   const measuring = () => vertices !== null;
   const distance = (m) => m < 1000 ? Math.round(m) + ' m' : +(m / 1000).toFixed(2) + ' km';
   function scale(maxMetres) {
@@ -10,6 +10,7 @@ const mapTools = (() => {
     return [5, 2, 1].find(n => n * unit <= maxMetres) * unit;
   }
   function draw() {
+    mapCompass.refresh();
     outdoorMap.refresh();
     gpxRoutes.draw();
     routeProfile.draw();
@@ -56,8 +57,6 @@ const mapTools = (() => {
     $('toolStatus').textContent = text;
   }
   function close() {
-    ticket++;
-    clearTimeout(dismiss);
     if (measuring()) {
       map.doubleClickZoom.enable();
       gl?.doubleClickZoom.enable();
@@ -65,7 +64,6 @@ const mapTools = (() => {
     vertices = null;
     $('toolBar').hidden = $('undoMeasure').hidden = true;
     $('measure').setAttribute('aria-pressed', 'false');
-    $('locate').removeAttribute('aria-busy');
     $('measurePath').replaceChildren();
   }
   function update() {
@@ -81,6 +79,7 @@ const mapTools = (() => {
     update();
   }
   function begin() {
+    gpsTracker.release();
     routeProfile.close();
     close();
     closeInspection();
@@ -88,40 +87,6 @@ const mapTools = (() => {
       setPane('point', false);
       setPane('layers', false);
     }
-  }
-  function locate() {
-    begin();
-    const request = ticket, original = place;
-    const message = text => {
-      $('locate').removeAttribute('aria-busy');
-      status(text);
-      dismiss = setTimeout(close, 6500);
-    };
-    if (!window.isSecureContext || !navigator.geolocation)
-      return message('Location requires HTTPS and browser support.');
-    $('locate').setAttribute('aria-busy', 'true');
-    status('Finding location…');
-    navigator.geolocation.getCurrentPosition(({coords}) => {
-      if (request !== ticket) return;
-      if (place !== original) return close();
-      const {latitude, longitude, accuracy} = coords;
-      if (!(Math.abs(latitude) <= 85.0511 && Math.abs(longitude) <= 180))
-        return message('Location outside the map.');
-      const ll = [+latitude.toFixed(4), +longitude.toFixed(4)];
-      const detail = accuracy > 0 ? 'Accuracy ±' + distance(accuracy) : 'Device location';
-      if (offlineMode) {
-        if (!offlineBounds?.contains(ll)) return message('Location outside the saved area.');
-        viewLocation(ll, map.getZoom());
-        pinInspection(L.latLng(...ll), false);
-      } else {
-        updatePlace(['My location', detail, ...ll]);
-        livePanel.pin();
-      }
-      message('My location · ' + detail);
-    }, error => {
-      if (request === ticket) message(error.code === 1 ? 'Location blocked. Check site permissions.' :
-        error.code === 3 ? 'Location timed out. Try again.' : 'Location unavailable. Check device settings.');
-    }, {enableHighAccuracy: true, maximumAge: 30000, timeout: 12000});
   }
   function foldTimeline(compact=true) {
     $('atlas').classList.toggle('compact-time', compact);
@@ -134,7 +99,8 @@ const mapTools = (() => {
   function setup() {
     routeProfile.setup();
     gpxRoutes.setup();
-    $('locate').onclick = locate;
+    mapCompass.setup();
+    gpsTracker.setup();
     $('measure').onclick = () => {
       if (measuring()) return close();
       begin();

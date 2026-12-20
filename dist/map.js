@@ -300,7 +300,8 @@ function box() {
   const b = glReady ? gl.getBounds() : map.getBounds();
   return [...world(b.getNorthWest()), ...world(b.getSouthEast())];
 }
-function viewLocation(ll, z) {
+function viewLocation(ll, z, following=false) {
+  if (!following) gpsTracker.release();
   if (glReady) gl.jumpTo({ center: [ll[1], ll[0]], zoom: z - 1 });
   else map.setView(ll, z, { animate: false });
 }
@@ -502,6 +503,11 @@ function drawField() {
         relief.lookup((i%cols)/(cols-1),Math.floor(i/cols)/(rows-1)))};
     }
     view = scene.weather;
+  }
+  if (!terrainView && mapCompass.flat) {
+    if (!weatherMesh || weatherMesh.cols!==cols || weatherMesh.rows!==rows)
+      weatherMesh=mapCompass.mesh(cols,rows);
+    view=weatherMesh;
   }
   if (solar) sunOverlay.draw(b,stamp,view,cols,rows);
   else sunOverlay.clear();
@@ -738,6 +744,7 @@ function end3D() {
   clearTimeout(settleTimer);
   weatherMesh = null;
   $('atlas').classList.remove('terrain-view');
+  const angle=mapCompass.bearing();
   relief?.dispose();
   relief = null;
   gpuNote = '';
@@ -750,6 +757,7 @@ function end3D() {
   terrainMotion = null;
   gl = null;
   glLoading = false;
+  mapCompass.apply(angle);
   $('glmap').hidden = true;
   $('camera3d').hidden = true;
   $('map').style.visibility = '';
@@ -769,7 +777,7 @@ async function software3D(bearing) {
   try {
     reliefLibrary ??= new Promise((ok,fail)=>{
       const script = document.createElement('script');
-      script.src = 'relief.js?v=63';
+      script.src = 'relief.js?v=64';
       script.onload = ok;
       script.onerror = fail;
       document.head.append(script);
@@ -870,6 +878,8 @@ function watchTerrainMotion(view) {
 function bindTerrainEvents() {
   // MapLibre 5 returns a subscription from each on() call.
   gl.on('movestart', startMove);
+  gl.on('move', () => mapCompass.refresh());
+  gl.on('dragstart', () => gpsTracker.release());
   gl.on('moveend', cameraMoved);
   gl.on('resize', cameraMoved);
   gl.on('idle', () => {
@@ -896,7 +906,7 @@ function bindTerrainEvents() {
     }
   });
 }
-async function toggle3D(bearing = -18) {
+async function toggle3D(bearing = mapCompass.flat) {
   if (offlineMode && !offlinePack) return;
   browseOffline.hideCoverage();
   if (glReady || relief || glLoading) {
@@ -1001,20 +1011,17 @@ async function toggle3D(bearing = -18) {
   }
 }
 function rotateView(angle) {
-  if (relief) {
-    relief.bearing = angle ? relief.bearing + angle : 0;
-    relief.queue();
-  } else if (glReady) gl.rotateTo(angle ? gl.getBearing() + angle : 0);
+  mapCompass.set(mapCompass.bearing()+angle);
 }
 $('dimension').onclick = () => toggle3D();
 $('leftTurn').onclick = () => rotateView(-30);
 $('rightTurn').onclick = () => rotateView(30);
-$('north').onclick = () => rotateView(0);
 $('tilt').oninput = (e) => (relief ? relief.queue() : gl?.setPitch(+e.target.value));
 $('zoomIn').onclick = () => (glReady ? gl.zoomIn({ duration: 220 }) : map.zoomIn(1, { animate: !relief }));
 $('zoomOut').onclick = () => (glReady ? gl.zoomOut({ duration: 220 }) : map.zoomOut(1, { animate: !relief }));
-$('center').onclick = () =>
+$('center').onclick = () => {
   viewLocation([place[2], place[3]], Math.max(10, glReady ? gl.getZoom() + 1 : map.getZoom()));
+};
 $('basemap').onchange = (e) => {
   const key = e.target.value;
   baseLayer(key);

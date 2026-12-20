@@ -29,9 +29,10 @@ Open [the local map](http://127.0.0.1:8000/). On Windows, replace `python3` with
 
 ## Map tools
 
-- **Share map** (chain icon) opens a link you can copy. Check the map centre and forecast pin before sharing. The link includes their coordinates, zoom, model, selected forecast hour, basemap, layers, opacity, ski overlays and 3D camera angles when active. The forecast window can change and live imagery opens at its latest available time. The link grants no access to the private beta. It excludes invitations, saved areas and measurements.
+- **Share map** (chain icon) opens a link you can copy. Check the map centre and forecast pin before sharing. The link includes their coordinates, zoom, model, selected forecast hour, basemap, layers, opacity, ski overlays and the 2D bearing or 3D camera angles. The forecast window can change and live imagery opens at its latest available time. The link grants no access to the private beta. It excludes invitations, saved areas and measurements.
 
-- **My location** (arrow) asks the device for a single fix. Use HTTPS or localhost and allow location access in your browser. The map shows the reported accuracy. Online, the location becomes a forecast point and its coordinates go to weather providers. The browser remembers recent points. Tap again to update your position. The crosshair returns to the selected forecast point.
+- **GPS** (arrow) starts continuous location updates. Tap again to stop. Use HTTPS or localhost and allow location access in your browser. The blue marker shows the latest fix. Its arrow shows direction of travel when available. Dragging the map pauses automatic centring while GPS stays on. Use the target beside the speed to resume following. The main crosshair still returns to the selected forecast point.
+- **Compass** points north with its red tip. Drag the compass horizontally or use its left and right arrow keys. Tap it to reset north up in either view. You can also turn two fingers on the map or drag with the right mouse button in 2D. The bearing carries across 2D and 3D.
 - **Measure distance** (ruler) lets you tap two or more points without moving the forecast pin. Pan or zoom to continue, choose **Undo** to remove a point and close the tool to clear the path. The total is horizontal distance. It excludes elevation gain and trail bends between taps.
 - **Layers → Terrain → Import GPX** adds tracks, routes and waypoints from a UTF-8 GPX 1.0 or 1.1 file (up to 10 MiB and 100,000 points). Use **GPX tracks** to show or hide all imports together. The browser remembers this setting. **Saved tracks → View** fits the map to a file and leaves the forecast pin in place. Distance excludes gaps between track segments. Ascent and descent use the recorded elevations where complete.
 - **Scale** shows metres or kilometres at the map centre. In a tilted view it is approximate and varies across the screen.
@@ -61,6 +62,16 @@ The original name and text stay visible alongside any English supplied by the so
 Tap a line to analyse the connected section. **Along the route** in any GPX, ski or Outdoor profile looks for mapped places within 150 m. Distances follow the recorded order, skipping gaps. The offset is straight-line distance from the track. A nearby building may be separated by a cliff or river. Select a row to inspect the point and move the profile cursor. Very long tracks use places in the current view and report partial coverage.
 
 Outdoor uses the browser's shared map cache. It can reuse overlapping windows when offline. Saving an area requests all available Outdoor groups, including places and access points. You can turn layers on later. Check saved coverage before a trip. Cached attributes and source translations work offline. To obtain new fields in an older saved area, update the area online. Extra Finnish site details and generated translations use the browsing cache and can be evicted separately. External pages, reservations and current closure information require a connection. See [sources and licences](DATA_SOURCES.md#outdoor-layers).
+
+### GPS in the field
+
+The GPS strip shows device speed in km/h and GPS altitude in metres. Tap the strip to see accuracy, course, coordinates, approximate distance, elapsed time and fix age. A dash means the device did not supply the reading. GPS altitude can differ from mapped terrain elevation. A fix older than 30 seconds turns grey. Keep the page visible and the screen awake. Browsers can suspend updates in the background. Continuous high-accuracy tracking uses more battery.
+
+Open a route profile to see estimated distance to the route, remaining distance and ascent in profile order. The estimate uses the closest sampled segment. It may pick a different branch at a crossing. Travel time assumes your current speed and appears only near the route while moving. Check your route and conditions independently.
+
+Select **Record GPX** to start a local recording. **Save GPX** ends the recording and keeps GPS running. **Stop GPS** also saves an active recording. A gap longer than 30 seconds starts a separate segment. A recording saves automatically at 70,000 fixes. Save before closing the page to avoid losing an unfinished track. Find the file under **Layers → Terrain → Saved tracks**. If browser storage fails, download a backup from the GPS strip.
+
+On the ordinary online map the first fix sets a forecast point and sends rounded coordinates to weather services unless you are measuring, viewing a route or have moved away. Later fixes move the marker independently. Following can request new map tiles and weather grids. The browser remembers recent points and the map view. Check the centre and pin before sharing. Shared links exclude tracking state and GPX files. GPS also works inside saved areas without changing the saved forecast.
 
 ### Route profiles
 

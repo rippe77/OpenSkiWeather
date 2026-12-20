@@ -611,7 +611,7 @@ const gridDetail = (() => {
     const idx = 4 + enabled.indexOf(metric);
     for (const p of visible) p.value = historic ? p.data : p.data[idx];
     const ordered = visible
-      .filter((p) => Number.isFinite(p.value) && (!(glReady || relief) || position(p)))
+      .filter((p) => Number.isFinite(p.value) && (!(glReady || relief || mapCompass.flat) || position(p)))
       .sort((a, b) => b.value - a.value);
     const total = ordered.length;
     const now = Date.now();

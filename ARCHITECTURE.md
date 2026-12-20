@@ -47,7 +47,9 @@ flowchart TD
 | Outdoor | `outdoor-data.js`, `outdoor-cache.js`, `outdoor-map.js`, `feature-info.js` | Select regional sources and bounded queries, retain separate point and line records, render on canvas or MapLibre and reuse the ski line picker. Public feature details keep source descriptions and English versions together. The weather grid is independent |
 | Route profiles | `route-analysis.js`, `route-profile.js` | Sample each separate line by horizontal distance. Share one terrain mosaic with the sunlight worker and read weather from the active forecast grid. Abort tile work on close and discard superseded results |
 | Personal GPX tracks | `gpx.js`, `gpx-map.js` | Read GPX locally, preserve track breaks, project lines and points on canvas or drape them on MapLibre terrain. One saved visibility switch covers all files |
-| Map tools | `map-tools.js` | One-shot device location, metric scale, multi-point distance and the phone timeline |
+| Map tools | `map-tools.js` | Metric scale, multi-point distance and the phone timeline |
+| GPS | `gps.js` | One explicit geolocation watch per tab. Keep tracking, camera following and optional recording independent. Send only completed GPX files to the personal library. |
+| Bearing | `compass.js` | Rotate the Leaflet pane around the viewport centre. Invert that rotation for gestures and ground sampling. Keep the same bearing in MapLibre and software 3D. |
 | Imagery | `jma.js`, `live-data.js`, `local-maps.js`, `imagery.js` | Region selection, provider clocks, reprojection, legends and cached frames |
 | Raster processing | `radar-worker.js` | Decodes selected regional products off the UI thread, with GeoTIFF.js and proj4js loaded when needed |
 | Observations | `observations.js`, `live-panel.js`, `bulletins.js` | Nearby stations, previous-run checks, public provider links and published warnings |

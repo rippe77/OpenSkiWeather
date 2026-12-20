@@ -10,6 +10,7 @@ import { checkAreas } from '../tests/areas.browser.mjs';
 import { checkOutdoor } from '../tests/outdoor.browser.mjs';
 import { checkSatellitePicker } from '../tests/satellite-picker.browser.mjs';
 import { checkImageryCache } from '../tests/imagery-cache.browser.mjs';
+import { checkNavigation } from '../tests/navigation.browser.mjs';
 import { checkTopoMaps, checkLocalMapOffline } from '../tests/topo-maps.browser.mjs';
 
 const secret = randomBytes(32).toString('base64url');
@@ -172,12 +173,7 @@ async function checkMap(page, context, width) {
   assert.equal(await page.locator('#measurePath circle').count(), 0);
 
   await checkElevation(page, width);
-  await context.grantPermissions(['geolocation']);
-  await context.setGeolocation({latitude: 46.8, longitude: 9.8, accuracy: 18});
-  await page.click('#locate');
-  await page.waitForFunction(() => place[2] === 46.8 && place[3] === 9.8);
-  assert.match(await page.locator('#toolStatus').innerText(), /18 m/);
-  await page.click('#endTool');
+  await checkNavigation(page,context);
 
   // Both route types are mapped around Chamonix in the local snapshot.
   await page.evaluate(() => map.setView([45.93, 6.87], 12, {animate: false}));

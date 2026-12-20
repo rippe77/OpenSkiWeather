@@ -351,7 +351,8 @@ header {
   height: 13px;
   pointer-events: none;
 }
-.leaflet-tooltip.point-label,
+.leaflet-tooltip.point-label { padding:0; border:0; background:none; box-shadow:none; }
+.leaflet-tooltip.point-label span,
 .gl-pin span {
   background: #132423ed;
   border: 1px solid #afdb887d;
@@ -4784,4 +4785,63 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
   #areaToolbar { flex-wrap:nowrap; width:min(94%,510px); padding:6px; bottom:10px; }
   #areaToolbar div { flex-basis:auto; }
   #areaToolbar small { display:none; }
+}
+
+/* Bearing and live device position. Only the geographic panes turn. */
+.bearing-pane { position:absolute; inset:0; }
+.bearing-pane .point-label span { display:block; rotate:var(--bearing); transform-origin:-15px 50%; }
+#north { touch-action:none; cursor:ew-resize; padding:0; }
+#needle { display:block; width:28px; height:28px; margin:auto; }
+#locate[aria-pressed='true'] { background:#86d3ff; color:#10252c; }
+#gpsFix {
+  pointer-events:none; position:absolute; left:0; top:0; width:18px; height:18px;
+  margin:-9px; z-index:5; border-radius:50%; border:3px solid white;
+  background:#1280ea; box-shadow:0 0 0 8px #1586fd38,0 1px 5px #000b;
+}
+#gpsFix span {
+  position:absolute; inset:-3px; filter:drop-shadow(0 1px 1px #0009);
+}
+#gpsFix span::before {
+  content:""; position:absolute; left:2px; bottom:20px; width:14px; height:11px;
+  clip-path:polygon(50% 0,100% 100%,50% 75%,0 100%); background:#4eb5ff;
+}
+#gpsFix.stale { background:#807965; box-shadow:0 0 0 6px #ffc56555; }
+#gpsBar {
+  position:absolute; z-index:6; top:calc(var(--edge) + 47px); left:50%; transform:translateX(-50%);
+  max-width:min(306px,100% - 24px); width:max-content; border:1px solid #76968d73;
+  border-radius:12px; background:#10211ff5; color:#f3f9f4; box-shadow:var(--shadow);
+  font-size:.8rem; font-variant-numeric:tabular-nums;
+}
+#gpsBar:has(#gpsDetails:not([hidden])) {width:304px;}
+.terrain-view #gpsBar {top:calc(var(--edge) + 93px);}
+#gpsBar:not([hidden]) ~ #toolBar { margin-top:42px; }
+#gpsBar:has(#gpsDetails:not([hidden])) ~ #toolBar, .history-open #gpsBar { visibility:hidden; }
+.gps-strip, #gpsSummary, .gps-actions { display:flex; align-items:center; gap:7px; }
+.gps-strip { gap:0; padding:2px; }
+#gpsSummary { flex:1; padding:0 7px; min-height:32px; justify-content:space-between; }
+#gpsSummary strong { white-space:nowrap; }
+#gpsStatus { color:#9bdbff; font-size:.72rem; }
+#gpsLight { width:7px; height:7px; background:#75caff; border-radius:50%; flex-shrink:0; }
+.gps-stale #gpsLight { background:#ffbe72; }
+.recording #gpsLight { background:#ff685c; }
+#gpsSummary .ico { width:14px; color:var(--muted); }
+#gpsSummary[aria-expanded=true] .ico {transform:rotate(180deg);}
+#gpsFollow {width:32px; height:32px; border-radius:8px; padding:0; flex-shrink:0;}
+#gpsFollow[aria-pressed=true] { color:#97d8ff; background:#254450; }
+#gpsDetails { border-top:1px solid var(--line); padding:10px 11px; max-height:calc(100dvh - 255px); overflow:auto; }
+.gps-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:9px 5px; }
+.gps-stats span, #gpsNote { color:var(--muted); font-size:.72rem; }
+.gps-stats strong {display:block; color:white; margin-top:3px; font-size:.81rem;}
+#gpsCoords, #gpsRoute, #gpsNote {display:block; margin-top:9px; line-height:1.35;}
+#gpsCoords {color:#b4dffe;}
+#gpsExport {width:100%; min-height:32px; color:var(--lime);}
+#gpsRoute {color:var(--lime);}
+.gps-actions {margin-top:11px;}
+.gps-actions button { min-height:34px; background:#2b433e; border-radius:7px; flex:1; }
+#gpsStop { color:#ffbcb1; }
+@media (max-width:530px) {
+  #gpsBar { max-width:calc(100% - 68px); left:calc(50% + 21px); }
+  #gpsSummary {gap:5px; font-size:.76rem;}
+  #north { min-width:34px; }
+  #camera3d {left:calc(50% + 18px);}
 }

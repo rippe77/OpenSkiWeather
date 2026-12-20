@@ -372,6 +372,8 @@ const skiMap = (() => {
         if (!relief.scene?.picks) return;
         paintRelief(relief.scene);
       } else {
+        ctx.save();
+        ctx.rotate(-mapCompass.flat*Math.PI/180);
         const origin = map.containerPointToLayerPoint([0, 0]).add(map.getPixelOrigin()),
           units = 256 * 2 ** z;
         const centre = map.getCenter().lng;
@@ -391,6 +393,7 @@ const skiMap = (() => {
           z,
         );
         if (offlinePack) ctx.restore();
+        ctx.restore();
       }
     }
     if (z < 12) return;

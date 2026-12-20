@@ -123,6 +123,7 @@ const gpxRoutes = (() => {
       return;
     }
     dialog.close();
+    gpsTracker.release();
     closeInspection();
     if (smallScreen.matches) setPane('layers', false);
     if (w === e && s === n) return viewLocation([s,w], 15);
@@ -293,5 +294,11 @@ const gpxRoutes = (() => {
     dialog.onclose = () => { if (!dialog.open) $('gpxList').replaceChildren(); };
     run(refresh);
   }
-  return {draw, setup, tracks};
+  async function saveRecording(file) {
+    const saved=await gpxLibrary.save(file,rows.length);
+    await refresh(saved);
+    storageStatus(true);
+    if (!enabled) setVisible(true);
+  }
+  return {draw, setup, tracks, saveRecording};
 })();

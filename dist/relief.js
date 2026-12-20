@@ -48,7 +48,11 @@ class ReliefView {
   bindGestures() {
     const canvas = this.canvas,
       touches = new Map();
-    let drag, spread;
+    let drag, spread, twist;
+    const angle=()=>{
+      const [a,b]=touches.values();
+      return Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;
+    };
     const distance = () => {
       const [a, b] = [...touches.values()];
       return Math.hypot(a.x - b.x, a.y - b.y);
@@ -60,14 +64,23 @@ class ReliefView {
       if (touches.size === 1) drag = { x: e.clientX, y: e.clientY };
       if (touches.size === 2) {
         spread = distance();
+        twist={start:angle(),base:this.bearing};
         drag = null;
       }
     };
     canvas.onpointermove = (e) => {
       if (!touches.has(e.pointerId)) return;
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size===2 && twist) {
+        const delta=(angle()-twist.start+540)%360-180;
+        if (twist.active || Math.abs(delta)>6) {
+          twist.active=true;
+          mapCompass.set(twist.base-delta);
+        }
+      }
       if (drag && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5) {
         canvas.style.transform = 'translate(' + (e.clientX - drag.x) + 'px,' + (e.clientY - drag.y) + 'px)';
+        gpsTracker.release();
         if (!movingMap) startMove();
       }
     };
@@ -467,6 +480,7 @@ class ReliefView {
     ctx.putImageData(frame, 0, 0);
     if (!this.adjusting) imageryMap.reproject();
     this.pin();
+    mapCompass.refresh();
   }
   lookup(x, y) {
     const s = this.scene;

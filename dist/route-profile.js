@@ -26,6 +26,7 @@ const routeProfile = (() => {
     current.request.controller.abort();
     current.request.close();
     current = null;
+    gpsTracker.route(null);
     clearTimeout(redraw);
     redraw = null;
     panel.hidden = true;
@@ -77,6 +78,7 @@ const routeProfile = (() => {
     chart();
   }
   function fit() {
+    gpsTracker.release();
     const [w,s,e,n] = current.bounds;
     const size = map.getSize();
     const left = Math.min(36+$('layersPane').offsetWidth, size.x*.38);
@@ -311,6 +313,7 @@ const routeProfile = (() => {
     try { profile = routeAnalysis.build(feature.parts,feature.heights,length); }
     catch (error) { return modelChooser.say(error.message); }
     current = {...profile,feature,request:boundedRequest(),index:0,loading:true};
+    gpsTracker.route(current);
     if (clicked) {
       let best = Infinity;
       current.samples.forEach((p,i) => {

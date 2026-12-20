@@ -199,6 +199,28 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
     await page.click('#dimension');
     await page.waitForFunction(()=>relief?.scene?.key==='savedTopo' && !movingMap);
     await screenshot('3d-topo');
+    await page.click('#rightTurn');
+    assert.equal(await page.evaluate(()=>mapCompass.bearing()),30);
+    await page.click('#north');
+    assert.equal(await page.evaluate(()=>mapCompass.bearing()),0);
+    const center=await page.evaluate(()=>[map.getCenter().lat,map.getCenter().lng]);
+    await page.context().setGeolocation({latitude:center[0],longitude:center[1],accuracy:12});
+    await page.click('#locate');
+    await page.waitForSelector('#gpsFix');
+    await page.click('#gpsSummary');
+    await page.click('#gpsRecord');
+    await page.waitForTimeout(1050);
+    await page.context().setGeolocation({latitude:center[0]+.0001,longitude:center[1],accuracy:12});
+    await page.waitForFunction(()=>$('gpsNote').textContent.includes('2 fixes'));
+    await page.click('#gpsRecord');
+    await page.waitForFunction(()=>$('gpsNote').textContent.includes('GPX saved'));
+    await page.evaluate(async()=>{
+      const row=(await gpxLibrary.list()).find(item=>item.name.startsWith('GPS '));
+      if (!row?.hasPath) throw Error('Missing offline GPS track');
+      await gpxLibrary.remove(row.id);
+    });
+    await page.click('#locate');
+    assert(await page.locator('#gpsFix').isHidden());
     await page.click('#dimension');
     await page.waitForFunction(()=>!relief && !base.isLoading());
     if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');

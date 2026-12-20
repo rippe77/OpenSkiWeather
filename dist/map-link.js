@@ -43,6 +43,7 @@ const mapLink = (() => {
     if (active.has('exposure') && fullExposureDay) params.set('day','1');
     for (const id of Object.keys(periods)) if (active.has(id)) params.set(id,periods[id]);
     if (glReady || relief) params.set('cam',coord([+$('tilt').value,(glReady ? gl.getBearing() : relief.bearing)%360]));
+    else if (typeof mapCompass!=='undefined' && mapCompass.flat) params.set('rot',+mapCompass.flat.toFixed(2));
     const url=new URL(location.href);
     url.search='';
     url.hash=params.toString().replaceAll('%2C',',');

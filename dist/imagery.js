@@ -521,9 +521,12 @@ const imageryMap = (() => {
       if (canvas.width !== size.x) canvas.width = size.x;
       if (canvas.height !== size.y) canvas.height = size.y;
       // Transparent pixels in the replacement must also erase previous echoes.
+      ctx.save();
+      ctx.rotate(-mapCompass.flat*Math.PI/180);
       ctx.globalCompositeOperation = 'copy';
       ctx.imageSmoothingEnabled = key === 'satellite';
       ctx.drawImage(m, p.left * scale - origin.x, p.top * scale - origin.y, m.width * scale, m.height * scale);
+      ctx.restore();
     }
     canvas.hidden = false;
     alpha();

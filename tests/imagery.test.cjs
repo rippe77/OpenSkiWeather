@@ -44,14 +44,14 @@ async function viewer(t, { expires = 0, saveData = false, provider = 'FMI',
   const $ = id => elements[id] ??= {
     style: {}, classList: { toggle() {} }, setAttribute(k,v) { this[k] = v; },
     removeAttribute(k) { delete this[k]; }, replaceChildren() {},
-    getContext() { return { drawImage(m) { elements.jmaCanvas.value = m.value; } }; },
+    getContext() { return { save(){}, restore(){}, rotate(){}, drawImage(m) { elements.jmaCanvas.value = m.value; } }; },
   };
   const env = {
     URLSearchParams, AbortController, AbortSignal, Date, performance: { now: Date.now }, location: {}, $,
     setTimeout, clearTimeout, setInterval, clearInterval,
     window: { addEventListener() {} }, document: { addEventListener() {}, createElement: () => ({style: {}}) },
     jmaData: { products: {}, covers: () => false }, livePanel: { moving() {} },
-    light3D: true, navigator: { onLine: true, connection: { saveData } },
+    mapCompass: {flat:0}, light3D: true, navigator: { onLine: true, connection: { saveData } },
     liveCache: {
       deadline: () => expires > Date.now() ? expires : 0,
       recentSize: (kind, provider, url) => expires > Date.now() && cached.has(url) ? bytes : 0,

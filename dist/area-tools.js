@@ -82,7 +82,9 @@ const areaTools = (() => {
     was3D=!!(glReady || relief || glLoading);
     if (was3D) end3D();
     map.stop();
-    previous={center:map.getCenter(),zoom:map.getZoom()};
+    gpsTracker.release();
+    previous={center:map.getCenter(),zoom:map.getZoom(),bearing:mapCompass.flat};
+    mapCompass.set(0);
     $('areaEditor').hidden=false;
     $('atlas').classList.add('drawing-area');
     document.querySelector('header').inert=true;
@@ -108,6 +110,7 @@ const areaTools = (() => {
       for (const b of $('areaSizes').children) b.setAttribute('aria-pressed','false');
       $('chooseArea').textContent='Edit selected area';
     } else map.setView(previous.center,previous.zoom,{animate:false});
+    mapCompass.set(previous.bearing);
     if (was3D) toggle3D();
     $('offlineButton').click();
     $('chooseArea').focus();
