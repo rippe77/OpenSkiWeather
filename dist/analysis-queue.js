@@ -90,7 +90,7 @@ const analysisQueue = (() => {
 const terrainPixels = (() => {
   const ids = new WeakMap(), queue = [];
   let worker, local = false, running = false, serial = 0;
-  const url = 'terrain-worker.js?v=50';
+  const url = 'terrain-worker.js?v=60';
   function pump() {
     if (running) return;
     while (queue.length && queue[0].signal.aborted) {

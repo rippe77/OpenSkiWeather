@@ -8,52 +8,43 @@ let offlinePack = null,
 function savedList() { return deviceStore.list(); }
 function getPack(id) { return deviceStore.load(id); }
 function writePack(meta, data, signal) { return deviceStore.save(meta, data, signal); }
-function areaPlan(p, km, model = currentModel) {
+function areaPlan(p, km, model = currentModel, selection = null, detail = 0) {
   const [x, y] = world(L.latLng(p[2], p[3]));
   const circumference = 40075.01669 * Math.cos((p[2] * Math.PI) / 180);
-  const z = Math.max(2, Math.min(14, Math.floor(Math.log2((circumference * 5) / km))));
-  const scale = 2 ** z,
-    half = (km * scale) / (2 * circumference);
-  const x0 = Math.floor(x * scale - half),
-    y0 = Math.floor(y * scale - half);
-  const x1 = Math.ceil(x * scale + half),
-    y1 = Math.ceil(y * scale + half);
-  if (x0 < 0 || x1 > scale || y0 < 0 || y1 > scale) return null;
-  const bounds = [x0 / scale, y0 / scale, x1 / scale, y1 / scale];
+  const width = km / circumference;
+  const box = selection || [x-width/2,y-width/2,x+width/2,y+width/2];
+  const dx=box[2]-box[0], dy=box[3]-box[1];
+  if (!box.every(Number.isFinite) || !(dx>0 && dy>0) ||
+      Math.max(dx,dy)*circumference>100.01 || ![-1,0,1].includes(detail)) return null;
+  const z = Math.max(2, Math.min(14, Math.floor(Math.log2(5/Math.max(dx,dy)))+detail));
+  const scale = 2 ** z;
+  const x0 = Math.floor(box[0]*scale), y0 = Math.floor(box[1]*scale);
+  const x1 = Math.ceil(box[2]*scale), y1 = Math.ceil(box[3]*scale);
+  if (x0<0 || x1>scale || y0<0 || y1>scale) return null;
+  // Custom areas retain the selected rectangle. Only DEM reads round outwards.
+  const bounds = selection || [x0/scale,y0/scale,x1/scale,y1/scale];
   const tiles = [];
-  for (let ty = y0; ty < y1; ty++) for (let tx = x0; tx < x1; tx++) tiles.push({ z, x: tx, y: ty });
-  if (
-    [
-      [x0, y0],
-      [x1, y0],
-      [x0, y1],
-      [x1, y1],
-    ].some(([i, j]) => !model.covers(coords(i / scale, j / scale)))
-  )
-    return null;
-  const plan = gridPlan(bounds, model);
-  const size =
-    Math.round(((x1 - x0) * circumference) / scale) +
-    ' × ' +
-    Math.round(((y1 - y0) * circumference) / scale) +
-    ' km';
-  return { z, bounds, tiles, n: plan.n, points: plan.points, plan, size };
+  for (let ty=y0;ty<y1;ty++) for (let tx=x0;tx<x1;tx++) tiles.push({z,x:tx,y:ty});
+  for (const i of [bounds[0],bounds[2]]) for (const j of [bounds[1],bounds[3]])
+    if (!model.covers(coords(i,j))) return null;
+  const plan=gridPlan(bounds,model);
+  const size=[0,1].map(i=>+((bounds[i+2]-bounds[i])*circumference).toFixed(2)).join(' × ')+' km';
+  return {z,bounds,tiles,n:plan.n,points:plan.points,plan,size,detail,selection,
+    metres:circumference*1000/(256*scale)};
 }
 function showSize() {
-  const plan = areaPlan(place, areaWidth);
-  $('saveName').textContent = place[0];
-  $('saveCoords').textContent = locationLabel(place);
-  $('sizeNote').textContent = plan
-    ? currentModel.name +
-      ' · ' +
-      plan.size +
-      ' · ' +
-      plan.tiles.length +
-      ' terrain tiles · ' +
-      plan.points.length +
-      ' weather points'
-    : 'Area outside coverage. Try a smaller area or Best Match.';
-  $('saveArea').disabled = !plan || !navigator.onLine || Boolean(downloadController);
+  if (offlineMode || downloadController) return;
+  const {p,area,options}=areaTools.draft();
+  $('saveName').hidden=!!area?.selection;
+  $('customName').hidden=!area?.selection;
+  $('saveName').textContent=p[0];
+  $('saveCoords').textContent=locationLabel(p);
+  $('sizeNote').textContent=area
+    ? area.size+' · '+area.tiles.length+' terrain tiles · '+area.metres.toFixed(1)+' m grid · '+
+      currentModel.name+' · '+area.points.length+' weather points'
+    : 'Outside model coverage or map limits. Adjust the area or choose Best Match.';
+  $('areaEstimate').textContent=area ? 'Estimated size ≈ '+areaTools.estimate(area,options)+' MiB' : '';
+  $('saveArea').disabled=!area || !navigator.onLine;
 }
 function timeoutAfter(ms, message) {
   return new Promise((_, reject) => setTimeout(() => reject(Error(message)), ms));
@@ -122,10 +113,11 @@ function areaTime(at, zone) {
 }
 async function saveArea(previous = null, weatherOnly = false) {
   if (downloadController || offlineMode || !navigator.onLine) return;
-  const p = previous?.place || place.slice(),
-    km = previous?.km || areaWidth,
-    model = previous ? modelAtlas.byId.get(previous.model || 'best_match') : currentModel,
-    area = model && areaPlan(p, km, model);
+  const draft=previous ? null : areaTools.draft();
+  const p=previous?.place || draft.p, km=previous?.km ?? (draft?.area?.selection ? 0 : areaWidth);
+  const model=previous ? modelAtlas.byId.get(previous.model || 'best_match') : currentModel;
+  const options=previous ? previous.options : draft.options;
+  const area=previous ? model && areaPlan(p,km,model,previous.area.selection,previous.area.detail) : draft.area;
   if (!area) {
     $('areaStatus').textContent = 'Model or area no longer available. Save another area.';
     return;
@@ -138,10 +130,13 @@ async function saveArea(previous = null, weatherOnly = false) {
   const { signal } = controller;
   const status = $('areaStatus'),
     progress = $('areaProgress');
-  const timeout = setTimeout(() => controller.abort('timeout'), 120000);
+  const timeout = setTimeout(() => controller.abort('timeout'), weatherOnly?120000:300000);
   const needed = previous ? [] : area.tiles;
   progress.max = needed.length + (weatherOnly ? 1 : 3) + Math.ceil((area.points.length + 1) / 10);
+  if (!weatherOnly && options?.scene) progress.max+=area.tiles.length;
   progress.value = 0;
+  $('customName').hidden=true;
+  $('saveName').hidden=false;
   $('saveName').textContent = p[0];
   $('saveCoords').textContent = locationLabel(p);
   if (previous) $('sizeNote').textContent = 'Reusing saved terrain · ' + area.size;
@@ -161,7 +156,8 @@ async function saveArea(previous = null, weatherOnly = false) {
     ]);
     signal.throwIfAborted();
     const estimate = await navigator.storage?.estimate?.();
-    if (estimate?.quota && estimate.quota - estimate.usage < needed.length * 270000 + 4000000)
+    const extraBytes=weatherOnly ? 0 : (options?.topo?1250000:0)+(options?.scene?area.tiles.length*42000:0);
+    if (estimate?.quota && estimate.quota - estimate.usage < needed.length * 270000 + 4000000 + extraBytes)
       throw Error('Insufficient storage. Free some space and try again.');
     const tiles = previous?.tiles || {}, gsi = previous?.gsi || [],
       nodes = [],
@@ -234,8 +230,15 @@ async function saveArea(previous = null, weatherOnly = false) {
       )
     )
       throw Error('The saved forecast would be incomplete. Try again later.');
+    let maps=previous?.maps;
+    if (!weatherOnly && options && (options.topo || options.scene)) {
+      status.textContent='Saving selected maps…';
+      maps=await areaMaps.save(area,options,maps,signal,()=>progress.value++);
+      signal.throwIfAborted();
+    }
     const data = {
-      id: previous?.id || pointKeyFor(p, model) + '-' + km,
+      id: previous?.id || crypto.randomUUID(),
+      maps,options,
       model: model.id,
       km,
       at,
@@ -261,9 +264,11 @@ async function saveArea(previous = null, weatherOnly = false) {
       label: locationLabel(p),
       size: area.size,
       skiIncluded: Array.isArray(ski),
+      skiRetained: skiFailed && Array.isArray(ski),
       outdoorIncluded: !!outdoor?.files.length,
       outdoorPartial: outdoorFailed || outdoor?.incomplete,
     };
+    if (options) meta.coverage=areaMaps.report(area,maps,options,meta);
     $('stopArea').hidden = true;
     status.textContent = 'Verifying saved area…';
     await writePack(meta, data, signal);
@@ -272,6 +277,8 @@ async function saveArea(previous = null, weatherOnly = false) {
     status.textContent = previous
       ? (weatherOnly ? 'Weather updated for ' : 'Area updated for ') + p[0] + '.'
       : 'Saved on this device. Choose Open offline to try the saved map.';
+    if (maps?.failed?.length || maps?.image?.partial || maps?.topo?.partial)
+      status.textContent+=' Check saved map coverage below.';
     if (outdoorFailed) status.textContent += ' Outdoor coverage incomplete. Kept any previously saved data.';
     if (skiFailed)
       status.textContent += ski
@@ -310,22 +317,22 @@ async function listAreas() {
     for (const entry of saved) {
       const card = document.createElement('article');
       const name = document.createElement('strong');
-      name.textContent = entry.name;
+      name.textContent = entry.name || 'Saved area';
       const coordsLine = document.createElement('div');
       coordsLine.textContent =
         (modelAtlas.byId.get(entry.model || 'best_match')?.name || 'Saved model') +
         ' · ' +
-        entry.label +
+        (entry.label || 'Earlier download') +
         ' · ' +
         entry.size +
         ' · ' +
         fmt(entry.bytes / 1048576, 1) +
         ' MiB';
       const updated = document.createElement('div');
-      updated.textContent = 'Saved ' + areaTime(entry.at, entry.zone);
+      updated.textContent = 'Saved ' + areaTime(entry.at, entry.zone || 'UTC');
       const expiry = document.createElement('div');
       expiry.textContent =
-        entry.end <= Date.now() / 1000
+        !Number.isFinite(entry.end) || entry.end <= Date.now() / 1000
           ? 'Weather expired · terrain only'
           : 'Forecast through ' +
             clock(entry.end - 3600, entry.zone, {
@@ -374,7 +381,7 @@ async function listAreas() {
           const refresh = document.createElement('button');
           refresh.textContent = label;
           refresh.className = 'area-refresh';
-          refresh.title = weatherOnly ? 'Keep terrain, ski and Outdoor data' : 'Refresh weather, ski and Outdoor data';
+          refresh.title = weatherOnly ? 'Keep terrain, saved maps, ski and Outdoor data' : 'Refresh weather, saved maps, ski and Outdoor data';
           refresh.onclick = () => update(weatherOnly);
           actions.append(refresh);
         }
@@ -383,7 +390,9 @@ async function listAreas() {
       if (entry.outdoorIncluded || entry.outdoorPartial)
         coordsLine.textContent += entry.outdoorPartial ? ' · Partial Outdoor' : ' · Outdoor';
       if (!entry.skiIncluded) coordsLine.textContent += ' · No ski map';
-      card.append(name, coordsLine, updated, expiry, actions);
+      card.append(name, coordsLine, updated, expiry);
+      if (entry.coverage) card.append(areaMaps.summary(entry.coverage));
+      card.append(actions);
       list.append(card);
     }
   } catch {
@@ -391,9 +400,11 @@ async function listAreas() {
   }
 }
 function setupAreas() {
+  areaTools.setup();
   $('offlineButton').onclick = () => {
     browseOffline.status();
     if (!downloadController) {
+      areaTools.sync();
       showSize();
       $('areaStatus').textContent =
         !navigator.onLine && !offlineMode ? 'Offline · Only downloaded data is available.' : '';
@@ -415,6 +426,7 @@ function setupAreas() {
   $('coverageClose').onclick = browseOffline.hideCoverage;
   for (const button of $('areaSizes').children)
     button.onclick = () => {
+      areaTools.reset();
       areaWidth = +button.dataset.km;
       for (const b of $('areaSizes').children) b.setAttribute('aria-pressed', String(b === button));
       showSize();
@@ -517,10 +529,15 @@ async function startOffline() {
     map.setMaxZoom(Math.min(mapLink.maxZoom, z + 6));
     map.setMaxBounds(offlineBounds);
     map.options.maxBoundsViscosity = 1;
-    map.setView(pack.place.slice(2, 4), Math.max(z - 1, map.getBoundsZoom(offlineBounds, true)), {
+    const initial=pack.area.selection && !pack.options?.start3D
+      ? map.getBoundsZoom(offlineBounds,false,L.point(20,120))
+      : Math.max(z-1,map.getBoundsZoom(offlineBounds,true));
+    map.setView(pack.place.slice(2,4),initial, {
       animate: false,
     });
-    base = new TerrainSurface({ kind: 'relief', ...localTileOptions(), maxZoom: mapLink.maxZoom, attribution: demCredit });
+    areaMaps.menu(pack);
+    base = new TerrainSurface({ kind: reliefKind(), savedBase:true, key:$('basemap').value,
+      ...localTileOptions(), maxZoom: mapLink.maxZoom, attribution:areaMaps.credit($('basemap').value) });
     base
       .on('tileload load', renderInspection)
       .on('tileerror', () => {
@@ -544,6 +561,7 @@ async function startOffline() {
     outdoorMap.restore(pack.outdoor);
     skiMap.refresh();
     refreshOffline();
+    if (pack.options?.start3D) toggle3D();
   } catch (e) {
     $('savedBadge').textContent = 'Offline · No map';
     $('weekToggle').disabled = true;

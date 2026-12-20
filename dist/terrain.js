@@ -155,7 +155,10 @@ const TerrainSurface = typeof L==='undefined' ? null : L.GridLayer.extend({
       tile.heights = heights;
       const rgba = await terrainPixels(heights, coords, this.options.kind, signal);
       signal.throwIfAborted();
-      tile.getContext('2d').putImageData(new ImageData(rgba,size,size),0,0);
+      const ctx=tile.getContext('2d');
+      ctx.putImageData(new ImageData(rgba,size,size),0,0);
+      if (this.options.savedBase) await areaMaps.overlay(ctx,coords,this.options.key,offlinePack);
+      signal.throwIfAborted();
       done(null,tile);
     }).catch(failed);
     return tile;

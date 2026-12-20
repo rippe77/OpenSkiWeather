@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=59" />
+    <link rel="stylesheet" href="style.css?v=60" />
   </head>
   <body>
     <header>
@@ -82,6 +82,18 @@
       </div>
     </header>
     <main id="atlas">
+      <div id="areaEditor" hidden>
+        <div id="areaFrame">
+          <button aria-label="Move top left corner" data-edge="nw"></button>
+          <button aria-label="Move top right corner" data-edge="ne"></button>
+          <button aria-label="Move bottom left corner" data-edge="sw"></button>
+          <button aria-label="Move bottom right corner" data-edge="se"></button>
+        </div>
+        <div id="areaToolbar">
+          <div><strong id="drawSize" aria-live="polite"></strong><small>Pan, zoom or drag a corner</small></div>
+          <button id="drawCancel">Cancel</button><button id="drawUse">Use area</button>
+        </div>
+      </div>
       <div class="frame">
         <div id="map" aria-label="Interactive world weather map"></div>
         <div id="glmap" aria-label="3D mountain map" hidden></div>
@@ -970,31 +982,45 @@
       <h2 id="areaTitle">Offline maps</h2>
       <section class="auto-area">
         <strong id="browseStatus" role="status">Preparing offline startup…</strong>
-        <p>Browse recently viewed maps offline. Detail depends on the tiles still on this device.
-          Saved areas include terrain, ski layers and weather. Basemap images stay in the temporary cache.</p>
+        <p>Browse cached maps offline.
+          Esri tiles stay in the temporary cache.</p>
         <button id="coverageToggle" aria-pressed="false">Show offline coverage</button>
         <button id="browseMap" hidden>Open last browsed view</button>
       </section>
       <div id="saveForm">
-        <p>
-          Save terrain, all available ski layers, and up to seven days of weather around your selected point.
-          Tap the map to change the centre.
-        </p>
+
         <div class="area-preview">
           <strong id="saveName"></strong>
+          <input id="customName" hidden type="text" maxlength="64" autocomplete="off" placeholder="Custom area" aria-label="Name the selected area" />
           <div id="saveCoords"></div>
           <div class="segments" role="group" id="areaSizes" aria-label="Area width">
             <button data-km="10" aria-pressed="false">10 km</button>
             <button data-km="20" aria-pressed="true">20 km</button>
             <button data-km="40" aria-pressed="false">40 km</button>
           </div>
+          <div id="areaOptions">
+            <button id="chooseArea"><i data-icon="map-pin"></i> Choose on map</button>
+            <label>Detail<select id="areaDetail">
+              <option value="-1">Compact</option><option value="0" selected>Standard</option><option value="1">Fine</option>
+            </select></label>
+            <label>Basemap<select id="areaBase">
+              <option value="relief">Shaded relief</option><option value="topographic" selected>Outdoor topo</option>
+            </select></label>
+            <label>Sentinel-2<select id="areaScene">
+              <option value="">None</option><option value="current" hidden>Displayed image</option>
+              <option value="winter">Best winter</option><option value="latest">Latest image</option>
+            </select></label>
+            <label class="area-3d"><input type="checkbox" id="area3D" /> Open in 3D</label>
+          </div>
           <div id="sizeNote"></div>
+          <strong id="areaEstimate" aria-live="polite"></strong>
           <button id="saveArea" class="apply"><i data-icon="arrow-down-to-line"></i>Save area</button>
           <progress id="areaProgress" aria-label="Download progress" hidden></progress>
           <button id="stopArea" hidden>Cancel download</button>
         </div>
         <p>
-          Select Outdoor layers before saving to include those routes and nearby places.
+          Includes terrain for 2D and 3D, ski layers and up to seven days of weather.
+          Select Outdoor layers before saving to include routes and nearby places.
           Keep this page open while saving. If you use the home screen app, save your area there. Reopen OpenSkiWeather
           in airplane mode before leaving. Browser storage can be cleared.
         </p>
@@ -1004,7 +1030,7 @@
       <div id="savedHeading" class="eyebrow">Saved areas</div>
       <div id="savedAreas"></div>
       <p class="area-info">
-        Offline maps include shaded terrain, 100 m contours and available ski routes and descriptions.
+        Outdoor topo adds mapped roads, trails, water and places to shaded terrain. Sentinel-2 may have clouds or gaps. Dates use UTC.
         Update older areas to add route details. Weather is saved from Open-Meteo. Values away from the centre are estimates from
         a grid adapted to the selected model. Limited-range forecasts expire earlier. Check current conditions
         and avalanche bulletins before you leave.
@@ -1214,8 +1240,8 @@
       <div id="localBody"></div>
     </dialog>
     <script src="vendor/leaflet.js"></script>
-    <script src="device-store.js?v=56"></script>
-    <script src="terrain.js?v=50"></script>
+    <script src="device-store.js?v=60"></script>
+    <script src="terrain.js?v=60"></script>
     <script src="terrain-cache.js?v=50"></script>
     <script src="terrain-coverage.js?v=44"></script>
     <script src="survey-coverage.js?v=45"></script>
@@ -1229,20 +1255,22 @@
     <script src="api-monitor.js?v=56"></script>
     <script src="analysis-core.js?v=55"></script>
     <script src="mountain-sun.js?v=30"></script>
-    <script src="analysis-queue.js?v=55"></script>
+    <script src="analysis-queue.js?v=60"></script>
     <script src="performance.js?v=50"></script>
     <script src="satellite-data.js?v=40"></script>
     <script src="satellite-cache.js?v=53"></script>
-    <script src="satellite.js?v=51"></script>
+    <script src="satellite.js?v=60"></script>
     <script src="topo-maps.js?v=51"></script>
     <script src="photo-tiles.js?v=53"></script>
     <script src="map-link.js?v=56"></script>
     <script src="particles.js?v=50"></script>
-    <script src="map.js?v=55"></script>
+    <script src="map.js?v=60"></script>
     <script src="forecast.js?v=50"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=50"></script>
-    <script src="offline.js?v=56"></script>
+    <script src="area-tools.js?v=60"></script>
+    <script src="area-maps.js?v=60"></script>
+    <script src="offline.js?v=60"></script>
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=50"></script>
     <script src="ski-data.js?v=57"></script>

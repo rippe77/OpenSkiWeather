@@ -1,7 +1,7 @@
 'use strict';
 // Install after the first online visit. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-59';
+const version = 'luode-shell-60';
 const assets = [
   './',
   'openskiweather.svg',
@@ -10,13 +10,13 @@ const assets = [
   'openskiweather-512.png',
   'openskiweather-maskable-512.png',
   'manifest.webmanifest',
-  'style.css?v=59',
+  'style.css?v=60',
   'vendor/leaflet.css',
   'vendor/leaflet.js',
   'vendor/maplibre-gl.css',
   'vendor/icons.svg',
-  'device-store.js?v=56',
-  'terrain.js?v=50',
+  'device-store.js?v=60',
+  'terrain.js?v=60',
   'terrain-cache.js?v=50',
   'terrain-coverage.js?v=44',
   'survey-coverage.js?v=45',
@@ -27,9 +27,9 @@ const assets = [
   'weather-cache.js?v=50',
   'api-monitor.js?v=56',
   'weather.js?v=50',
-  'relief.js?v=50',
+  'relief.js?v=60',
   'analysis-core.js?v=55',
-  'analysis-queue.js?v=55',
+  'analysis-queue.js?v=60',
   'analysis-worker.js?v=55',
   'performance.js?v=50',
   'sun-engines.js?v=30',
@@ -40,20 +40,22 @@ const assets = [
   'point-analysis.js?v=27',
   'satellite-data.js?v=40',
   'satellite-cache.js?v=53',
-  'satellite.js?v=51',
+  'satellite.js?v=60',
   'topo-maps.js?v=51',
   'photo-tiles.js?v=53',
   'satellite-worker.js?v=50',
   'satellite-pack.js?v=42',
   'map-link.js?v=56',
   'particles.js?v=50',
-  'terrain-worker.js?v=50',
+  'terrain-worker.js?v=60',
   'contours.wasm?v=50',
-  'map.js?v=55',
+  'map.js?v=60',
   'forecast.js?v=50',
   'history.js?v=10',
   'history-map.js?v=50',
-  'offline.js?v=56',
+  'area-tools.js?v=60',
+  'area-maps.js?v=60',
+  'offline.js?v=60',
   'vendor/delaunator.min.js',
   'grid-detail.js?v=50',
   'ski-data.js?v=57',
@@ -180,6 +182,13 @@ self.addEventListener('fetch', (event) => {
       // Opening a pack takes the same cache-only path even on a connected device.
       const browse = u.searchParams.get('offline') === 'browse';
       if (entry && u.searchParams.has('offline') && !browse) return cached();
+      // A worker importing scripts may have no window client. Its exact build
+      // dependencies are already pinned by this shell, including offline.
+      if (!entry && (req.destination === 'worker' ||
+          (urls.has(req.referrer) && /\.js(?:\?|$)/.test(req.referrer)))) {
+        const file = await match(await caches.open(version), key);
+        if (file?.ok) return file;
+      }
       if (!entry && event.clientId) {
         const client = await self.clients.get(event.clientId);
         if (client && new URL(client.url).searchParams.has('offline')) return cached();

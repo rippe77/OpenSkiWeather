@@ -429,8 +429,16 @@ const deviceStore = (() => {
       pack.ski ? [await skiFile(new Blob([JSON.stringify(pack.ski)],{type:'application/json'}))] : null;
     const outdoor = pack.outdoor && {...pack.outdoor,
       files:await Promise.all(pack.outdoor.files.map(skiFile))};
+    // Pin optional map files with the same transaction and reference counts as terrain.
+    const maps=pack.maps && {...pack.maps};
+    if (maps?.topo) maps.topo={...maps.topo,blob:await skiFile(maps.topo.blob)};
+    if (maps?.image) {
+      const tiles=Object.fromEntries(await Promise.all(Object.entries(maps.image.tiles).map(async ([key,blob])=>
+        [key,await add(blob)])));
+      maps.image={...maps.image,tiles};
+    }
     const refs = [...files.keys()];
-    const manifest = {...pack, outdoor, refs, tiles, ski, skiFiles:undefined, regional:!!pack.skiFiles,
+    const manifest = {...pack, maps, outdoor, refs, tiles, ski, skiFiles:undefined, regional:!!pack.skiFiles,
       row, grid:{...pack.grid,nodes}};
     const bytes = [...files.values()].reduce((sum,blob) => sum + blob.size,0);
     signal?.throwIfAborted();
@@ -483,6 +491,11 @@ const deviceStore = (() => {
     if (!pack?.refs) return pack; // Original, self-contained offline areas.
     const parse = hash => files.get(hash).text().then(JSON.parse);
     for (const key of Object.keys(pack.tiles)) pack.tiles[key] = files.get(pack.tiles[key]);
+    if (pack.maps?.topo) pack.maps.topo.blob=await mapFiles.unpack(files.get(pack.maps.topo.blob));
+    if (pack.maps?.image) {
+      const tiles=pack.maps.image.tiles;
+      for (const key of Object.keys(tiles)) tiles[key]=files.get(tiles[key]);
+    }
     pack.row = await parse(pack.row);
     pack.grid.nodes = await Promise.all(pack.grid.nodes.map(parse));
     if (pack.outdoor) pack.outdoor.files = await Promise.all(

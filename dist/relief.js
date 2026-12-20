@@ -4,7 +4,15 @@ async function readReliefTile(address,key) {
   tile.width=tile.height=256;
   const ctx=tile.getContext('2d',{willReadFrequently:true});
   let detail;
-  try { detail=await photoTiles.tile(key,address,ctx); } catch { return null; }
+  try {
+    if (offlinePack) {
+      if (key==='savedTopo') {
+        ctx.fillStyle='#e7e9dd';
+        ctx.fillRect(0,0,256,256);
+      }
+      await areaMaps.overlay(ctx,address,key,offlinePack);
+    } else detail=await photoTiles.tile(key,address,ctx);
+  } catch { return null; }
   const data=ctx.getImageData(0,0,256,256).data;
   if (key==='mono') {
     for (let i=0;i<data.length;i+=4) {
@@ -147,7 +155,7 @@ class ReliefView {
     const token = ++this.serial,
       key = displayedBase();
     const valid = () => token === this.serial && relief === this;
-    const z = Math.min(bases[key][1], terrainData.maxZoom, map.getZoom()),
+    const z = Math.min(offlinePack?.area.z ?? bases[key][1], terrainData.maxZoom, map.getZoom()),
       tiles = 2 ** z;
     const center = map.project(map.getCenter(), z);
     const span = (light3D ? 440 : 640) / 2 ** (map.getZoom() - z);
@@ -212,7 +220,7 @@ class ReliefView {
       const ref = heights[cy * size + cx];
       if (!Number.isFinite(ref)) return;
       scene.ref = ref;
-      if (!displayed) this.credit.innerHTML = key === 'relief' ? demCredit : baseCredit(key) + ' · ' + demCredit;
+      if (!displayed) this.credit.innerHTML = offlinePack ? areaMaps.credit(key) : key === 'relief' ? demCredit : baseCredit(key) + ' · ' + demCredit;
       this.scene = scene;
       this.render(!final);
       if (!displayed) {
@@ -241,7 +249,8 @@ class ReliefView {
       while (jobs.length && valid()) {
         const { url, dem, x, y, id, near } = jobs.shift();
         const source = dem
-          ? await terrainData.get(url).then(tile => tile.heights, () => null)
+          ? offlinePack ? await areaMaps.height(url,offlinePack).catch(()=>null)
+            : await terrainData.get(url).then(tile => tile.heights, () => null)
           : await readReliefTile(url,key);
         if (!valid()) return;
         const data = dem ? source : source?.data;
@@ -256,7 +265,7 @@ class ReliefView {
             dest.set(data.subarray(row * stride, (row + 1) * stride), ((y * 256 + row) * count + x) * stride);
           // A cached preview must be eligible for replacement on reconnect.
           if (dem || !source.temporary) ready.add(id);
-        } else missing++;
+        } else if (!offlinePack) missing++;
         if (near) remaining--;
         if (
           jobs.length &&
@@ -405,7 +414,7 @@ class ReliefView {
         let r = (rgba[j + 3] ? rgba[j] : 133) * light,
           g = (rgba[j + 3] ? rgba[j + 1] : 155) * light,
           b = (rgba[j + 3] ? rgba[j + 2] : 150) * light;
-        if (s.key === 'relief') {
+        if (s.key === 'relief' || (s.key==='savedImage' && !rgba[j+3])) {
           const band = Math.floor(z / 100);
           const contour = !contours &&
             (band !== Math.floor(heights[index - 1] / 100) || band !== Math.floor(heights[index - size] / 100));

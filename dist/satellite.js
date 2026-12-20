@@ -20,17 +20,30 @@ const scenes = (() => {
     if (worker) return;
     const instance=worker=new Worker('satellite-worker.js?v=50');
     workerSignal=new AbortController();
-    const signal=workerSignal.signal;
+    const signal=workerSignal.signal, failed=new Map();
     instance.onmessage=async ({data})=>{
       if (worker!==instance) return;
       if (data.compact) {
         sceneCache.compact(data.compact).catch(()=>{});
       } else if (data.seq) {
+        // Adjacent saved tiles often read the same TIFF range. A missing
+        // block should not trigger dozens of identical requests per pack.
+        const range=[data.id,data.band,data.offset,data.length,data.tile].join('/');
+        if (failed.get(range)>Date.now()) {
+          instance.postMessage({seq:data.seq});
+          return;
+        }
         try {
           const result=await sceneCache.range(data,signal);
           const reply=data.tile ? result : {bytes:result};
           if (!signal.aborted) instance.postMessage({seq:data.seq,...reply},[reply.bytes]);
-        } catch { if (!signal.aborted) instance.postMessage({seq:data.seq}); }
+        } catch {
+          if (!signal.aborted) {
+            failed.set(range,Date.now()+20000);
+            if (failed.size>128) failed.delete(failed.keys().next().value);
+            instance.postMessage({seq:data.seq});
+          }
+        }
       } else {
         const job=calls.get(data.ticket);
         calls.delete(data.ticket);
@@ -152,15 +165,27 @@ const scenes = (() => {
       } catch { failed(signal); }
     },wait);
   }
-  async function best(frames,center,signal) {
+  async function best(frames,center,signal,quiet=false) {
     const shortlist=[...frames].sort((a,b)=>sentinel.rank(b)-sentinel.rank(a)).slice(0,4);
-    ui('Checking snow and clouds near the centre…');
+    if (!quiet) ui('Checking snow and clouds near the centre…');
     await Promise.all(shortlist.map(async f=>{
       try { f.local=await ask({part:{id:f.id,epsg:f.epsg},center},signal); } catch {}
     }));
     signal.throwIfAborted();
     const score=f=>f.local ? f.local.snow*0.65+Math.min(38,f.sun)*0.45-f.local.cloud*1.6 : -200+sentinel.rank(f);
     return shortlist.sort((a,b)=>score(b)-score(a))[0];
+  }
+  // Freeze one pass for a whole pack. Never fill gaps using a different day.
+  async function forArea(choice,center,signal,pass) {
+    if (choice==='current' && pass && loaded?.pass===pass) return loaded;
+    const bounds=sentinel.area(center);
+    if (choice==='current') return sceneCache.restorePass(pass,bounds,center,signal);
+    const pages=choice==='winter' ? [0,1] : [0];
+    const results=await Promise.allSettled(pages.map(n=>sceneCache.catalog(bounds,center[0],choice,n,signal)));
+    signal.throwIfAborted();
+    const frames=sentinel.frames(results.flatMap(r=>r.value?.features||[]),center);
+    if (!frames.length) throw Error('No matching Sentinel-2 scenes');
+    return choice==='winter' ? best(frames,center,signal,true) : frames.at(-1);
   }
   async function load({earlier=false,force=false,pass=null,merge=false}={}) {
     const signal=begin(), center=position(), winter=!earlier && mode==='winter';
@@ -270,5 +295,5 @@ const scenes = (() => {
     };
     window.addEventListener('online',()=>{ if (mode) viewport(true,loaded?.pass); });
   }
-  return {change,paint,viewport,setup,fold:()=>expand(false),pass:()=>loaded?.pass,winter:()=>mode==='winter'};
+  return {change,paint,viewport,setup,forArea,render,fold:()=>expand(false),pass:()=>loaded?.pass,winter:()=>mode==='winter'};
 })();

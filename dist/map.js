@@ -582,7 +582,7 @@ function syncTerrain() {
   demNote = '';
   // Shaded relief normally includes 100 m lines. Draw just one set when
   // the user selects the adjustable, zoom-dependent contours instead.
-  if (base && displayedBase() === 'relief' && base.options.kind !== reliefKind()) {
+  if (base && (offlinePack || displayedBase() === 'relief') && base.options.kind !== reliefKind()) {
     base.options.kind = reliefKind();
     if (glReady) gl.getSource('base').setTiles([baseUrl('relief')]);
     else if (!relief) base.redraw();
@@ -762,7 +762,7 @@ async function software3D(bearing) {
   try {
     reliefLibrary ??= new Promise((ok,fail)=>{
       const script = document.createElement('script');
-      script.src = 'relief.js?v=50';
+      script.src = 'relief.js?v=60';
       script.onload = ok;
       script.onerror = fail;
       document.head.append(script);
@@ -890,7 +890,7 @@ function bindTerrainEvents() {
   });
 }
 async function toggle3D(bearing = -18) {
-  if (offlineMode) return;
+  if (offlineMode && !offlinePack) return;
   browseOffline.hideCoverage();
   if (glReady || relief || glLoading) {
     end3D();
@@ -902,6 +902,8 @@ async function toggle3D(bearing = -18) {
   gpuNote = 'Loading 3D terrain…';
   activity();
   leaveHover();
+  // Saved areas always use the local depth renderer. No remote style or DEM.
+  if (offlinePack) return software3D(bearing);
   try {
     const check = document
       .createElement('canvas')

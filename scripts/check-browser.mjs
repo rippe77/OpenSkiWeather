@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { checkGpx, checkGpxReload, checkGpxOffline } from '../tests/gpx.browser.mjs';
 import { checkWrappedLayer } from '../tests/layer-layout.browser.mjs';
+import { checkAreas } from '../tests/areas.browser.mjs';
 import { checkOutdoor } from '../tests/outdoor.browser.mjs';
 import { checkSatellitePicker } from '../tests/satellite-picker.browser.mjs';
 import { checkImageryCache } from '../tests/imagery-cache.browser.mjs';
@@ -824,6 +825,7 @@ async function check(browser, origin, width) {
   });
   await page.reload();
   assert(await page.evaluate(() => !!navigator.serviceWorker.controller));
+  await checkAreas(page,origin);
   await checkLocalMapOffline(page,origin);
   const topo=await terrainFixture(page,'rgb(24,62,81)');
   const route='https://server.arcgisonline.com/**/World_Topo_Map/**';

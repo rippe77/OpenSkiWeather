@@ -92,3 +92,12 @@ test('Site contains distributable files and preserves vendor notices', () => {
   assert.match(ski.credits, /OpenStreetMap/);
   assert.ok(read('index.html').includes(ski.license));
 });
+
+test('Offline terrain renderer, its worker and the page load matching cached versions',()=>{
+  const shell=read('sw.js');
+  const terrain=read('terrain-worker.js').match(/importScripts\('([^']+)'\)/)[1];
+  const worker=read('analysis-queue.js').match(/'(terrain-worker\.js\?v=\d+)'/)[1];
+  const queue=read('index.html').match(/"(analysis-queue\.js\?v=\d+)"/)[1];
+  for (const asset of [terrain,worker,queue]) assert.ok(shell.includes("'"+asset+"'"),asset);
+  assert.ok(read('index.html').includes('"'+terrain+'"'));
+});

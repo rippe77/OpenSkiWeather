@@ -87,3 +87,27 @@ test('The folded phone clock distinguishes dates in the forecast zone, including
   assert.equal(format(hour + 3600, hour, 'America/Denver'), '15:00');
   assert.equal(format(hour - 86400, hour, 'Asia/Kathmandu'), '15 Dec · 02:45');
 });
+
+test('Offline terrain workers and their imports start from the installed shell without a window client', async () => {
+  const scope = 'https://example.test/mountains/';
+  const handlers = {};
+  const self = {
+    registration: { scope },
+    location: new URL(scope),
+    clients: { get() { assert.fail('No window available during worker startup'); } },
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+  };
+  const caches = { open: async () => ({ match: async key => ({ ok:true, url:key }) }) };
+  vm.runInNewContext(read('sw.js'), { self, caches, URL });
+  const worker = scope + read('analysis-queue.js').match(/'(terrain-worker\.js\?v=\d+)'/)[1];
+  const dependency = scope + read('terrain-worker.js').match(/importScripts\('([^']+)'\)/)[1];
+  for (const [url, destination, referrer] of [[worker, 'worker', scope], [dependency, 'script', worker]]) {
+    let response;
+    handlers.fetch({
+      request: { url, destination, referrer, method: 'GET' },
+      clientId: 'not-a-window',
+      respondWith: p => { response = p; },
+    });
+    assert.equal((await response).url, url);
+  }
+});

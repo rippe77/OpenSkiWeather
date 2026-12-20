@@ -1,5 +1,5 @@
 'use strict';
-importScripts('terrain.js?v=50');
+importScripts('terrain.js?v=60');
 
 let moduleTask;
 async function contourEngine() {

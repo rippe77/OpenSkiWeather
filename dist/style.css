@@ -2567,8 +2567,7 @@ body.disconnected #savedBadge {
 .offline-view .search,
 body.disconnected .search,
 .offline-view #historyToggle,
-.offline-view #dimension,
-.offline-view .base-set,
+.offline-view:not(.saved-maps) .base-set,
 .offline-view #detailTabs,
 .offline-view .bulletin,
 .offline-view #retryPoint,
@@ -4716,3 +4715,63 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 #nearbyList button:hover { background: #314b40; }
 #nearbyList button span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #routeProfile .profile-footer { flex-wrap: wrap; column-gap: 12px; row-gap: 0; }
+
+/* Saved extent and download choices */
+#areaOptions { display: grid; gap: 7px; margin: 10px 0; }
+#areaOptions label { display: flex; align-items: center; justify-content: space-between; font-size: .86rem; gap: 6px; }
+#areaOptions label.area-3d { justify-content: flex-start; }
+#areaOptions select { width: 62%; min-width: 0; padding: 7px 4px; background:#162b28; color:#f0f8ef; border:1px solid #46625c; border-radius: 6px; }
+#areaOptions input { width: 17px; height: 17px; accent-color: var(--lime); }
+#chooseArea, #areaToolbar button {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 36px; border-radius: 7px; background: #2f4d45; padding: 6px 10px;
+}
+#chooseArea { color: var(--lime); border: 1px solid #53746a; }
+#areaEstimate { display: block; font-size: .89rem; color: var(--lime); margin: 0 0 9px; }
+#areas.downloading :is(#areaOptions,#areaEstimate,#areaSizes) { display:none; }
+#savedAreas details { margin-top: 6px; }
+#savedAreas summary { color: var(--lime); cursor: pointer; }
+#savedAreas ul { padding-left: 18px; margin: 6px 0; line-height: 1.6; }
+#savedAreas .partial { color: #ffd697; }
+#areaEditor { position:absolute; inset:0; pointer-events:none; z-index: 20; }
+#areaFrame { position:absolute; border: 2px solid var(--lime); box-shadow:0 0 0 150vmax #04171585; }
+#areaFrame button { position:absolute; pointer-events:auto; touch-action:none; width:42px; height:42px; border-radius:50%; cursor:nwse-resize; }
+#areaFrame button::before { content:""; display:block; margin:auto; width:17px; height:17px; background:var(--lime); border:3px solid #193930; border-radius:50%; box-shadow:0 0 0 1px white; }
+#areaFrame [data-edge^=n] { top:-22px; }
+#areaFrame [data-edge^=s] { bottom:-22px; }
+#areaFrame [data-edge$=w] { left:-22px; }
+#areaFrame [data-edge$=e] { right:-22px; }
+#areaFrame :is([data-edge=ne],[data-edge=sw]) { cursor:nesw-resize; }
+#areaToolbar {
+  position:absolute; bottom: 28px; left:50%; transform:translateX(-50%); pointer-events:auto;
+  display:flex; align-items:center; gap:7px; width:min(94%,440px); background:#142523;
+  padding:10px; border:1px solid #53746a; border-radius:11px; font-size:.84rem;
+}
+#areaToolbar div { flex:1; }
+#areaToolbar small { display:block; color:#bacdc7; }
+#areaToolbar #drawUse { background:var(--lime); color:#132723; font-weight:700; }
+#atlas.drawing-area > :not(.frame,.map-tools,#areaEditor),
+.drawing-area .map-tools :is(#layersToggle,#pointToggle,#center,.field-tools,#dimension),
+.drawing-area .frame > :is(#inspection,#routeProfile) { visibility:hidden; }
+#atlas.drawing-area .map-tools { z-index:21; }
+@media (max-width:400px) {
+  #areaToolbar { flex-wrap:wrap; justify-content:space-between; }
+  #areaToolbar div { flex-basis:100%; display:flex; justify-content:space-between; flex-wrap:wrap; }
+}
+.drawing-area .map-tools .camera > :not(#zoomIn,#zoomOut) { display:none !important; }
+.drawing-area .map-tools .camera { width:auto; min-width:0; }
+#customName {
+  display:block; width:100%; min-width:0; color:#f0f8ef; font-size:1rem;
+  padding:7px; background:#162b28; border:1px solid #618475; border-radius:6px; margin-bottom:5px;
+}
+#customName::placeholder { color:#bcd1c8; }
+@media (max-width:760px) {
+  .offline-view.saved-maps #atlas { --clock-bottom: 56px; }
+  .offline-view.saved-maps .leaflet-bottom.leaflet-right { max-width:67%; }
+  .offline-view .relief-credit { max-width:68%; line-height:1.15; }
+}
+@media (max-height:470px) {
+  #areaToolbar { flex-wrap:nowrap; width:min(94%,510px); padding:6px; bottom:10px; }
+  #areaToolbar div { flex-basis:auto; }
+  #areaToolbar small { display:none; }
+}

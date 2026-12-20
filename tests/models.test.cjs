@@ -338,3 +338,19 @@ test('Delta packing saves space without losing gaps, zeros or large changes',()=
   assert.equal(stored.arrays.zero.delta.byteLength,time.length);
   assert.equal(JSON.stringify(unpack(structuredClone(stored))),JSON.stringify(entry));
 });
+
+test('Custom download boundaries survive detail changes without moving the forecast grid',()=>{
+  const a=fixture(), box=viewport(a,lapland,32), p=['Trip','Test',...lapland];
+  const plans=[-1,0,1].map(detail=>a.areaPlan(p,20,a.modelAtlas.best,box,detail));
+  for (const plan of plans) {
+    assert.deepEqual([...plan.bounds],box);
+    assert.deepEqual(plan.points,plans[0].points);
+    assert.ok(plan.tiles.length<=121);
+    for (const [i,j] of [[0,1],[0,3],[2,1],[2,3]])
+      assert.ok(plan.tiles.some(({x,y,z})=>Math.floor(box[i]*2**z)===x && Math.floor(box[j]*2**z)===y));
+  }
+  assert.ok(plans[2].metres<plans[1].metres && plans[1].metres<plans[0].metres);
+  for (const invalid of [[0,0,0,0],[.5,.4,.49,.42],[.5,NaN,.501,.42],viewport(a,lapland,102)])
+    assert.equal(a.areaPlan(p,20,a.modelAtlas.best,invalid),null);
+  assert.equal(a.areaPlan(p,20,a.get('meteoswiss_icon_ch1'),box),null);
+});
