@@ -35,6 +35,7 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
       return {pixels,count:65536};
     };
   });
+  await page.waitForFunction(()=>regionalBulletins.hasRegions());
   await page.click('#offlineButton');
   await page.click('#chooseArea');
   await page.waitForSelector('#areaFrame');
@@ -58,6 +59,35 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
   await page.selectOption('#areaDetail','1');
   assert.notEqual(await page.locator('#areaEstimate').textContent(),compact);
   await page.selectOption('#areaDetail','0');
+  const local='#areaLocalChoices input';
+  assert.deepEqual(await page.locator(local).evaluateAll(items=>items.map(i=>i.value)),['finland','mapant']);
+  const initial=await page.locator('#areaEstimate').textContent();
+  await page.check(local+'[value=finland]');
+  await page.check(local+'[value=mapant]');
+  assert.notEqual(await page.locator('#areaEstimate').textContent(),initial);
+  // One cold MML download per tile and a fully warm MapAnt layer. Both
+  // have to survive removing the browsing copies and updating weather.
+  const cold='https://paituli.csc.fi/**',warm='https://www.mapant.fi/**';
+  const {urls,body}=await page.evaluate(async()=>{
+    const draft=areaTools.draft(), c=document.createElement('canvas');
+    c.width=c.height=256;
+    const g=c.getContext('2d');
+    g.fillStyle='rgb(31,130,67)';
+    g.fillRect(0,0,256,256);
+    const blob=await new Promise(ok=>c.toBlob(ok)),at=Date.now();
+    const urls=areaLocal.plan(draft.area,'mapant').tiles.map(tile=>topoMaps.address('mapant',tile));
+    for (const url of urls) await deviceStore.put('basemap',{key:'map/'+url,at,expires:at+86400000,blob});
+    g.fillStyle='rgb(182,140,80)';
+    g.fillRect(0,0,256,256);
+    return {urls,body:c.toDataURL().split(',')[1]};
+  });
+  let coldHits=0,warmHits=0;
+  await page.route(cold,route=>{
+    coldHits++;
+    return route.fulfill({contentType:'image/png',body:Buffer.from(body,'base64'),
+      headers:{'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'}});
+  });
+  await page.route(warm,route=>{warmHits++;return route.abort();});
   await page.check('#area3D');
   await screenshot('options');
   await page.click('#saveArea');
@@ -67,6 +97,17 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
   if (!await card.locator('details').evaluate(el=>el.open)) await card.locator('summary').click();
   assert.match(await card.innerText(),/100% pixels/);
   assert.match(await card.innerText(),/Outdoor topo.*2 features/);
+  assert.match(await card.innerText(),/MML Topo.*100% pixels/);
+  assert.match(await card.innerText(),/MapAnt.*100% pixels/);
+  assert.equal(warmHits,0);
+  assert(coldHits>0);
+  await page.evaluate(async urls=>{
+    for (const url of urls) {
+      const row=await deviceStore.find('map/'+url);
+      await deviceStore.discard(row.key,row.id);
+    }
+  },urls);
+  const hits=coldHits;
   await screenshot('saved');
   // No optional provider should run during a forecast-only refresh.
   await page.evaluate(()=>{
@@ -75,6 +116,8 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
   });
   await card.getByText('Update weather',{exact:true}).click();
   await page.waitForFunction(()=>!downloadController && $('areaStatus').textContent.includes('Weather updated'));
+  assert.equal(coldHits,hits);
+  assert.equal(warmHits,0);
   const id=await page.evaluate(async()=>{
     const entry=(await deviceStore.list()).find(e=>e.name==='Test fell');
     const pack=await deviceStore.load(entry.id);
@@ -89,6 +132,19 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
     await page.waitForFunction(()=>typeof relief!=='undefined' && relief?.scene && !movingMap && relief.scene.key==='savedImage');
     assert(await page.evaluate(()=>relief.scene.rgba.some(x=>x>0)));
     await screenshot('3d');
+    await page.click('#dimension');
+    await page.waitForFunction(()=>!relief && !base.isLoading());
+    if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
+    for (const [key,red] of [['mapant',31],['finland',182]]) {
+      await page.selectOption('#basemap',key);
+      await page.waitForFunction(key=>base.options.key===key && !base.isLoading(),key);
+      assert(await page.evaluate(red=>Object.values(base._tiles).some(({el})=>
+        el.getContext('2d').getImageData(el.width/2,el.height/2,1,1).data[0]===red),red));
+    }
+    await page.click('#hideLayers');
+    await page.click('#dimension');
+    await page.waitForFunction(()=>relief?.scene?.key==='finland' && !movingMap);
+    assert(await page.evaluate(()=>relief.scene.rgba.some((v,i)=>i%4===0 && v===182)));
     await page.click('#dimension');
     await page.waitForFunction(()=>!relief && !base.isLoading());
     if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
@@ -109,6 +165,8 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
   } finally {
     await page.context().setOffline(false);
     await page.unroute(pattern);
+    await page.unroute(cold);
+    await page.unroute(warm);
   }
   await page.goto(origin+'/');
   await page.waitForFunction(()=>!!$('offlineButton').onclick);

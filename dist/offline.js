@@ -130,10 +130,12 @@ async function saveArea(previous = null, weatherOnly = false) {
   const { signal } = controller;
   const status = $('areaStatus'),
     progress = $('areaProgress');
-  const timeout = setTimeout(() => controller.abort('timeout'), weatherOnly?120000:300000);
+  const localBudget=!weatherOnly && options?.local?.length ? options.local.length*areaLocal.timeLimit : 0;
+  const timeout = setTimeout(() => controller.abort('timeout'), weatherOnly?120000:300000+localBudget);
   const needed = previous ? [] : area.tiles;
   progress.max = needed.length + (weatherOnly ? 1 : 3) + Math.ceil((area.points.length + 1) / 10);
   if (!weatherOnly && options?.scene) progress.max+=area.tiles.length;
+  if (!weatherOnly) for (const id of options?.local || []) progress.max+=areaLocal.plan(area,id).tiles.length;
   progress.value = 0;
   $('customName').hidden=true;
   $('saveName').hidden=false;
@@ -156,7 +158,7 @@ async function saveArea(previous = null, weatherOnly = false) {
     ]);
     signal.throwIfAborted();
     const estimate = await navigator.storage?.estimate?.();
-    const extraBytes=weatherOnly ? 0 : (options?.topo?1250000:0)+(options?.scene?area.tiles.length*42000:0);
+    const extraBytes=weatherOnly ? 0 : areaLocal.estimate(area,options?.local)+(options?.topo?1250000:0)+(options?.scene?area.tiles.length*42000:0);
     if (estimate?.quota && estimate.quota - estimate.usage < needed.length * 270000 + 4000000 + extraBytes)
       throw Error('Insufficient storage. Free some space and try again.');
     const tiles = previous?.tiles || {}, gsi = previous?.gsi || [],
@@ -231,7 +233,7 @@ async function saveArea(previous = null, weatherOnly = false) {
     )
       throw Error('The saved forecast would be incomplete. Try again later.');
     let maps=previous?.maps;
-    if (!weatherOnly && options && (options.topo || options.scene)) {
+    if (!weatherOnly && options && (options.topo || options.scene || options.local?.length)) {
       status.textContent='Saving selected maps…';
       maps=await areaMaps.save(area,options,maps,signal,()=>progress.value++);
       signal.throwIfAborted();
@@ -277,7 +279,7 @@ async function saveArea(previous = null, weatherOnly = false) {
     status.textContent = previous
       ? (weatherOnly ? 'Weather updated for ' : 'Area updated for ') + p[0] + '.'
       : 'Saved on this device. Choose Open offline to try the saved map.';
-    if (maps?.failed?.length || maps?.image?.partial || maps?.topo?.partial)
+    if (maps?.failed?.length || maps?.image?.partial || maps?.topo?.partial || Object.values(maps?.local || {}).some(m=>m.partial))
       status.textContent+=' Check saved map coverage below.';
     if (outdoorFailed) status.textContent += ' Outdoor coverage incomplete. Kept any previously saved data.';
     if (skiFailed)

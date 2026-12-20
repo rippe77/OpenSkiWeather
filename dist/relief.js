@@ -10,7 +10,7 @@ async function readReliefTile(address,key) {
         ctx.fillStyle='#e7e9dd';
         ctx.fillRect(0,0,256,256);
       }
-      await areaMaps.overlay(ctx,address,key,offlinePack);
+      await areaMaps.overlay(ctx,address,key,offlinePack,false);
     } else detail=await photoTiles.tile(key,address,ctx);
   } catch { return null; }
   const data=ctx.getImageData(0,0,256,256).data;
@@ -414,7 +414,7 @@ class ReliefView {
         let r = (rgba[j + 3] ? rgba[j] : 133) * light,
           g = (rgba[j + 3] ? rgba[j + 1] : 155) * light,
           b = (rgba[j + 3] ? rgba[j + 2] : 150) * light;
-        if (s.key === 'relief' || (s.key==='savedImage' && !rgba[j+3])) {
+        if (s.key === 'relief' || (offlinePack && !rgba[j+3])) {
           const band = Math.floor(z / 100);
           const contour = !contours &&
             (band !== Math.floor(heights[index - 1] / 100) || band !== Math.floor(heights[index - size] / 100));

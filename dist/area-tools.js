@@ -12,12 +12,13 @@ const areaTools = (() => {
     const area=areaPlan(p,areaWidth,currentModel,selected,+$('areaDetail').value);
     const options={topo:$('areaBase').value==='topographic', scene:$('areaScene').value, start3D:$('area3D').checked};
     if (options.scene==='current') options.pass=scenes.pass();
+    options.local=areaLocal.choices(area);
     return {p,area,options};
   }
   function estimate(area,options) {
     // Compressed tiles, forecast series and a typical regional ski extract.
     // The device may already hold some of the same files.
-    const bytes=area.tiles.length*(85000+(options.scene?42000:0))+(area.points.length+1)*43000+
+    const bytes=areaLocal.estimate(area,options.local)+area.tiles.length*(85000+(options.scene?42000:0))+(area.points.length+1)*43000+
       650000+(options.topo?1250000:0)+(outdoorMap.setting()?1800000:0);
     return (bytes/1048576).toFixed(1);
   }

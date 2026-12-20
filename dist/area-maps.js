@@ -1,5 +1,5 @@
 'use strict';
-// Saved basemaps are derived from open data. Never request a hosted tile pyramid.
+// A saved map covers the selected area at one detail level per source.
 const areaMaps = (() => {
   const cap=16000;
   function topoURL(bounds,detail) {
@@ -119,6 +119,21 @@ const areaMaps = (() => {
         result.failed.push(key);
       }
     }
+    if (options.local?.length) {
+      result.local={};
+      for (const id of options.local) {
+        const before=old?.local?.[id];
+        try {
+          const value=await areaLocal.save(area,id,before,signal,step);
+          if (!value.valid) throw Error('No local coverage');
+          result.local[id]=value;
+        } catch {
+          signal.throwIfAborted();
+          if (before) result.local[id]=before;
+          result.failed.push(id);
+        }
+      }
+    }
     return result;
   }
   function report(area,maps,options,meta) {
@@ -132,6 +147,13 @@ const areaMaps = (() => {
       const note=!item?'Unavailable':key==='topo'?item.count+' features'+(item.partial?' · Partial':''):
         Math.floor(100*item.valid/item.total)+'% pixels · '+date(item);
       rows.push([key==='topo'?'Outdoor topo':'Sentinel-2',note+(failed&&item?' · Kept earlier data':''),!!(failed||item?.partial||!item)]);
+    }
+    for (const id of options?.local || []) {
+      const item=maps?.local?.[id], failed=maps?.failed?.includes(id);
+      const note=item ? Math.floor(100*item.valid/item.total)+'% pixels · z'+item.z+
+        ' · '+areaLocal.sizeLabel(item.bytes) : '0% · Unavailable';
+      rows.push([topoMaps.get(id).title,note+((item?.retained || (failed && item))?' · Kept earlier data':''),
+        !!(failed||item?.partial||item?.retained||!item)]);
     }
     return rows;
   }
@@ -229,8 +251,9 @@ const areaMaps = (() => {
     }
     return output;
   }
-  async function overlay(ctx,address,key,pack) {
+  async function overlay(ctx,address,key,pack,native=true) {
     if (key==='savedTopo') return drawTopo(ctx,address,pack.maps.topo.blob);
+    if (pack.maps?.local?.[key]) return areaLocal.draw(ctx,address,pack.maps.local[key],native);
     if (key!=='savedImage') return;
     for (const {id,left,top,size} of children(address,pack)) {
       const blob=pack.maps.image.tiles[id];
@@ -241,6 +264,7 @@ const areaMaps = (() => {
     }
   }
   function credit(key) {
+    if (offlinePack.maps?.local?.[key]) return topoMaps.get(key).credit+' · '+demCredit;
     if (key==='savedTopo') return '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL</a> · '+demCredit;
     if (key==='savedImage') return baseCredit('sentinel')+' · '+date(offlinePack.maps.image)+' · '+demCredit;
     return demCredit;
@@ -250,7 +274,9 @@ const areaMaps = (() => {
     el.replaceChildren(new Option('Shaded relief','relief'));
     if (pack.maps?.topo) el.add(new Option('Outdoor topo','savedTopo'));
     if (pack.maps?.image) el.add(new Option('Sentinel-2 · '+date(pack.maps.image),'savedImage'));
-    el.value=pack.maps?.image?'savedImage':pack.maps?.topo?'savedTopo':'relief';
+    const local=Object.keys(pack.maps?.local || {});
+    for (const key of local) el.add(new Option(topoMaps.get(key).title,key));
+    el.value=pack.maps?.image?'savedImage':local[0] || (pack.maps?.topo?'savedTopo':'relief');
     document.body.classList.toggle('saved-maps',el.options.length>1);
     el.onchange=()=>{
       if (map.hasLayer(base)) map.removeLayer(base);

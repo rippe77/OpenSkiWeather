@@ -4719,7 +4719,14 @@ a.station-marker {color:#dcf4ff;border-color:#94cee6;text-decoration:none}
 /* Saved extent and download choices */
 #areaOptions { display: grid; gap: 7px; margin: 10px 0; }
 #areaOptions label { display: flex; align-items: center; justify-content: space-between; font-size: .86rem; gap: 6px; }
-#areaOptions label.area-3d { justify-content: flex-start; }
+#areaOptions label.area-3d, #areaLocalChoices label { justify-content: flex-start; }
+#areaLocalMaps { border:1px solid #46625c; border-radius:8px; padding:2px 9px 5px; min-width:0; margin:0; }
+#areaLocalMaps legend { color:var(--lime); padding:0 5px; font-size:.8rem; font-weight:600; }
+#areaLocalChoices label { cursor:pointer; min-height:36px; line-height:1.2; }
+#areaLocalChoices label + label { border-top:1px solid #344d47; }
+#areaLocalChoices label:has(input:checked) { color:var(--lime); }
+#areaLocalChoices small { color:#bfcec7; margin-left:auto; font-size:.76rem; text-align:right; }
+#areaLocalChoices input { margin:0 3px 0 0; flex-shrink:0; }
 #areaOptions select { width: 62%; min-width: 0; padding: 7px 4px; background:#162b28; color:#f0f8ef; border:1px solid #46625c; border-radius: 6px; }
 #areaOptions input { width: 17px; height: 17px; accent-color: var(--lime); }
 #chooseArea, #areaToolbar button {

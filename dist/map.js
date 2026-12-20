@@ -762,7 +762,7 @@ async function software3D(bearing) {
   try {
     reliefLibrary ??= new Promise((ok,fail)=>{
       const script = document.createElement('script');
-      script.src = 'relief.js?v=60';
+      script.src = 'relief.js?v=61';
       script.onload = ok;
       script.onerror = fail;
       document.head.append(script);

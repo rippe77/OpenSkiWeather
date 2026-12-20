@@ -116,6 +116,27 @@ const regionalBulletins = (() => {
     lastCountry = regions.find(([, bounds, ring]) => inBox(ll, bounds) && ringContains(ll, ring))?.[0] || '';
     return lastCountry;
   }
+  // Check the whole selected rectangle. A border can cross it even if the
+  // centre and all four corners are on the other side.
+  function intersects(code, [w,s,e,n], geometry) {
+    const crosses = ring => {
+      if (ringContains([(n+s)/2,(w+e)/2],ring)) return true;
+      for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+        const [x,y]=ring[i], [u,v]=ring[j];
+        if (Math.max(x,u)<w || Math.min(x,u)>e || Math.max(y,v)<s || Math.min(y,v)>n) continue;
+        if (x>=w && x<=e && y>=s && y<=n) return true;
+        // Intersect the interval of the segment inside each coordinate slab.
+        const span=(a,b,lo,hi)=>a===b ? [0,1] : a<b ? [(lo-a)/(b-a),(hi-a)/(b-a)] :
+          [(hi-a)/(b-a),(lo-a)/(b-a)];
+        const a=span(x,u,w,e), b=span(y,v,s,n);
+        if (Math.max(a[0],b[0],0)<=Math.min(a[1],b[1],1)) return true;
+      }
+      return false;
+    };
+    if (geometry) return crosses(geometry.coordinates[0]);
+    return regions.some(([cc,[left,bottom,right,top],ring])=>cc===code &&
+      left<e && right>w && bottom<n && top>s && crosses(ring));
+  }
   async function setup() {
     regions = await get('regions.json', 'Natural Earth', 86400);
     lastPoint = null;
@@ -295,5 +316,5 @@ const regionalBulletins = (() => {
       (r) => r.geometry && ['Polygon', 'MultiPolygon'].includes(r.geometry.type) && activeAt(r.start, r.end),
     );
   }
-  return { country, hasRegions:()=>regions.length>0, setup, link, links, extras, levels, colors, contains, areas, time, activeAt, europe };
+  return { country, intersects, hasRegions:()=>regions.length>0, setup, link, links, extras, levels, colors, contains, areas, time, activeAt, europe };
 })();

@@ -8,7 +8,7 @@
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
       typeof pointAnalysis === 'undefined' || typeof sunOverlay === 'undefined' ||
       typeof terrainCoverage === 'undefined' || typeof terrainData === 'undefined' || typeof terrainCache === 'undefined' || typeof deviceStore === 'undefined' ||
-      typeof topoMaps === 'undefined' || typeof photoTiles === 'undefined' || !document.getElementById('localBasemaps') || typeof scenes === 'undefined' || typeof sentinel === 'undefined' ||
+      typeof areaLocal === 'undefined' || !document.getElementById('areaLocalMaps') || typeof topoMaps === 'undefined' || typeof photoTiles === 'undefined' || !document.getElementById('localBasemaps') || typeof scenes === 'undefined' || typeof sentinel === 'undefined' ||
       typeof sceneCache === 'undefined' || !document.getElementById('sceneWinter') ||
       !sunOverlay.pointTile || !document.getElementById('readElevation') || !document.getElementById('readDem') ||
       typeof analysisQueue === 'undefined' || typeof deviceSpeed === 'undefined' || typeof modelRuns === 'undefined' ||
@@ -17,7 +17,7 @@
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '57');
+      url.searchParams.set('reloadShell', '61');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -730,6 +730,7 @@ function init() {
   prepareBasemaps();
   livePanel.setup(()=>{
     refreshBasemaps();
+    if ($('areas').open) showSize();
     outdoorMap.refresh();
   });
   imageryMap.setup();

@@ -43,7 +43,9 @@ function setup(control='public, max-age=86400',extra={}) {
       },
       light3D:false,createImageBitmap:async blob=>({width:256,height:256,data:await blob.text(),close(){}}),
     });
-    return (key='mono',pos={z:17,x:68354,y:46619},...options)=>api.tile(key,pos,ctx,...options);
+    const draw=(key='mono',pos={z:17,x:68354,y:46619},...options)=>api.tile(key,pos,ctx,...options);
+    draw.forArea=(key,pos)=>api.forArea(key,pos,new AbortController().signal);
+    return draw;
   }
   return {open,requests,paints,saved,navigator,advance:t=>now+=t,respond:n=>code=n,terrain:()=>backdrop=true,
     failEncoding:()=>encode=false};
@@ -337,4 +339,25 @@ test('Community tile queues cap parallel downloads, cancel a pan and leave other
   gate.resolve();
   await Promise.all([a,b]);
   assert.equal(f.requests.length,3);
+});
+
+test('An area pins eligible local pixels only and respects rate limits, exact scale and no-store',async()=>{
+  const pos={z:15,x:18642,y:7890};
+  const source=setup('no-store'), draw=source.open();
+  assert.equal(await (await draw.forArea('finland',pos)).text(),'rendered image1');
+  await assert.rejects(draw.forArea('mapant',pos));
+  for (const id of ['mono','imagery','opentopo','swissTopo','swisswinter','swiss','norway','noraster'])
+    await assert.rejects(draw.forArea(id,pos),/unavailable/);
+  assert.equal(source.requests.length,2);
+
+  const f=setup(), save=f.open().forArea;
+  await save('mapant',pos);
+  const reopened=f.open().forArea;
+  await reopened('mapant',pos);
+  assert.equal(f.requests.length,1);
+  f.advance(day+1);
+  f.respond(429);
+  await assert.rejects(reopened('mapant',pos));
+  await assert.rejects(reopened('mapant',{...pos,x:pos.x+1}));
+  assert.equal(f.requests.length,2);
 });

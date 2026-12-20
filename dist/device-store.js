@@ -432,10 +432,15 @@ const deviceStore = (() => {
     // Pin optional map files with the same transaction and reference counts as terrain.
     const maps=pack.maps && {...pack.maps};
     if (maps?.topo) maps.topo={...maps.topo,blob:await skiFile(maps.topo.blob)};
-    if (maps?.image) {
-      const tiles=Object.fromEntries(await Promise.all(Object.entries(maps.image.tiles).map(async ([key,blob])=>
+    const pinRaster = async layer => {
+      const tiles=Object.fromEntries(await Promise.all(Object.entries(layer.tiles).map(async ([key,blob])=>
         [key,await add(blob)])));
-      maps.image={...maps.image,tiles};
+      return {...layer,tiles};
+    };
+    if (maps?.image) maps.image=await pinRaster(maps.image);
+    if (maps?.local) {
+      maps.local={...maps.local};
+      for (const key of Object.keys(maps.local)) maps.local[key]=await pinRaster(maps.local[key]);
     }
     const refs = [...files.keys()];
     const manifest = {...pack, maps, outdoor, refs, tiles, ski, skiFiles:undefined, regional:!!pack.skiFiles,
@@ -492,8 +497,9 @@ const deviceStore = (() => {
     const parse = hash => files.get(hash).text().then(JSON.parse);
     for (const key of Object.keys(pack.tiles)) pack.tiles[key] = files.get(pack.tiles[key]);
     if (pack.maps?.topo) pack.maps.topo.blob=await mapFiles.unpack(files.get(pack.maps.topo.blob));
-    if (pack.maps?.image) {
-      const tiles=pack.maps.image.tiles;
+    for (const layer of [pack.maps?.image,...Object.values(pack.maps?.local || {})]) {
+      if (!layer) continue;
+      const tiles=layer.tiles;
       for (const key of Object.keys(tiles)) tiles[key]=files.get(tiles[key]);
     }
     pack.row = await parse(pack.row);

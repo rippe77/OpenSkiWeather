@@ -1,6 +1,6 @@
 'use strict';
-// Only viewed tiles enter this temporary browser cache. Reuse eligible local
-// images when disconnected, without fetching neighbours or creating packs.
+// Viewing never fetches neighbours. An explicit area save can reuse exact
+// local map pixels through the same bounded provider queues.
 const photoTiles = (() => {
   const memory = new Map(), pending = new Map(), cooldown = new Map(), gaps = new Map();
   const decoded = new Map(), writes = new WeakMap();
@@ -34,7 +34,7 @@ const photoTiles = (() => {
     return until>at ? Math.min(until,at+deviceStore.retention) : 0;
   }
   // Paituli marks its WMTS response no-store. For the fixed CC BY 4.0
-  // MML edition, keep only a lossless rendering of the viewed map pixels.
+  // MML edition, keep only a lossless rendering of the selected map pixels.
   // The edition is part of the tile address. Never retain the response
   // as a substitute if this browser cannot capture the rendering.
   function renderMml(bitmap) {
@@ -257,7 +257,7 @@ const photoTiles = (() => {
     const size=(hit.size || 256)/2;
     return {blob:hit.blob,stale:hit.stale,size,x:(hit.x || 0)*2+x%2,y:(hit.y || 0)*2+y%2};
   }
-  async function read(key,pos,signal,progressive) {
+  async function read(key,pos,signal,progressive,exact=false) {
     signal?.throwIfAborted();
     const url = address(key,pos), hit=cached(url);
     if (hit) return hit;
@@ -275,7 +275,7 @@ const photoTiles = (() => {
     let delay, abort;
     try {
       const waits=[job.task];
-      waits.push(new Promise(ok=>{delay=setTimeout(async()=>{
+      if (!exact) waits.push(new Promise(ok=>{delay=setTimeout(async()=>{
         const spare=job.previous || await parent(key,pos).catch(()=>null);
         if (spare && !job.refused && navigator.onLine) ok({...spare,refresh:job.task});
       },progressive ? 500 : 2700);}));
@@ -306,6 +306,26 @@ const photoTiles = (() => {
         job.controller.abort();
       }
     }
+  }
+  // Only the app's local map choices qualify. Never pin a cropped preview,
+  // refused response, stale fallback or another provider's background.
+  async function forArea(key,pos,signal,beforeDownload) {
+    const style=topoMaps.get(key);
+    if (!style?.country || style.country==='CH' || (style.country==='NO' && pos.z>11))
+      throw Error('Map unavailable for direct download');
+    const url=address(key,pos);
+    const hit=await local(url);
+    signal.throwIfAborted();
+    if (hit && !hit.stale) return hit.blob;
+    if (beforeDownload) await beforeDownload();
+    const result=await read(key,pos,signal,false,true);
+    if (!result?.blob || result.stale || result.size) throw Error('Missing local tile');
+    await writes.get(result.blob);
+    signal.throwIfAborted();
+    // This also picks up the locally encoded MML image, never its no-store response.
+    const saved=await local(url);
+    if (!saved?.blob || saved.stale) throw Error('Tile not available for storage');
+    return saved.blob;
   }
   async function paint(result,ctx,signal) {
     signal?.throwIfAborted();
@@ -416,5 +436,5 @@ const photoTiles = (() => {
     for (const job of pending.values()) job.controller.abort();
     pending.clear();
   }
-  return {layer,protocol,tile,lifetime,disconnect,reconnect(){inventory=null;},usage:()=>bytes};
+  return {layer,protocol,tile,forArea,lifetime,disconnect,reconnect(){inventory=null;},usage:()=>bytes};
 })();
