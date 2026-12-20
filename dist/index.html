@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=66" />
+    <link rel="stylesheet" href="style.css?v=67" />
   </head>
   <body>
     <header>
@@ -579,17 +579,17 @@
           <div class="history-plot-head">
             <div><button id="historyDaily" hidden>All days</button><strong id="historyScale"></strong></div>
             <div class="history-keys">
-              <span id="historyTempKey">Mean temp.</span>
+              <span id="historyTempKey" class="temp-key">Mean temp.</span>
               <div class="segments" role="group" aria-label="Chart bars">
-                <button id="historyRainKey" aria-pressed="true">Precip.</button>
-                <button id="historySnowKey" aria-pressed="false">Snowfall</button>
+                <button id="historyRainKey" class="rain-key" aria-pressed="true">Precip.</button>
+                <button id="historySnowKey" class="snow-key" aria-pressed="false">Snowfall</button>
               </div>
             </div>
           </div>
-          <div id="historyChart">
-            <div id="historyPlot"></div>
+          <div id="historyChart" class="weather-chart">
+            <div id="historyPlot" class="weather-plot"></div>
             <input
-              id="historyCursor"
+              id="historyCursor" class="plot-cursor"
               type="range"
               min="0"
               max="6"
@@ -598,11 +598,11 @@
             />
           </div>
           <div class="history-caption">
-            <output id="historyReadout" for="historyCursor"></output>
+            <output id="historyReadout" class="plot-readout" for="historyCursor"></output>
             <span id="historyHint">Select a row for hourly values</span>
           </div>
           <div id="historyScroll" tabindex="0" aria-label="Daily weather values">
-            <table id="historyTable">
+            <table id="historyTable" class="weather-table">
               <thead>
                 <tr>
                   <th scope="col">Date</th>
@@ -622,23 +622,70 @@
         </div>
       </section>
       <section id="week" class="pane" hidden aria-label="Seven-day mountain forecast">
-        <div class="pane-head">
+        <div class="history-head">
           <div>
             <p class="eyebrow" id="weekLocation"></p>
             <h2>7-day forecast</h2>
+            <button id="weekModel" aria-label="Forecast model" aria-haspopup="dialog">Best Match</button>
           </div>
-          <button id="closeWeek" class="icon" aria-label="Close seven-day forecast">
+          <button id="weekMap" disabled><i data-icon="map"></i><span>Show on map</span></button>
+          <button id="closeWeek" class="icon" aria-label="Close forecast">
             <i data-icon="x"></i>
           </button>
         </div>
-        <div class="weekbody">
-          <div id="weekTable"></div>
-          <div class="between charthead">
-            <strong id="chartDay">Hourly conditions</strong>
-            <div><span class="snowkey">Snowfall</span><span class="tempkey">Temperature</span></div>
+        <div id="weekStatus" role="status"></div>
+        <div id="weekData" hidden>
+          <div class="history-summary">
+            <div class="history-period">
+              <strong id="weekDates"></strong><span id="weekTimezone"></span>
+            </div>
+            <div><span>Mean temp.</span><strong id="weekMean"></strong></div>
+            <div><span>Total precip.</span><strong id="weekPrecip"></strong></div>
+            <div><span>New snow</span><strong id="weekSnow"></strong></div>
           </div>
-          <div id="chart"></div>
-          <div id="hourly"></div>
+          <div class="history-plot-head">
+            <div><button id="weekDaily" hidden>All days</button><strong id="weekScale"></strong></div>
+            <div class="history-keys">
+              <span id="weekTempKey" class="temp-key">Mean temp.</span>
+              <div class="segments" role="group" aria-label="Chart bars">
+                <button id="weekRainKey" class="rain-key" aria-pressed="true">Precip.</button>
+                <button id="weekSnowKey" class="snow-key" aria-pressed="false">Snowfall</button>
+              </div>
+            </div>
+          </div>
+          <div id="weekChart" class="weather-chart">
+            <div id="weekPlot" class="weather-plot"></div>
+            <input
+              id="weekCursor" class="plot-cursor"
+              type="range"
+              min="0"
+              max="6"
+              step="1"
+              aria-label="Select forecast day"
+            />
+          </div>
+          <div class="history-caption">
+            <output id="weekReadout" class="plot-readout" for="weekCursor"></output>
+            <span id="weekHint">Select a row for hourly values</span>
+          </div>
+          <div id="hourly" role="group" aria-label="Forecast hours" hidden></div>
+          <div id="weekScroll">
+            <table id="weekTable" class="weather-table">
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Low / high <span>°C</span></th>
+                  <th scope="col" class="hist-mean">Mean <span>°C</span></th>
+                  <th scope="col">Precip. <span>mm</span></th>
+                  <th scope="col">Snow <span>cm</span></th>
+                  <th scope="col" class="hist-gust">Max gust <span>m/s</span></th>
+                  <th scope="col" class="week-freeze">Noon freeze <span>m</span></th>
+                </tr>
+              </thead>
+              <tbody id="weekRows"></tbody>
+            </table>
+          </div>
+          <p class="history-note" id="weekNote"></p>
         </div>
       </section>
       <section class="timeline" id="pastTimeline" aria-label="Weather history timeline" hidden>
@@ -1330,8 +1377,9 @@
     <script src="map-link.js?v=66"></script>
     <script src="particles.js?v=50"></script>
     <script src="map.js?v=64"></script>
-    <script src="forecast.js?v=50"></script>
-    <script src="history.js?v=10"></script>
+    <script src="weather-report.js?v=67"></script>
+    <script src="forecast.js?v=67"></script>
+    <script src="history.js?v=67"></script>
     <script src="history-map.js?v=50"></script>
     <script src="area-levels.js?v=62"></script>
     <script src="area-local.js?v=62"></script>
@@ -1342,7 +1390,7 @@
     <script src="grid-detail.js?v=64"></script>
     <script src="ski-data.js?v=57"></script>
     <script src="ski-map.js?v=65"></script>
-    <script src="model-chooser.js?v=30"></script>
+    <script src="model-chooser.js?v=67"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=27"></script>
     <script src="layer-help.js?v=66"></script>
@@ -1368,6 +1416,6 @@
     <script src="sun-overlay.js?v=62"></script>
     <script src="point-analysis.js?v=27"></script>
     <script src="browse-offline.js?v=63"></script>
-    <script src="app.js?v=66"></script>
+    <script src="app.js?v=67"></script>
   </body>
 </html>

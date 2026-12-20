@@ -113,12 +113,14 @@ Import runs on your device. Shared map links omit GPX files but include the map 
 
 ### Which hour looks best?
 
-The timeline uses the forecast point’s local time. Open **7-day forecast** to compare daily highs and lows, snowfall, precipitation, peak gusts and the freezing level around noon. Select a day for the hourly snowfall and temperature chart. Pick an hour to move the map to that time. The length of the forecast depends on the model. A partial final day is marked with an asterisk.
+Open **7-day forecast** to compare local days. The green line shows mean temperature. Switch the bars between **Snowfall** and **Precip.** The summary covers complete days only. A shorter model run can end with a partial day marked with an asterisk.
+
+Select a row to move the map to that day and see hourly weather. The map keeps the local time if the model covers it. Drag across the chart, use the arrow keys or pick an hour card to change the map time. Hover to preview values. **All days** brings back the daily chart. **Show on map** closes the panel and keeps the selected time.
 
 <details>
 <summary>See the hourly forecast for Sunday in Chamonix</summary>
 
-![Seven-day table and hourly chart for 20 December showing snowfall before dawn and again in the afternoon](docs/screenshots/hourly-forecast.webp)
+![Saved forecast at Plan de l’Aiguille with Sunday 13 December selected. The chart shows 0.4 cm of snow from 15:00 to 16:00 local time.](docs/screenshots/hourly-forecast.webp)
 
 The point panel shows snowfall for the previous and next 24 hours relative to the selected time. Daily totals use local midnight to midnight, so they can differ from either rolling total.
 
@@ -238,7 +240,7 @@ The Mapterhorn map covers its own archive. Direct surveys can be newer. Check th
 
 ## Choosing a model
 
-Open **Layers → Weather model** for the map centre, or choose a model from **History** for the forecast point. The picker checks availability, shows the provider, nominal grid and remaining hours, and flags gaps for the selected layer or period. Open the information icon for a model’s coverage and intended use.
+Open **Layers → Weather model** for the map centre, or choose a model from **7-day forecast** or **History** for the forecast point. The picker checks availability, shows the provider, nominal grid and remaining hours, and flags gaps for the selected layer or period. Open the information icon for a model’s coverage and intended use.
 
 **Best Match** blends forecasts automatically. **Local pick** favours a regional model that covers the requested field and time. To compare two models, keep the same pin, hour and layer and switch between them. The choice applies to the map, point, elevation comparison and history. Leaving a model’s region switches back to Best Match with a notice.
 

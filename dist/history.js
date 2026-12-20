@@ -187,53 +187,8 @@ function renderHistory() {
   $('historyMean').textContent = val(mean == null ? null : mean / series.length, '°C', 1);
   $('historyPrecip').textContent = val(sum('precip'), 'mm', 1);
   $('historySnow').textContent = val(sum('snow'), 'cm', 1);
-  const rows = $('historyRows');
-  rows.replaceChildren();
-  const maxPrecip = Math.max(0.1, ...series.map((d) => d.precip || 0));
-  const maxSnow = Math.max(0.1, ...series.map((d) => d.snow || 0));
-  const min = Math.min(...series.map((d) => d.low).filter(Number.isFinite));
-  const max = Math.max(...series.map((d) => d.high).filter(Number.isFinite));
-  for (const d of series.slice().reverse()) {
-    const tr = rows.insertRow();
-    const date = document.createElement('th');
-    date.scope = 'row';
-    const b = document.createElement('button');
-    b.innerHTML = icon(weatherSymbol(d.code)) + '<span>' + d.name + '</span> ' + d.date;
-    b.setAttribute('aria-label', 'Hourly weather for ' + withYear(d));
-    b.title = code(d.code) + ' · ' + withYear(d);
-    b.disabled = !d.hours.length;
-    b.onclick = () => selectHistoryDay(d === historyDay ? null : d);
-    tr.onclick = (e) => {
-      if (!e.target.closest('button')) b.click();
-    };
-    tr.append(date);
-    date.append(b);
-    const range = tr.insertCell();
-    range.className = 'hist-range';
-    if (d.low == null) range.textContent = '—';
-    else {
-      const span = Math.max(0.1, max - min);
-      range.innerHTML =
-        '<div><span>' + fmt(d.low, 1) + '°</span><i><b></b></i><span>' + fmt(d.high, 1) + '°</span></div>';
-      const bar = range.querySelector('b');
-      bar.style.left = ((d.low - min) / span) * 100 + '%';
-      bar.style.width = ((d.high - d.low) / span) * 100 + '%';
-    }
-    const avg = tr.insertCell();
-    avg.className = 'hist-mean';
-    avg.textContent = fmt(d.temp, 1);
-    function amount(v, peak, cls) {
-      const cell = tr.insertCell();
-      cell.className = cls;
-      cell.textContent = fmt(v, 1);
-      cell.style.setProperty('--amount', ((v || 0) / peak) * 100 + '%');
-    }
-    amount(d.precip, maxPrecip, 'hist-water');
-    amount(d.snow, maxSnow, 'hist-snow');
-    const gust = tr.insertCell();
-    gust.className = 'hist-gust';
-    gust.textContent = fmt(d.gust, 1);
-  }
+  renderWeatherRows($('historyRows'), series.slice().reverse(), (day) =>
+    selectHistoryDay(day === historyDay ? null : day));
   $('historyData').hidden = false;
   $('historyMap').disabled = false;
   $('historyScroll').scrollTop = 0;
@@ -259,113 +214,13 @@ function selectHistoryDay(day) {
   drawHistory();
   // Narrow screens scroll as one panel. Bring the plot back into view after a date selection.
   const panel = $('historyPanel');
-  const head = document.querySelector('.history-plot-head');
+  const head = panel.querySelector('.history-plot-head');
   if (panel.scrollTop > 0) panel.scrollTop = panel.clientHeight < 460 ? head.offsetTop - 8 : 0;
 }
 function drawHistory() {
   if (!historyData || $('historyPanel').hidden) return;
-  const panel = $('historyPlot'),
-    cursor = $('historyCursor');
   const data = historyDay ? historyDay.hours : historyData.days.slice(-historyLength);
-  const keys = { precip: $('historyRainKey'), snow: $('historySnowKey') };
-  for (const [k, button] of Object.entries(keys)) {
-    button.disabled = !data.some((d) => Number.isFinite(d[k]));
-    if (button.disabled && historyMetric === k && data.some((d) => Number.isFinite(d[k === 'snow' ? 'precip' : 'snow'])))
-      historyMetric = k === 'snow' ? 'precip' : 'snow';
-  }
-  for (const [k, button] of Object.entries(keys)) button.setAttribute('aria-pressed', String(!button.disabled && historyMetric === k));
-  const isSnow = historyMetric === 'snow';
-  const unit = isSnow ? 'cm' : 'mm';
-  const color = isSnow ? '#c1aff2' : '#83cee9';
-  const temps = data.map((d) => d.temp).filter(Number.isFinite);
-  const min = temps.length ? Math.floor(Math.min(...temps)) - 1 : 0;
-  const max = temps.length ? Math.ceil(Math.max(...temps)) + 1 : 1;
-  const peak = Math.max(1, Math.ceil(Math.max(...data.map((d) => d[historyMetric] || 0))));
-  const width = Math.max(230, panel.clientWidth);
-  const left = 38,
-    right = width - 50,
-    top = 14,
-    bottom = 110;
-  const step = (right - left) / data.length;
-  const x = (i) => left + step * (i + 0.5);
-  const y = (t) => bottom - ((t - min) / (max - min)) * (bottom - top);
-  const barW = Math.min(34, step * 0.56);
-  panel.replaceChildren();
-  const plot = svg('svg', { viewBox: '0 0 ' + width + ' 138', 'aria-hidden': 'true' }, panel);
-  function label(x, y, text, anchor, fill = '#b7c9c4') {
-    svg('text', { x, y, fill, 'text-anchor': anchor, 'font-size': 12 }, plot).textContent = text;
-  }
-  for (const f of [0, 0.5, 1]) {
-    const yy = top + f * (bottom - top);
-    svg(
-      'path',
-      {
-        d: 'M' + left + ' ' + yy + 'H' + right,
-        stroke: '#425450',
-        'stroke-dasharray': f === 1 ? 'none' : '3 5',
-      },
-      plot,
-    );
-    label(left - 7, yy + 4, fmt(max - f * (max - min), 1) + '°', 'end', '#c0ef82');
-    label(right + 6, yy + 4, fmt(peak * (1 - f), 1) + (f === 0 ? ' ' + unit : ''), 'start', color);
-  }
-  const time = (stamp) =>
-    clock(stamp, historyData.zone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  let path = '',
-    gap = true;
-  const interval = Math.max(1, Math.ceil((historyDay ? 44 : 52) / step));
-  data.forEach((d, i) => {
-    const amount = d[historyMetric];
-    const h = (amount / peak) * (bottom - top);
-    if (amount > 0)
-      svg(
-        'rect',
-        {
-          x: x(i) - barW / 2,
-          y: bottom - h,
-          width: barW,
-          height: h,
-          rx: Math.min(3, barW / 2),
-          fill: color,
-          opacity: 0.73,
-        },
-        plot,
-      );
-    if (d.temp == null) gap = true;
-    else {
-      path += (gap ? 'M' : 'L') + x(i) + ' ' + y(d.temp);
-      gap = false;
-      if (step > 16 || (!Number.isFinite(data[i - 1]?.temp) && !Number.isFinite(data[i + 1]?.temp)))
-        svg('circle', { cx: x(i), cy: y(d.temp), r: 2.6, fill: '#c0ef82' }, plot);
-    }
-    if (i % interval === 0) label(x(i), 131, historyDay ? time(d.t) : d.date, 'middle');
-  });
-  svg(
-    'path',
-    { d: path, stroke: '#c0ef82', 'stroke-width': 2.3, fill: 'none', 'stroke-linejoin': 'round' },
-    plot,
-  );
-  const guide = svg('path', { stroke: '#f1f8f2', 'stroke-dasharray': '3 3', opacity: 0.8 }, plot);
-  const mark = svg('circle', { r: 4.5, fill: '#c0ef82', stroke: '#182727', 'stroke-width': 2 }, plot);
-  const inspect = () => {
-    const i = +cursor.value,
-      d = data[i];
-    guide.setAttribute('d', 'M' + x(i) + ' 6V' + bottom);
-    mark.style.display = d.temp == null ? 'none' : '';
-    mark.setAttribute('cx', x(i));
-    mark.setAttribute('cy', y(d.temp));
-    const date = historyDay ? time(d.t) + '–' + time(d.t + 3600) : d.name + ' ' + d.date;
-    const values = [date, val(d.temp, '°C', 1), val(d[historyMetric], unit, 1)];
-    $('historyReadout').textContent = values.join('  ·  ');
-    cursor.setAttribute('aria-valuetext', values.join(', '));
-  };
-  cursor.oninput = inspect;
-  cursor.onpointermove = (e) => {
-    if (e.pointerType !== 'mouse') return;
-    cursor.value = Math.floor((e.clientX - panel.getBoundingClientRect().left - left) / step);
-    inspect();
-  };
-  inspect();
+  historyMetric = drawWeatherChart('history', data, historyData.zone, !!historyDay, historyMetric).metric;
 }
 $('historyToggle').onclick = () => toggleHistory($('historyPanel').hidden);
 $('closeHistory').onclick = () => {

@@ -33,7 +33,7 @@ flowchart TD
 
 | Responsibility | Files in `dist/` | Behaviour |
 | --- | --- | --- |
-| Forecast point | `weather.js`, `forecast.js`, `inspection.js` | Coordinate forecast, timelines, elevation comparison and hover or tap readouts |
+| Forecast point | `weather.js`, `forecast.js`, `weather-report.js`, `inspection.js` | Coordinate forecast, timelines, elevation comparison and hover or tap readouts |
 | Point analysis | `point-analysis.js`, `analysis-core.js` | Rolling snow indicators and six-hour blocks, hourly snowfall comparison by named model and local sun intervals |
 | Computation | `analysis-queue.js`, `analysis-worker.js`, `analysis-core.js` | Separate queues for the interpolated weather surface, shadow raster and point analyses. Each runs one job and keeps the latest waiting job. The same functions run locally if workers are unavailable |
 | Particles | `particles.js`, `map.js` | Transfer a dedicated canvas to a worker where supported. Reuse trail buffers and adjust particle counts to measured drawing costs. Local Canvas drawing provides the same animation if worker startup fails |
@@ -41,7 +41,7 @@ flowchart TD
 | Sun, shade and exposure | `sun-overlay.js`, `mountain-sun.js` | Share one Terrarium height field from decoded tiles or a saved pack. Trace sunlight up to 5 km. The worker draws instantaneous shadows and caches cumulative counts of sunlit quarters for one projected view and local day |
 | Solar acceleration | `performance.js`, `sun-engines.js`, `sun-gpu.js`, `sun.wasm` | Compare complete daylight batches in an isolated worker. The solar worker reuses the terrain buffer, up to 12 shadow masks and the current daily series. The point worker keeps a bounded horizon cache for identical ray paths on the last terrain mosaic |
 | Shared forecast | `map-link.js` | Restore validated coordinates before Leaflet starts. Apply a supported model and known layers before grid loading. A URL fragment carries the view and cannot grant access |
-| History | `history.js`, `history-map.js` | Completed local days and map statistics for 7, 14 or 30 days |
+| History | `history.js`, `weather-report.js`, `history-map.js` | Completed local days and map statistics for 7, 14 or 30 days |
 | Terrain | `map.js`, `terrain.js`, `terrain-data.js`, `terrain-cache.js`, `relief.js` | Leaflet and canvas in 2D, lazy MapLibre GL JS and software fallback for 3D, decoded elevation for slope and aspect |
 | Ski layers | `ski-data.js`, `ski-map.js` | A zoom-11 spatial index selects regional files for lifts, pistes, freeride and touring. The renderers filter shared geometry by use. Offline areas save every available use regardless of layer visibility |
 | Outdoor | `outdoor-data.js`, `outdoor-cache.js`, `outdoor-map.js`, `feature-info.js` | Select regional sources and bounded queries, retain separate point and line records, render on canvas or MapLibre and reuse the ski line picker. Public feature details keep source descriptions and English versions together. The weather grid is independent |

@@ -979,76 +979,10 @@ th {
   margin-top: -5.5px;
   box-shadow: 0 0 0 4px #b5e78018;
 }
-#week {
-  z-index: 9;
-  width: min(940px, calc(100% - 2 * var(--edge)));
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 13px 20px 19px;
-  background: #132122fa;
-}
-#week .pane-head {
-  padding-bottom: 10px;
-}
-#week h2 {
-  font-size: 1.5rem;
-  letter-spacing: -0.05em;
-}
-.weekbody {
-  display: grid;
-  min-width: 0;
-  gap: 8px;
-}
-#weekTable,
 #hourly {
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: #516b62 transparent;
-}
-#weekTable td.selected {
-  background: #2c4136;
-  color: var(--lime);
-}
-#weekTable tr:first-child td {
-  padding: 0;
-}
-#weekTable button {
-  width: 100%;
-  font-weight: 600;
-  padding: 9px 7px;
-}
-#weekTable th {
-  position: sticky;
-  left: 0;
-  background: #132122;
-}
-.charthead {
-  font-size: 0.88rem;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-}
-.charthead span {
-  font-size: 0.75rem;
-  margin-left: 10px;
-}
-.charthead span:before {
-  content: '';
-  display: inline-block;
-  width: 10px;
-  height: 3px;
-  background: #86bbcf;
-  margin: 0 5px 3px 0;
-}
-.charthead .tempkey:before {
-  background: var(--lime);
-}
-#chart svg {
-  display: block;
-  width: 100%;
-  height: 124px;
-}
-#hourly {
   display: flex;
   gap: 4px;
   padding-block: 4px;
@@ -1363,10 +1297,6 @@ dialog h3 {
     max-width: 85%;
     bottom: calc(var(--rail) + 33px);
   }
-  #week {
-    padding: 10px 13px;
-  }
-  #weekTable td,
   th {
     font-size: 0.76rem;
   }
@@ -1469,12 +1399,6 @@ dialog h3 {
   }
   .pane {
     max-height: calc(100% - 2 * var(--edge) - var(--rail) - 36px);
-  }
-  #week {
-    width: calc(100% - 16px);
-  }
-  #weekTable th {
-    min-width: 83px;
   }
 }
 @media (max-width: 380px) {
@@ -1598,7 +1522,7 @@ dialog h3 {
   will-change: transform;
 }
 
-/* Point history */
+/* Daily and hourly point weather */
 .history-open > .pane:not(#historyPanel),
 .history-open > .timeline,
 .history-open > .map-tools,
@@ -1632,6 +1556,27 @@ dialog h3 {
 #historyPanel {
   width: min(890px, calc(100% - 2 * var(--edge)));
   max-height: calc(100% - 2 * var(--edge));
+}
+#week {
+  width: min(940px, calc(100% - 2 * var(--edge)));
+}
+#week .history-head {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+#weekScroll {
+  border-block: 1px solid var(--line);
+}
+#weekTable .hist-range {
+  width: 23%;
+}
+#weekModel {
+  max-width: 100%;
+  text-align: left;
+}
+#weekModel:disabled::after {
+  display: none;
+}
+#historyPanel, #week {
   left: 50%;
   transform: translateX(-50%);
   padding: 15px 20px;
@@ -1649,24 +1594,24 @@ dialog h3 {
   gap: 16px;
   margin-bottom: 12px;
 }
-#historyLocation {
+:is(#historyLocation, #weekLocation) {
   font-size: 0.75rem;
   display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#historyPanel h2 {
+:is(#historyPanel, #week) h2 {
   font-size: 1.5rem;
   line-height: 1.25;
   letter-spacing: -0.043em;
 }
-#historyPanel .segments button {
+:is(#historyPanel, #week) .segments button {
   font-size: 0.875rem;
   padding: 8px 13px;
   white-space: nowrap;
 }
-#historyStatus:not(:empty) {
+:is(#historyStatus, #weekStatus):not(:empty) {
   padding: 20px 0;
   color: var(--muted);
 }
@@ -1704,13 +1649,13 @@ dialog h3 {
   font-size: 1.02rem;
   letter-spacing: -0.02em;
 }
-#historyMean {
+:is(#historyMean, #weekMean) {
   color: var(--lime);
 }
-#historyPrecip {
+:is(#historyPrecip, #weekPrecip) {
   color: var(--water);
 }
-#historySnow {
+:is(#historySnow, #weekSnow) {
   color: var(--snow);
 }
 .history-plot-head,
@@ -1728,7 +1673,7 @@ dialog h3 {
 .history-plot-head {
   margin: 12px 0 3px;
 }
-#historyDaily {
+:is(#historyDaily, #weekDaily) {
   border: 1px solid #476151;
   color: var(--lime);
   border-radius: 7px;
@@ -1737,9 +1682,9 @@ dialog h3 {
 .history-keys {
   color: #dae6e0;
 }
-#historyTempKey::before,
-#historyRainKey::before,
-#historySnowKey::before {
+.temp-key::before,
+.rain-key::before,
+.snow-key::before {
   content: '';
   display: inline-block;
   background: var(--lime);
@@ -1747,38 +1692,38 @@ dialog h3 {
   height: 3px;
   margin: 0 6px 3px 0;
 }
-#historyRainKey::before,
-#historySnowKey::before {
+.rain-key::before,
+.snow-key::before {
   background: var(--water);
   height: 10px;
   width: 7px;
   margin: 0;
   border-radius: 2px;
 }
-#historySnowKey::before {
+.snow-key::before {
   background: var(--snow);
 }
-#historyPanel .history-keys button {
+:is(#historyPanel, #week) .history-keys button {
   padding: 6px 10px;
 }
-#historyRainKey[aria-pressed='true'] {
+.history-keys .rain-key[aria-pressed='true'] {
   background: #264552;
   color: #bdeeff;
 }
-#historySnowKey[aria-pressed='true'] {
+.history-keys .snow-key[aria-pressed='true'] {
   background: #3e3854;
   color: #ded3ff;
 }
-#historyChart {
+.weather-chart {
   position: relative;
 }
-#historyPlot svg {
+.weather-plot svg {
   display: block;
   width: 100%;
   height: 138px;
   overflow: visible;
 }
-#historyCursor {
+.weather-chart .plot-cursor {
   position: absolute;
   top: 0;
   left: 38px;
@@ -1787,7 +1732,7 @@ dialog h3 {
   opacity: 0;
   cursor: crosshair;
 }
-#historyChart:focus-within {
+.weather-chart:focus-within {
   outline: 1px solid var(--lime);
   border-radius: 6px;
 }
@@ -1795,12 +1740,12 @@ dialog h3 {
   padding: 5px 0 10px;
   gap: 3px 14px;
 }
-#historyReadout {
+.plot-readout {
   font-size: 0.9rem;
   font-weight: 550;
   white-space: pre;
 }
-#historyHint,
+:is(#historyHint, #weekHint),
 .history-note {
   color: #afc2be;
   font-size: 0.81rem;
@@ -1815,17 +1760,17 @@ dialog h3 {
   scrollbar-color: #59756d #142322;
   border-block: 1px solid var(--line);
 }
-#historyTable {
+.weather-table {
   border-collapse: separate;
   border-spacing: 0;
 }
-#historyTable td,
-#historyTable th {
+.weather-table td,
+.weather-table th {
   padding: 8px;
   font-size: 0.875rem;
   text-align: right;
 }
-#historyTable thead th {
+.weather-table thead th {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -1833,53 +1778,53 @@ dialog h3 {
   font-weight: 530;
   color: #deebe7;
 }
-#historyTable thead span {
+.weather-table thead span {
   color: var(--muted);
   font-size: 0.81rem;
 }
-#historyTable thead th:first-child,
-#historyTable tbody th {
+.weather-table thead th:first-child,
+.weather-table tbody th {
   text-align: left;
 }
-#historyTable thead th:nth-child(2) {
+.weather-table thead th:nth-child(2) {
   text-align: center;
 }
-#historyTable tbody th {
+.weather-table tbody th {
   padding-block: 0;
   color: var(--fg);
 }
-#historyTable button {
+.weather-table button {
   font-weight: 550;
   height: 39px;
   min-width: 100%;
   justify-content: flex-start;
   gap: 7px;
 }
-#historyTable button span {
+.weather-table button span {
   color: var(--muted);
   min-width: 33px;
   text-align: left;
 }
-#historyTable .ico {
+.weather-table .ico {
   color: #add0d0;
   margin-right: 2px;
 }
-#historyTable tbody tr {
+.weather-table tbody tr {
   cursor: pointer;
 }
-#historyTable tbody tr:last-child > * {
+.weather-table tbody tr:last-child > * {
   border-bottom: none;
 }
-#historyTable tbody tr:hover {
+.weather-table tbody tr:hover {
   background: #203333;
 }
-#historyTable tbody tr.is-selected {
+.weather-table tbody tr.is-selected {
   background: #2b4238;
 }
-#historyTable tbody tr.is-selected th {
+.weather-table tbody tr.is-selected th {
   box-shadow: inset 3px 0 0 var(--lime);
 }
-#historyTable tbody tr.is-selected button {
+.weather-table tbody tr.is-selected button {
   color: var(--lime);
 }
 .hist-range {
@@ -1931,6 +1876,11 @@ dialog h3 {
   opacity: 0.65;
   border-radius: 3px;
 }
+@media (max-width: 890px) {
+  .week-freeze {
+    display: none;
+  }
+}
 @media (max-width: 1030px) {
   #historyToggle span {
     display: none;
@@ -1948,7 +1898,7 @@ dialog h3 {
   }
 }
 @media (max-width: 760px) {
-  #historyPanel {
+  :is(#historyPanel, #week) {
     padding: 12px;
   }
   .history-head {
@@ -1960,14 +1910,14 @@ dialog h3 {
   .history-summary strong {
     font-size: 1.2rem;
   }
-  #historyTable td,
-  #historyTable th {
+  .weather-table td,
+  .weather-table th {
     padding-inline: 5px;
   }
   .hist-gust {
     display: none;
   }
-  #historyPanel .segments button {
+  :is(#historyPanel, #week) .segments button {
     padding-inline: 9px;
   }
   .hist-water::after,
@@ -1985,7 +1935,7 @@ dialog h3 {
     grid-column: 1/-1;
     grid-row: 2;
   }
-  #historyPanel h2 {
+  :is(#historyPanel, #week) h2 {
     font-size: 1.25rem;
   }
   .history-summary {
@@ -2028,14 +1978,15 @@ dialog h3 {
     max-height: none;
     overflow: visible;
   }
-  #historyTable thead th {
+  .weather-table thead th {
     top: -12px;
   }
   .hist-mean,
-  #historyTable .ico,
+  .weather-table .ico,
   .hist-range i {
     display: none;
   }
+  #weekTable .hist-range,
   .hist-range {
     width: auto;
   }
@@ -2049,52 +2000,45 @@ dialog h3 {
     color: #849e97;
     margin-left: 4px;
   }
-  #historyTable button {
-    gap: 3px;
-  }
-  #historyTable thead span {
+  .weather-table thead span {
     display: block;
   }
-  #historyTable thead th:first-child {
+  .weather-table thead th:first-child {
     vertical-align: bottom;
   }
-  #historyTable td,
-  #historyTable th {
+  .weather-table td,
+  .weather-table th {
     padding-inline: 3px;
   }
-  #historyTable button span {
+  .weather-table button span {
     min-width: 0;
   }
-  #historyTable .is-selected button {
+  .weather-table button {
+    gap: 3px;
     padding-left: 4px;
-  }
-  #historyTable button {
     height: 42px;
   }
-  #historyHint {
+  :is(#historyHint, #weekHint) {
     font-size: 0.75rem;
   }
-  #historyReadout {
+  .plot-readout {
     font-size: 0.875rem;
   }
-  #historyTempKey {
+  .temp-key {
     font-size: 0.81rem;
   }
-  #historyPanel .history-keys button {
+  :is(#historyPanel, #week) .history-keys button {
     padding: 6px;
   }
 }
 @media (max-width: 400px) {
-  #historyPanel {
+  :is(#historyPanel, #week) {
     padding: 10px 8px;
   }
-  #historyTable button span {
-    display: none;
-  }
-  #historyPanel .history-keys button {
+  :is(#historyPanel, #week) .history-keys button {
     gap: 4px;
   }
-  #historyTempKey::before {
+  .temp-key::before {
     width: 8px;
     margin-right: 4px;
   }
@@ -2108,12 +2052,17 @@ dialog h3 {
     font-size: 1rem;
   }
 }
+@media (max-width: 370px) {
+  .weather-table button span {
+    display: none;
+  }
+}
 /* Historical weather on the map */
 .history-head {
   grid-template-columns: minmax(0, 1fr) auto auto auto;
   gap: 12px;
 }
-#historyMap {
+:is(#historyMap, #weekMap) {
   padding: 10px 13px;
   background: var(--lime);
   color: #18251e;
@@ -2122,7 +2071,7 @@ dialog h3 {
   border-radius: 8px;
   white-space: nowrap;
 }
-#historyMap .ico {
+:is(#historyMap, #weekMap) .ico {
   width: 17px;
   height: 17px;
 }
@@ -2338,14 +2287,14 @@ dialog h3 {
     grid-row: 2;
     grid-column: 1/-1;
   }
-  #historyPanel .history-head h2 {
+  :is(#historyPanel, #week) .history-head h2 {
     font-size: 1.19rem;
   }
-  #historyMap {
+  :is(#historyMap, #weekMap) {
     padding: 9px 10px;
     font-size: 0.82rem;
   }
-  #historyMap .ico {
+  :is(#historyMap, #weekMap) .ico {
     display: none;
   }
 }
@@ -2379,14 +2328,14 @@ dialog h3 {
   }
 }
 @media (max-width: 370px) {
-  #historyMap {
+  :is(#historyMap, #weekMap) {
     padding: 8px 6px;
     font-size: 0.77rem;
   }
   .history-head {
     gap: 4px;
   }
-  #historyPanel .history-head h2 {
+  :is(#historyPanel, #week) .history-head h2 {
     font-size: 1.05rem;
   }
   #pastPeriod button {
@@ -3411,7 +3360,7 @@ body.disconnected .search,
   border: 1px solid #46615a;
 }
 #miniModel::after,
-#historyModel::after {
+:is(#historyModel, #weekModel)::after {
   content: '';
   margin-left: 8px;
   width: 6px;
@@ -3423,7 +3372,7 @@ body.disconnected .search,
 #atlas.layers-open #miniModel {
   display: none;
 }
-#historyModel {
+:is(#historyModel, #weekModel) {
   margin: 4px 0 0;
   color: var(--lime);
   font-size: 0.86rem;

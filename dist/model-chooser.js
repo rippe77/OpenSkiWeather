@@ -45,7 +45,8 @@ const modelChooser = (() => {
     $('modelButton').title = offlineMode
       ? 'Saved model'
       : m.name + ' · ' + m.agency + ' · Choose weather model';
-    $('historyModel').textContent = m.name;
+    $('historyModel').textContent = $('weekModel').textContent = m.name;
+    $('weekModel').disabled = offlineMode;
     $('modelButton').disabled = offlineMode;
     $('modelHint').textContent = offlineMode ? 'Saved model' : autoJapan ? 'Weather model · Auto' : 'Weather model';
     const last = days.at(-1);
@@ -163,12 +164,12 @@ const modelChooser = (() => {
     if (smallScreen.matches && $('historyPanel').hidden) setPane('layers', false);
   }
   function context() {
-    const onPoint = !$('historyPanel').hidden;
-    const historic = !!pastMap || onPoint;
+    const historic = !!pastMap || !$('historyPanel').hidden;
+    const onPoint = !$('historyPanel').hidden || !$('week').hidden;
     const loc = onPoint ? place.slice(2, 4) : center();
     const image = !historic && typeof imageryMap !== 'undefined' && imageryMap.products[layer];
     const mapMetric = image ? image.metric : layer;
-    const key = pastMap?.metric || (onPoint ? historyMetric : mapMetric);
+    const key = pastMap?.metric || (historic ? historyMetric : mapMetric);
     const fields = historic
       ? ['temperature_2m', 'precipitation', 'snowfall', 'wind_gusts_10m']
       : [
@@ -419,7 +420,7 @@ const modelChooser = (() => {
       { loc, onPoint, fields } = ctx;
     const view = center();
     const choices = modelAtlas.at(loc).filter((m) => !onPoint || m.covers(view));
-    if (onPoint && !historyData) ctx.title = pastMetrics[ctx.key][0] + ' · Recent history';
+    if (onPoint && ctx.historic && !historyData) ctx.title = pastMetrics[ctx.key][0] + ' · Recent history';
     const key = [
       ...loc.map((v) => v.toFixed(4)),
       fields.join(','),
@@ -464,7 +465,7 @@ const modelChooser = (() => {
   function setup(sharedModel) {
     ready = true;
     smallScreen.addEventListener('change', sync);
-    for (const id of ['modelButton', 'miniModel', 'historyModel']) $(id).onclick = () => open();
+    for (const id of ['modelButton', 'miniModel', 'historyModel', 'weekModel']) $(id).onclick = () => open();
     $('modelRetry').onclick = () => open(true);
     $('closeModels').onclick = () => picker.close();
     picker.addEventListener('close', () => {

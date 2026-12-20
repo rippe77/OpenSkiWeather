@@ -62,12 +62,12 @@ function fixture() {
       read('models'),
       slice('history-map', null, 'function renderPastInspection'),
       slice('history', null, 'function toggleHistory'),
-      slice('forecast', null, 'function selectedDay'),
+      slice('forecast', null, 'function chooseDay'),
       slice('offline', 'function areaPlan', 'function showSize'),
       slice('offline', 'function packEnd', 'function areaTime'),
       read('grid-detail').replace(/return\s*\{\s*setup,/, 'return {candidates,setup,'),
       read('model-chooser').replace(/return\s*\{\s*setup,/, 'return {context,probe,rank,setup,'),
-      '({modelAtlas,modelChooser,world,coords,gridPlan,gridDetail,forecastSamples,forecastGroup,pointKeyFor,historyGroup,pastKey,weatherCache,surfaceFor,surfaceCell,inModelDomain,areaPlan,packEnd,hour,daysFor(row,stamp){point=row;hour=stamp;buildDays();return days;}})',
+      '({modelAtlas,modelChooser,world,coords,gridPlan,gridDetail,forecastSamples,forecastGroup,pointKeyFor,historyGroup,pastKey,weatherCache,surfaceFor,surfaceCell,inModelDomain,areaPlan,packEnd,hour,forecastDayTime,daysFor(row,stamp){point=row;hour=stamp;buildDays();return days;}})',
     ].join('\n'),
     context,
   );
@@ -280,6 +280,55 @@ test('Short runs stop at the last real hour, preserving a partial day and the sh
   assert.equal(days[1].partial, true);
   assert.equal(days[1].snow, null);
   assert.equal(a.packEnd(row(31), start * 1000, [row(27)]), start + 27 * 3600);
+});
+
+test('Forecast chart hours, day totals and local noon agree through both clock changes', () => {
+  const app = fixture();
+  for (const [month, length] of [[2, 23], [9, 25]]) {
+    const start = Date.UTC(2026, month, month === 2 ? 28 : 24, month === 2 ? 11 : 10) / 1000;
+    const time = Array.from({length: 120}, (_, i) => start + (i - 24) * 3600);
+    const hourly = {
+      time, temperature_2m: time.map(() => -3), snowfall: time.map(() => 1),
+      precipitation: time.map(() => 0), wind_gusts_10m: time.map(() => 5),
+      freezing_level_height: time.map((_, i) => i),
+    };
+    const timezone = 'Europe/Paris';
+    const [, day] = app.daysFor({timezone, hourly}, start);
+    assert.equal(day.hours.length, length);
+    assert.equal(day.temp, -3);
+    assert.equal(day.snow, length);
+    assert.equal(day.precip, 0);
+    assert.equal(day.freeze, 24 + length);
+    assert.equal(app.forecastDayTime(day, start, timezone), start + length * 3600);
+    const first = day.indices[0], end = day.indices.at(-1) + 1;
+    hourly.snowfall[first] = 90;
+    hourly.snowfall[end] = 3;
+    hourly.precipitation[first + 1] = null;
+    hourly.wind_gusts_10m[end] = 18;
+    const [, revised] = app.daysFor({timezone, hourly}, start);
+    assert.equal(revised.hours[0].snow, 1);
+    assert.equal(revised.hours.at(-1).snow, 3);
+    assert.equal(revised.snow, length + 2);
+    assert.equal(revised.gust, 18);
+    assert.equal(revised.precip, null);
+  }
+});
+
+test('Forecast selection clamps to a short model run without inventing a noon or a full day', () => {
+  const app = fixture(), start = Date.UTC(2026, 11, 20) / 1000;
+  const time = Array.from({length: 30}, (_, i) => start + i * 3600);
+  const hourly = {time, temperature_2m: time.map(() => 0), snowfall: time.map(() => 1),
+    freezing_level_height: time.map(() => 2400)};
+  const [full, short] = app.daysFor({timezone:'UTC', hourly}, start);
+  assert.equal(full.temp, 0);
+  assert.equal(full.precip, null);
+  assert.equal(short.partial, true);
+  assert.equal(short.freeze, null);
+  assert.equal(short.temp, null);
+  assert.equal(short.snow, null);
+  assert.equal(short.hours[0].snow, 1);
+  assert.equal(short.hours.at(-1).snow, null);
+  assert.equal(app.forecastDayTime(short, start + 12 * 3600, 'UTC'), time.at(-1));
 });
 
 test('Stored series preserve timestamps, temperatures, large numbers, gaps and old cache entries', () => {

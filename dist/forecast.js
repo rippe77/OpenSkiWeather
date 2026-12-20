@@ -72,13 +72,7 @@ function buildDays() {
   if (!point) return;
   const h = point.hourly,
     zone = point.timezone;
-  const dateFormat = new Intl.DateTimeFormat('en-CA', {
-    timeZone: zone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  const dayId = (t) => dateFormat.format(new Date(t * 1000));
+  const dayId = historyDate(zone);
   const today = dayId(hour);
   let current;
   const limit = forecastLimit(point);
@@ -103,15 +97,33 @@ function buildDays() {
   for (const d of days) {
     const indices = d.indices;
     d.end = h.time[indices.at(-1)];
-    d.partial = dayId(d.end + 3600) === d.key;
-    d.snow = d.partial ? null : total(h.snowfall, indices[0] + 1, indices.length);
-    d.precip = d.partial ? null : total(h.precipitation, indices[0] + 1, indices.length);
+    d.partial = dayId(d.start - 3600) === d.key || dayId(d.end + 3600) === d.key;
+    // Open-Meteo stamps each accumulation at the end of the interval. Use
+    // the same local hours for the cards, plot and daily totals as History.
+    d.hours = indices.map((i) => {
+      const t = h.time[i];
+      const next = i + 1 <= limit && h.time[i + 1] === t + 3600;
+      return {
+        t,
+        temp: h.temperature_2m[i],
+        snow: next ? h.snowfall?.[i + 1] : null,
+        precip: next ? h.precipitation?.[i + 1] : null,
+        gust: next ? h.wind_gusts_10m?.[i + 1] : null,
+        code: h.weather_code?.[i],
+        wind: h.wind_speed_10m?.[i],
+      };
+    });
+    const sum = (field) => d.partial ? null : total(d.hours.map((r) => r[field]), 0, indices.length);
+    d.snow = sum('snow');
+    d.precip = sum('precip');
+    const temps = sum('temp');
+    d.temp = temps == null ? null : temps / indices.length;
     [d.low, d.high] = averageRange(h, 'temperature_2m', indices);
-    d.gust = averageRange(h, 'wind_gusts_10m', indices)[1];
+    const gusts = d.hours.map((r) => r.gust);
+    d.gust = gusts.every(Number.isFinite) ? Math.max(...gusts) : null;
     d.code = averageRange(h, 'weather_code', indices)[1];
-    d.mid =
-      indices.find((i) => clock(h.time[i], zone, { hour: '2-digit', hourCycle: 'h23' }) === '12') ??
-      indices[Math.floor(indices.length / 2)];
+    const noon = indices.find((i) => clock(h.time[i], zone, { hour: '2-digit', hourCycle: 'h23' }) === '12');
+    d.freeze = h.freezing_level_height?.[noon] ?? null;
   }
 }
 function selectedDay() {
@@ -120,11 +132,16 @@ function selectedDay() {
     days.findIndex((d) => stampTime() >= d.start && stampTime() < d.end + 3600),
   );
 }
+function forecastDayTime(day, stamp, zone) {
+  // Keep the local clock across 23/25-hour days. For a skipped time,
+  // use the next available hour. A short model run ends at its last sample.
+  if (stamp >= day.start && stamp <= day.end) return stamp;
+  const local = (t) => clock(t, zone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const target = local(stamp);
+  return day.hours.find(({ t }) => local(t) >= target)?.t ?? day.end;
+}
 function chooseDay(idx) {
-  if (!days[idx]) return;
-  const prev = days[selectedDay()];
-  const hr = Math.round((stampTime() - prev.start) / 3600);
-  chooseTime(Math.min(days[idx].end, days[idx].start + hr * 3600));
+  if (days[idx]) chooseTime(forecastDayTime(days[idx], stampTime(), point.timezone));
 }
 function chooseTime(t) {
   imageryMap.exit();
@@ -163,7 +180,7 @@ function pointChanged() {
   const heading = days.length >= 7 ? '7-day forecast' : 'Forecast';
   $('weekToggle').querySelector('span').textContent = heading;
   $('weekToggle').setAttribute('aria-label', heading);
-  $('week').querySelector('h2').textContent = heading + (days.at(-1)?.partial ? ' · * Partial last day' : '');
+  $('week').querySelector('h2').textContent = heading;
   $('week').setAttribute('aria-label', heading);
   modelChooser.sync();
   $('days').replaceChildren(
@@ -184,7 +201,7 @@ function pointChanged() {
       return btn;
     }),
   );
-  renderWeek();
+  if (!$('week').hidden) renderWeek();
   pointAnalysis.refresh();
   show();
 }
@@ -411,159 +428,113 @@ $('heightForm').onsubmit = (e) => {
   e.preventDefault();
   loadLevels(true);
 };
+let weekHourly = false, weekMetric = 'snow', weekSeries, weekChart;
 function renderWeek() {
-  const container = $('weekTable');
-  container.replaceChildren();
-  $('weekLocation').textContent =
-    currentModel.name +
-    ' · ' +
-    place[0] +
-    (point ? ' · ' + (point.estimated ? 'Map estimate · ≈ ' : '') + val(point.elevation, 'm') : '') +
-    (pointNote === 'Saved forecast' ? ' · Saved forecast' : '');
-  document.querySelector('.charthead').hidden = !days.length;
-  if (!days.length) {
-    container.textContent = pointNote;
-    $('chart').replaceChildren();
-    $('hourly').replaceChildren();
-    return;
-  }
-  const table = document.createElement('table');
-  const labels = ['Day', 'Conditions', 'High / low', 'Snow', 'Precip.', 'Max gust', 'Noon freeze'];
-  labels.forEach((label, i) => {
-    const tr = table.insertRow();
-    const th = document.createElement('th');
-    th.textContent = label;
-    tr.append(th);
-    days.forEach((d, j) => {
-      const td = tr.insertCell(),
-        h = point.hourly;
-      const content = [
-        d.name + ' ' + d.date.split(' ')[0] + (d.partial ? '*' : ''),
-        icon(weatherSymbol(d.code)),
-        fmt(d.high) + '° / ' + fmt(d.low) + '°',
-        val(d.snow, 'cm', 1),
-        val(d.precip, 'mm', 1),
-        val(d.gust, 'm/s', 1),
-        val(h.freezing_level_height[d.mid], 'm'),
-      ][i];
-      if (!i) {
-        const b = document.createElement('button');
-        b.textContent = content;
-        if (d.partial)
-          b.title =
-            'Partial forecast through ' +
-            clock(d.end, point.timezone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-        b.onclick = () => chooseDay(j);
-        td.append(b);
-      } else {
-        td.innerHTML = content;
-        if (i === 1) td.title = code(d.code);
-      }
-      td.dataset.idx = j;
-    });
+  weekSeries = weekChart = null;
+  $('weekLocation').textContent = place[0] === 'Map point' ? locationLabel(place) : place[0];
+  $('weekStatus').textContent = days.length ? '' : pointNote || 'Forecast unavailable';
+  $('weekData').hidden = !days.length;
+  $('weekMap').disabled = !days.length;
+  if (!days.length) return;
+  const zone = point.timezone;
+  const complete = days.filter((d) => !d.partial);
+  const first = complete[0], last = complete.at(-1);
+  const withYear = (t) => clock(t, zone, { day: 'numeric', month: 'short', year: 'numeric' });
+  $('weekDates').textContent = !first ? 'Partial forecast' : first === last ? withYear(first.start) :
+    (first.key.slice(0, 4) === last.key.slice(0, 4) ? first.date : withYear(first.start)) + ' – ' + withYear(last.start);
+  $('weekTimezone').textContent = [
+    zone.replaceAll('_', ' '),
+    Number.isFinite(point.elevation) ? (point.estimated ? '≈ ' : '') + val(point.elevation, 'm') : '',
+    point.estimated ? 'Map estimate' : pointNote === 'Saved forecast' ? pointNote : '',
+  ].filter(Boolean).join(' · ');
+  const sum = (field) => complete.length ? total(complete.map((d) => d[field]), 0, complete.length) : null;
+  const mean = sum('temp');
+  $('weekMean').textContent = val(mean == null ? null : mean / complete.length, '°C', 1);
+  $('weekPrecip').textContent = val(sum('precip'), 'mm', 1);
+  $('weekSnow').textContent = val(sum('snow'), 'cm', 1);
+  $('weekNote').textContent = (complete.length < days.length ? '* Partial day excluded from the summary. ' : '') +
+    'Precipitation includes the water equivalent of snow.';
+  renderWeatherRows($('weekRows'), days, (day, index) => {
+    weekHourly = !weekHourly || day !== days[selectedDay()];
+    chooseDay(index);
+    const panel = $('week');
+    panel.scrollTop = panel.clientHeight < 460 ? panel.querySelector('.history-plot-head').offsetTop - 8 : 0;
   });
-  container.append(table);
+}
+function renderForecastHours(day) {
+  const zone = point.timezone;
+  const time = (t) => clock(t, zone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  $('hourly').replaceChildren(...day.hours.map(({ t, temp, snow, wind, code: condition }) => {
+    const b = document.createElement('button');
+    b.onclick = () => chooseTime(t);
+    b.title = code(condition) + ' · ' + clock(t, zone, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+    b.innerHTML = '<b>' + time(t) + '</b>' + icon(weatherSymbol(condition)) +
+      '<strong>' + val(temp, '°C') + '</strong><span>' + val(snow, 'cm', 1) +
+      '</span><span>' + val(wind, 'm/s', 1) + '</span>';
+    return b;
+  }));
 }
 function updateWeek() {
-  const selected = selectedDay(),
-    d = days[selected];
-  if (!d) return;
-  document
-    .querySelectorAll('#weekTable td')
-    .forEach((cell) => cell.classList.toggle('selected', +cell.dataset.idx === selected));
-  $('chartDay').textContent =
-    currentModel.name + ' · ' + d.name + ' ' + d.date + ' · ' + point.timezone.replaceAll('_', ' ');
-  const h = point.hourly;
-  const samples = d.indices.map((i) => ({ t: h.time[i], temp: h.temperature_2m[i], snow: h.snowfall[i] }));
-  const el = $('chart');
-  el.replaceChildren();
-  const w = Math.max(260, el.clientWidth);
-  const svgEl = svg(
-    'svg',
-    {
-      viewBox: '0 0 ' + w + ' 124',
-      role: 'img',
-      'aria-label': 'Hourly temperature in Celsius and snowfall in centimetres',
-    },
-    el,
-  );
-  const temps = samples.map((r) => r.temp).filter(Number.isFinite),
-    min = temps.length ? Math.floor(Math.min(...temps)) - 1 : 0,
-    max = temps.length ? Math.ceil(Math.max(...temps)) + 1 : 1;
-  const smax = Math.max(0.5, ...samples.map((r) => r.snow || 0)),
-    x = (i) => 38 + ((w - 92) * i) / Math.max(1, samples.length - 1),
-    y = (t) => 93 - ((t - min) / (max - min)) * 76;
-  function label(xx, yy, s, anchor, fill) {
-    svg('text', { x: xx, y: yy, 'text-anchor': anchor, fill, 'font-size': 11 }, svgEl).textContent = s;
+  const index = selectedDay(), day = days[index];
+  if (!day || $('week').hidden) return;
+  const zone = point.timezone, data = weekHourly ? day.hours : days;
+  const position = weekHourly ? Math.max(0, sampleAt(point, stampTime()) - day.indices[0]) : index;
+  for (const [i, row] of Array.from($('weekRows').rows).entries()) {
+    row.classList.toggle('is-selected', i === index);
+    const button = row.querySelector('button');
+    button.setAttribute('aria-pressed', String(weekHourly && i === index));
+    if (i === index) button.setAttribute('aria-current', 'date');
+    else button.removeAttribute('aria-current');
   }
-  for (let f of [0, 0.5, 1]) {
-    const yy = 17 + f * 76;
-    svg('path', { d: 'M38 ' + yy + 'H' + (w - 54), stroke: '#40514e', 'stroke-dasharray': '3 5' }, svgEl);
-    label(32, yy + 4, fmt(max - f * (max - min), 1) + '°', 'end', '#c4d2be');
-    label(w - 48, yy + 4, fmt(smax * (1 - f), 2) + ' cm', 'start', '#9dc8d9');
-  }
-  let path = '',
-    gap = true;
-  samples.forEach(({ t, temp, snow }, i) => {
-    if (snow > 0)
-      svg(
-        'rect',
-        {
-          x: x(i) - 3,
-          y: 93 - (snow / smax) * 76,
-          width: 6,
-          height: (snow / smax) * 76,
-          rx: 2,
-          fill: '#86bbcf',
-        },
-        svgEl,
-      );
-    if (temp == null) gap = true;
-    else {
-      path += (gap ? 'M' : 'L') + x(i) + ' ' + y(temp);
-      gap = false;
-    }
-    if (i % (w < 510 ? 6 : 3) === 0)
-      label(x(i), 115, clock(t, point.timezone, { hour: '2-digit', minute: '2-digit' }), 'middle', '#afc6c1');
-    if (i === sampleAt(point, stampTime()) - d.indices[0])
-      svg('path', { d: 'M' + x(i) + ' 12V93', stroke: '#f4f6ed', 'stroke-dasharray': '2 4' }, svgEl);
-  });
-  svg(
-    'path',
-    { d: path, stroke: '#c2e989', 'stroke-width': 2.4, fill: 'none', 'stroke-linejoin': 'round' },
-    svgEl,
-  );
-  const scroll = $('hourly').scrollLeft;
-  $('hourly').replaceChildren(
-    ...d.indices.map((i) => {
-      const b = document.createElement('button'),
-        t = h.time[i];
-      b.onclick = () => chooseTime(t);
-      b.setAttribute('aria-pressed', String(sampleAt(point, stampTime()) === i));
-      b.innerHTML =
-        '<b>' +
-        clock(t, point.timezone, { hour: '2-digit', minute: '2-digit' }) +
-        '</b>' +
-        icon(weatherSymbol(h.weather_code[i])) +
-        '<strong>' +
-        fmt(h.temperature_2m[i]) +
-        '°</strong><span>' +
-        val(h.snowfall[i], 'cm', 1) +
-        '</span><span>' +
-        val(h.wind_speed_10m[i], 'm/s', 1) +
-        '</span>';
-      return b;
-    }),
-  );
+  $('weekDaily').hidden = !weekHourly;
+  $('weekScale').textContent = weekHourly ? day.name + ' ' + day.date :
+    'Daily overview · ' + clock(stampTime(), zone, {hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
+  $('weekTempKey').textContent = weekHourly ? 'Temp.' : 'Mean temp.';
+  $('weekHint').textContent = weekHourly
+    ? 'Max gust ' + val(day.gust, 'm/s', 1) + ' · Noon freeze ' + val(day.freeze, 'm')
+    : 'Select a row for hourly values';
+  const cursor = $('weekCursor');
+  cursor.setAttribute('aria-label', weekHourly ? 'Select forecast hour' : 'Select forecast day');
+  cursor.max = data.length - 1;
+  cursor.value = position;
+  // Only rebuild the SVG and hour buttons when their data or layout changes.
+  if (!weekChart || data !== weekSeries) {
+    weekChart = drawWeatherChart('week', data, zone, weekHourly, weekMetric, (i) => {
+      const t = weekHourly ? data[i].t : forecastDayTime(days[i], stampTime(), zone);
+      // A drag can cross many samples before a map frame is ready.
+      if (animationTimer) stop();
+      cancelAnimationFrame(forecastSeek);
+      offset = Math.round((t - hour) / 3600);
+      forecastSeek = requestAnimationFrame(show);
+    });
+    weekMetric = weekChart.metric;
+  } else weekChart.inspect(position);
   const strip = $('hourly');
-  strip.scrollLeft = scroll;
-  const item = strip.querySelector('[aria-pressed="true"]');
-  if (item) {
-    const delta = item.getBoundingClientRect().left - strip.getBoundingClientRect().left;
-    if (delta < 0 || delta + item.offsetWidth > strip.clientWidth)
-      strip.scrollLeft += delta - (strip.clientWidth - item.offsetWidth) / 2;
-  }
+  strip.hidden = !weekHourly;
+  if (weekHourly && data !== weekSeries) renderForecastHours(day);
+  weekSeries = data;
+  if (!weekHourly) return;
+  const item = strip.children[position];
+  for (const button of strip.children) button.setAttribute('aria-pressed', String(button === item));
+  const delta = item.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+  if (delta < 0 || delta + item.offsetWidth > strip.clientWidth)
+    strip.scrollLeft += delta - (strip.clientWidth - item.offsetWidth) / 2;
 }
+$('weekDaily').onclick = () => {
+  weekHourly = false;
+  updateWeek();
+};
+function redrawWeek() {
+  weekChart = null;
+  updateWeek();
+}
+for (const [id, metric] of [['weekRainKey', 'precip'], ['weekSnowKey', 'snow']]) {
+  $(id).onclick = () => {
+    weekMetric = metric;
+    redrawWeek();
+  };
+}
+new ResizeObserver(redrawWeek).observe($('weekPlot'));
 function stop() {
   cancelAnimationFrame(forecastSeek);
   if (animationTimer) clearInterval(animationTimer);
