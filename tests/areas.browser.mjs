@@ -199,6 +199,7 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
     await page.click('#dimension');
     await page.waitForFunction(()=>relief?.scene?.key==='savedTopo' && !movingMap);
     await screenshot('3d-topo');
+    if (await page.locator('#moreTools').isVisible()) await page.click('#moreTools');
     await page.click('#rightTurn');
     assert.equal(await page.evaluate(()=>mapCompass.bearing()),30);
     await page.click('#north');
@@ -207,6 +208,21 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
     await page.context().setGeolocation({latitude:center[0],longitude:center[1],accuracy:12});
     await page.click('#locate');
     await page.waitForSelector('#gpsFix');
+    if (await page.locator('#moreTools').isVisible()) {
+      // In 3D the GPS strip takes the place of zoom in the top row.
+      const bounds=await page.evaluate(()=>['layersToggle','gpsBar','pointToggle'].map(id=>{
+        const {left,right,top}=$(id).getBoundingClientRect();
+        return {left,right,top};
+      }));
+      assert.equal(bounds[0].top,bounds[1].top);
+      assert.equal(bounds[1].top,bounds[2].top);
+      assert(bounds[0].right<bounds[1].left && bounds[1].right<bounds[2].left);
+      assert(await page.isHidden('#camera3d') && await page.isHidden('#zoomIn'));
+      await page.click('#moreTools');
+      assert(await page.isVisible('#tilt') && await page.isVisible('#zoomIn'));
+      await page.keyboard.press('Escape');
+      assert(await page.isHidden('#tilt'));
+    }
     await page.click('#gpsSummary');
     await page.click('#gpsRecord');
     await page.waitForTimeout(1050);

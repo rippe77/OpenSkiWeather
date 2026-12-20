@@ -101,6 +101,25 @@ const mapTools = (() => {
     gpxRoutes.setup();
     mapCompass.setup();
     gpsTracker.setup();
+    const more=$('moreTools');
+    const toggle=open=>more.setAttribute('aria-expanded',String(open));
+    more.onclick=()=>toggle(more.getAttribute('aria-expanded')!=='true');
+    const dismiss=e=>{
+      if (more.getAttribute('aria-expanded')==='true' && !more.contains(e.target) && !$('mapExtras').contains(e.target)) toggle(false);
+    };
+    document.addEventListener('pointerdown',dismiss,true);
+    document.addEventListener('focusin',dismiss);
+    smallScreen.addEventListener('change',()=>toggle(false));
+    $('mapExtras').addEventListener('click',e=>{
+      if (e.target.closest('#measure,#shareMap,#center')) toggle(false);
+    });
+    document.addEventListener('keydown',e=>{
+      if (e.key==='Escape' && more.getAttribute('aria-expanded')==='true') {
+        e.stopImmediatePropagation();
+        toggle(false);
+        more.focus();
+      }
+    },true);
     $('measure').onclick = () => {
       if (measuring()) return close();
       begin();

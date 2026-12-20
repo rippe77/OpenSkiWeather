@@ -3,7 +3,7 @@
 // without its new dependencies. Recover once, retaining the requested view.
 (() => {
   const url = new URL(location.href);
-  if (typeof gpsTracker === 'undefined' || typeof mapCompass === 'undefined' || !document.getElementById('gpsBar') ||
+  if (typeof gpsTracker === 'undefined' || typeof mapCompass === 'undefined' || !document.getElementById('gpsWake') ||
       typeof featureInfo === 'undefined' || !document.getElementById('outdoorEnglish') || typeof skiData === 'undefined' || !skiData.minZoom ||
       typeof outdoorMap === 'undefined' || !document.getElementById('outdoorControls') || typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
       typeof layerSupport === 'undefined' || typeof layerHelp === 'undefined' ||
@@ -18,7 +18,7 @@
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '64');
+      url.searchParams.set('reloadShell', '65');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');

@@ -29,6 +29,8 @@ Open [the local map](http://127.0.0.1:8000/). On Windows, replace `python3` with
 
 ## Map tools
 
+On phones, the side controls keep the compass, GPS and 3D within reach. Tap **⋯** for **Measure**, **Share** and the 3D angle controls. When GPS is on, speed and altitude take the top row between Layers and Forecast. Zoom buttons and the forecast crosshair move into **⋯**. Pinch to zoom as usual.
+
 - **Share map** (chain icon) opens a link you can copy. Check the map centre and forecast pin before sharing. The link includes their coordinates, zoom, model, selected forecast hour, basemap, layers, opacity, ski overlays and the 2D bearing or 3D camera angles. The forecast window can change and live imagery opens at its latest available time. The link grants no access to the private beta. It excludes invitations, saved areas and measurements.
 
 - **GPS** (arrow) starts continuous location updates. Tap again to stop. Use HTTPS or localhost and allow location access in your browser. The blue marker shows the latest fix. Its arrow shows direction of travel when available. Dragging the map pauses automatic centring while GPS stays on. Use the target beside the speed to resume following. The main crosshair still returns to the selected forecast point.
@@ -65,11 +67,17 @@ Outdoor uses the browser's shared map cache. It can reuse overlapping windows wh
 
 ### GPS in the field
 
-The GPS strip shows device speed in km/h and GPS altitude in metres. Tap the strip to see accuracy, course, coordinates, approximate distance, elapsed time and fix age. A dash means the device did not supply the reading. GPS altitude can differ from mapped terrain elevation. A fix older than 30 seconds turns grey. Keep the page visible and the screen awake. Browsers can suspend updates in the background. Continuous high-accuracy tracking uses more battery.
+The GPS strip shows device speed in km/h and GPS altitude in metres. Tap the strip to see accuracy, course, coordinates, approximate distance, elapsed time and fix age. A dash means the device did not supply the reading. GPS altitude can differ from mapped terrain elevation. A fix older than 30 seconds turns grey. Keep the page visible and the screen awake.
+
+**Keep screen on** in the GPS strip requests a [screen wake lock](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API) for this session. It prevents automatic sleep while **Active**. The phone can release it to save power. The app requests it again on returning to the map if still selected, and releases it when GPS stops. Keeping the screen on and tracking continuously use more battery.
+
+A locked screen or another app in the foreground can pause location updates, including in an installed PWA. For continuous screen-off recording, use a native GPS recorder with background location access and import its GPX later.
 
 Open a route profile to see estimated distance to the route, remaining distance and ascent in profile order. The estimate uses the closest sampled segment. It may pick a different branch at a crossing. Travel time assumes your current speed and appears only near the route while moving. Check your route and conditions independently.
 
-Select **Record GPX** to start a local recording. **Save GPX** ends the recording and keeps GPS running. **Stop GPS** also saves an active recording. A gap longer than 30 seconds starts a separate segment. A recording saves automatically at 70,000 fixes. Save before closing the page to avoid losing an unfinished track. Find the file under **Layers → Terrain → Saved tracks**. If browser storage fails, download a backup from the GPS strip.
+Select **Record GPX** to start a local recording. **Save GPX** ends the recording and keeps GPS running. **Stop GPS** also saves an active recording. A gap longer than 30 seconds starts a separate segment. A recording saves automatically at 70,000 fixes. Find the file under **Layers → Terrain → Saved tracks**. If browser storage fails, download a backup from the GPS strip.
+
+While recording, the app saves new fixes locally about every five seconds and when the page becomes hidden. If the browser closes unexpectedly, opening the app again restores the last successful checkpoint to **Saved tracks**. Recovery requires IndexedDB and Web Locks. It keeps GPS off. Recent fixes can be lost and no track can be reconstructed for periods without GPS. Use **Save GPX** before closing.
 
 On the ordinary online map the first fix sets a forecast point and sends rounded coordinates to weather services unless you are measuring, viewing a route or have moved away. Later fixes move the marker independently. Following can request new map tiles and weather grids. The browser remembers recent points and the map view. Check the centre and pin before sharing. Shared links exclude tracking state and GPX files. GPS also works inside saved areas without changing the saved forecast.
 

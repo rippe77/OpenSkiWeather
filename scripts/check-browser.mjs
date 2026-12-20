@@ -151,8 +151,11 @@ async function checkMap(page, context, width) {
   } else assert(await page.locator('#time').isVisible());
 
   const before = await page.evaluate(() => place.slice(2, 4));
+  if (await page.locator('#moreTools').isVisible()) await page.click('#moreTools');
   await page.click('#measure');
-  await page.waitForSelector('#measure[aria-pressed="true"]');
+  await page.waitForSelector('#measure[aria-pressed="true"]',{state:'attached'});
+  await page.waitForSelector('#toolBar');
+  if (mobile) assert(await page.locator('#measure').isHidden());
   const click = (x,y) => mobile ? page.touchscreen.tap(x,y) : page.mouse.click(x,y);
   await click(width/2 - 60, 300);
   await page.waitForSelector('#measurePath circle');
@@ -668,6 +671,7 @@ async function seedOldStorage(page) {
         request.onsuccess = () => { request.result.close(); ok(); };
       });
     }
+    await seed('luode-gpx',db => db.createObjectStore('routes',{keyPath:'id'}));
     await seed('luode-offline',db => {
       db.createObjectStore('areas',{keyPath:'id'}).put({id:'old',at:10,bytes:5,size:'20 × 20 km'});
       db.createObjectStore('data',{keyPath:'id'}).put({id:'old',at:10,model:'best_match',

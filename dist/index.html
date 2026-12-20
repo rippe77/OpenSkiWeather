@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=64" />
+    <link rel="stylesheet" href="style.css?v=65" />
   </head>
   <body>
     <header>
@@ -204,15 +204,10 @@
           Gaps indicate missing data. This profile does not assess avalanche safety.</p>
       </section>
       <div class="map-tools">
-        <button class="floating" id="layersToggle" aria-expanded="true" aria-controls="layersPane">
-          <i data-icon="layers"></i>Layers <span id="count"></span>
+        <button class="floating" id="layersToggle" aria-label="Layers" aria-expanded="true" aria-controls="layersPane">
+          <i data-icon="layers"></i><span>Layers</span> <span id="count"></span>
         </button>
-        <div class="camera">
-          <button id="zoomOut" aria-label="Zoom out" title="Zoom out"><i data-icon="minus"></i></button>
-          <button id="zoomIn" aria-label="Zoom in" title="Zoom in"><i data-icon="plus"></i></button>
-          <button id="center" aria-label="Recenter on forecast point" title="Recenter on forecast point">
-            <i data-icon="locate-fixed"></i>
-          </button>
+        <div class="camera" id="navigation">
           <div class="field-tools">
             <button id="north" title="North up · Drag to rotate" aria-label="Reset north up">
               <svg id="needle" aria-hidden="true" viewBox="0 0 32 32">
@@ -224,21 +219,48 @@
             <button id="locate" aria-label="Start GPS tracking" title="Start GPS tracking" aria-pressed="false">
               <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 21 3l-7 18-3-8z"/></svg>
             </button>
-            <button id="measure" aria-label="Measure distance" title="Measure distance" aria-pressed="false">
-              <i data-icon="ruler"></i>
+            <button id="dimension" aria-pressed="false" title="Toggle 3D terrain">
+              <i data-icon="box"></i>3D
             </button>
-            <button id="shareMap" aria-label="Share map" title="Share map" aria-haspopup="dialog">
-              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.8 1.8M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.8-1.8"/></svg>
+            <button id="moreTools" title="More map tools" aria-label="More map tools" aria-controls="mapExtras" aria-expanded="false">
+              <svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>
+              </svg>
             </button>
           </div>
-          <button id="dimension" aria-pressed="false" title="Toggle 3D terrain">
-            <i data-icon="box"></i>3D
-          </button>
+          <div id="mapExtras">
+            <div id="zoomTools">
+              <button id="zoomOut" aria-label="Zoom out" title="Zoom out"><i data-icon="minus"></i></button>
+              <button id="zoomIn" aria-label="Zoom in" title="Zoom in"><i data-icon="plus"></i></button>
+              <button id="center" aria-label="Recenter on forecast point" title="Recenter on forecast point">
+                <i data-icon="locate-fixed"></i>
+              </button>
+            </div>
+            <div class="more-actions">
+              <div id="camera3d" class="camera" hidden>
+                <button id="leftTurn" aria-label="Rotate left" title="Rotate left">
+                  <i data-icon="rotate-ccw"></i>
+                </button>
+                <label>Tilt <input id="tilt" type="range" min="0" max="70" value="55" /></label>
+                <button id="rightTurn" aria-label="Rotate right" title="Rotate right">
+                  <i data-icon="rotate-cw"></i>
+                </button>
+              </div>
+              <div class="map-actions">
+                <button id="measure" aria-label="Measure distance" title="Measure distance" aria-pressed="false">
+                  <i data-icon="ruler"></i><span>Measure</span>
+                </button>
+                <button id="shareMap" aria-label="Share map" title="Share map" aria-haspopup="dialog">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.8 1.8M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.8-1.8"/></svg><span>Share</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-        <button class="floating" id="pastExit" hidden title="Return to the forecast">
-          <i data-icon="calendar-days"></i>Forecast
+        <button class="floating" id="pastExit" aria-label="Return to the forecast" hidden title="Return to the forecast">
+          <i data-icon="calendar-days"></i><span>Forecast</span>
         </button>
-        <button id="pointToggle" class="floating" aria-expanded="true" aria-controls="pointPane">
+        <button id="pointToggle" aria-label="Forecast" class="floating" aria-expanded="true" aria-controls="pointPane">
           <i data-icon="map-pin"></i><span>Forecast</span>
         </button>
       </div>
@@ -262,6 +284,10 @@
           </div>
           <div id="gpsCoords"></div>
           <div id="gpsRoute" hidden></div>
+          <label id="wakeOption" hidden>
+            <input id="gpsWake" type="checkbox" aria-describedby="wakeState" /> Keep screen on
+            <span id="wakeState" role="status"></span>
+          </label>
           <small id="gpsNote"></small>
           <button id="gpsExport" hidden>Download GPX backup</button>
           <div class="gps-actions">
@@ -274,15 +300,6 @@
         <span id="toolStatus" role="status"></span>
         <button id="undoMeasure" hidden>Undo</button>
         <button id="endTool" aria-label="Close map tool"><i data-icon="x"></i></button>
-      </div>
-      <div id="camera3d" class="camera" hidden>
-        <button id="leftTurn" aria-label="Rotate left" title="Rotate left">
-          <i data-icon="rotate-ccw"></i>
-        </button>
-        <label>Tilt <input id="tilt" type="range" min="0" max="70" value="55" /></label>
-        <button id="rightTurn" aria-label="Rotate right" title="Rotate right">
-          <i data-icon="rotate-cw"></i>
-        </button>
       </div>
       <section id="scenePicker" aria-label="Winter map image timeline" hidden>
         <button id="sceneExpand" aria-expanded="false" aria-controls="sceneBody" aria-describedby="sceneStatus">
@@ -1325,7 +1342,7 @@
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=64"></script>
     <script src="ski-data.js?v=57"></script>
-    <script src="ski-map.js?v=64"></script>
+    <script src="ski-map.js?v=65"></script>
     <script src="model-chooser.js?v=30"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
     <script src="layer-support.js?v=27"></script>
@@ -1344,14 +1361,14 @@
     <script src="outdoor-map.js?v=62"></script>
     <script src="route-analysis.js?v=56"></script>
     <script src="route-profile.js?v=64"></script>
-    <script src="gpx.js?v=55"></script>
-    <script src="gpx-map.js?v=64"></script>
+    <script src="gpx.js?v=65"></script>
+    <script src="gpx-map.js?v=65"></script>
     <script src="compass.js?v=64"></script>
-    <script src="gps.js?v=64"></script>
-    <script src="map-tools.js?v=64"></script>
+    <script src="gps.js?v=65"></script>
+    <script src="map-tools.js?v=65"></script>
     <script src="sun-overlay.js?v=62"></script>
     <script src="point-analysis.js?v=27"></script>
     <script src="browse-offline.js?v=63"></script>
-    <script src="app.js?v=64"></script>
+    <script src="app.js?v=65"></script>
   </body>
 </html>

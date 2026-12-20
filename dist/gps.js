@@ -52,11 +52,51 @@ const gpsData = (() => {
   return {read,progress,gpx};
 })();
 
+// A screen lock only prevents idle sleep while the page is visible.
+// The OS may revoke it at any time, especially in power-saving mode.
+function gpsScreen(api, show) {
+  let current, version=0;
+  return async (wanted,visible)=>{
+    const token=++version;
+    if (current && wanted && visible) return;
+    if (current) {
+      const previous=current;
+      current=null;
+      previous.release().catch(()=>{});
+    }
+    if (!api) return show(false,'Unsupported');
+    if (!wanted || !visible) return show(wanted,wanted?'Paused':'Off');
+    show(true,'Requesting…');
+    try {
+      const lock=await api.request('screen');
+      if (token!==version) return lock.release().catch(()=>{});
+      if (lock.released) return show(false,'Released');
+      current=lock;
+      lock.addEventListener('release',()=>{
+        if (current!==lock) return;
+        current=null;
+        show(document.hidden,document.hidden?'Paused':'Released');
+      },{once:true});
+      show(true,'Active');
+    } catch {
+      if (token===version) show(false,'Unavailable');
+    }
+  };
+}
+
 const gpsTracker = (() => {
   const bar=$('gpsBar'), dot=$('gpsFix'), locate=$('locate'), follow=$('gpsFollow');
   const record=$('gpsRecord'), stopButton=$('gpsStop');
   const distance=m=>mapTools.distance(m);
-  let session, route, recording, saving=false, failed=false, note='', dismiss;
+  const wake=$('gpsWake');
+  const keepAwake=gpsScreen(navigator.wakeLock,(wanted,state)=>{
+    wake.checked=wanted;
+    $('wakeState').textContent=state;
+  });
+  let session, route, recording, draft, saving=false, failed=false, note='', dismiss;
+  function checkpoint() {
+    if (recording && !saving && !failed) draft?.flush(recording);
+  }
   const age=p=>Math.max(0,Math.floor((Date.now()-p.at)/1000));
   const inside=p=>!offlineMode || !!offlineBounds?.contains([p.lat,p.lng]);
   const elapsed=seconds=>[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
@@ -85,7 +125,11 @@ const gpsTracker = (() => {
     locate.setAttribute('aria-pressed',String(!!s));
     locate.title=s?'Stop GPS tracking':'Start GPS tracking';
     locate.setAttribute('aria-label',locate.title);
-    bar.hidden=!s && !note && !recording && !saving;
+    const hidden=!s && !note && !recording && !saving;
+    if (bar.hidden!==hidden) {
+      bar.hidden=hidden;
+      $('atlas').classList.toggle('gps-open',!hidden);
+    }
     draw();
     if (bar.hidden) return;
     bar.classList.toggle('gps-stale',!p || stale || !!s.warning);
@@ -118,8 +162,10 @@ const gpsTracker = (() => {
         (p.speed>=.5 && !stale && gap<100 ? ' · ~'+Math.ceil(left/p.speed/60)+' min at current speed':'')+
         ' (profile order)';
     }
-    $('gpsNote').textContent=failed ? 'GPX save failed. Download a backup or retry before leaving.' : note || (recording ? 'Recording · '+recording.length+' fixes. Save before closing this page.' :
-      'Device readings can be unavailable. Keep this page visible for continuous updates.');
+    $('wakeOption').hidden=!s;
+    $('gpsNote').textContent=failed ? 'GPX save failed. Download a backup or retry before leaving.' : note || (recording ? 'Recording · '+recording.length+' fixes. '+
+      (!draft || draft.unavailable ? 'No local backup. Save before leaving.' : 'Keep the map visible. Locking the phone can leave gaps.') :
+      'Keep the map visible. Locking the phone can pause GPS, even in the installed app.');
     $('gpsExport').hidden=!recording || !failed;
     record.hidden=!s && !recording;
     record.disabled=saving || (!recording && (!p || stale));
@@ -180,16 +226,19 @@ const gpsTracker = (() => {
   function guard(e) {
     if (recording) {e.preventDefault();e.returnValue=true;}
   }
-  function file() {
-    const name='GPS-'+new Date(recording[0].at).toISOString().replaceAll(':','-')+'.gpx';
-    return new File([gpsData.gpx(recording)],name,{type:'application/gpx+xml'});
+  function file(points=recording) {
+    const name='GPS-'+new Date(points[0].at).toISOString().replaceAll(':','-')+'.gpx';
+    return new File([gpsData.gpx(points)],name,{type:'application/gpx+xml'});
   }
   async function save() {
     if (!recording || saving) return;
     saving=true;
     render();
     try {
-      await gpxRoutes.saveRecording(file());
+      await draft?.flush(recording);
+      await gpxRoutes.saveRecording(file(),draft?.id);
+      draft?.release();
+      draft=null;
       failed=false;
       recording=null;
       window.removeEventListener('beforeunload',guard);
@@ -203,7 +252,10 @@ const gpsTracker = (() => {
     const s=session;
     session=null;
     if (s?.watch!=null) navigator.geolocation.clearWatch(s.watch);
-    if (s) clearInterval(s.timer);
+    if (s) {
+      clearInterval(s.timer);
+      keepAwake(false,true);
+    }
     clearTimeout(dismiss);
     note='';
     expand(false);
@@ -222,12 +274,24 @@ const gpsTracker = (() => {
       setPane('layers',false);
     }
     closeInspection();
-    const s=session={at:Date.now(),original:place,follow:true,metres:0};
+    const s=session={at:Date.now(),original:place,follow:true,metres:0,generation:0};
     expand(false);
-    s.timer=setInterval(render,1000);
+    keepAwake(false,true);
+    let ticks=0;
+    s.timer=setInterval(()=>{
+      if (++ticks%5===0) checkpoint();
+      render();
+    },1000);
+    watch(s);
+  }
+  function watch(s) {
+    const run=++s.generation;
+    if (s.watch!=null) navigator.geolocation.clearWatch(s.watch);
     try {
-      s.watch=navigator.geolocation.watchPosition(pos=>receive(s,pos),error=>{
-        if (session!==s) return;
+      s.watch=navigator.geolocation.watchPosition(pos=>{
+        if (s.generation===run) receive(s,pos);
+      },error=>{
+        if (session!==s || s.generation!==run) return;
         if (error.code===1) return stop('GPS blocked · Check site permissions');
         s.warning=error.code===3?'GPS timed out · Waiting':'GPS unavailable · Waiting';
         render();
@@ -236,7 +300,30 @@ const gpsTracker = (() => {
   }
   function setup() {
     locate.onclick=start;
-    $('gpsSummary').onclick=()=>expand($('gpsDetails').hidden);
+    wake.disabled=!navigator.wakeLock;
+    wake.onchange=()=>keepAwake(wake.checked,!document.hidden);
+    $('gpsSummary').onclick=()=>{
+      if (smallScreen.matches && $('gpsDetails').hidden) {
+        setPane('point',false);
+        setPane('layers',false);
+      }
+      expand($('gpsDetails').hidden);
+    };
+    const collapse=e=>{
+      if (smallScreen.matches && !$('gpsDetails').hidden && !bar.contains(e.target)) expand(false);
+    };
+    document.addEventListener('pointerdown',collapse,true);
+    document.addEventListener('focusin',collapse);
+    let recovering=false;
+    gpxLibrary.recoverDrafts((points,id)=>{
+      recovering=true;
+      return gpxRoutes.saveRecording(file(points),id,true);
+    })
+      .then(count=>{
+        if (count && !session) briefly('Recovered GPX · Saved tracks');
+      }).catch(()=>{
+        if (recovering && !session) briefly('GPX recovery failed · Check storage');
+      });
     follow.onclick=()=>{
       if (!session) return;
       session.follow=!session.follow;
@@ -257,6 +344,8 @@ const gpsTracker = (() => {
       if (!session?.last) return;
       note='';
       recording=[session.last];
+      draft=gpxLibrary.beginDraft();
+      checkpoint();
       window.addEventListener('beforeunload',guard);
       render();
     };
@@ -265,7 +354,15 @@ const gpsTracker = (() => {
     map.on('dragstart',release);
     map.on('zoomstart',()=>{dot.hidden=true;});
     window.addEventListener('pagehide',()=>stop());
-    document.addEventListener('visibilitychange',()=>{if (!document.hidden && session) render();});
+    document.addEventListener('visibilitychange',()=>{
+      const s=session;
+      if (!s) return;
+      keepAwake(wake.checked,!document.hidden);
+      if (document.hidden) return checkpoint();
+      // A suspended watch may not emit again after a long interruption.
+      if (!s.last || age(s.last)>15) watch(s);
+      render();
+    });
     document.addEventListener('keydown',e=>{if (e.key==='Escape') expand(false);});
   }
   return {setup,draw,release,route(value){route=value;render();}};

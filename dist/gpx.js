@@ -82,10 +82,13 @@ const gpxLibrary = (() => {
   }
 
   // A file is saved only after the whole transaction commits.
-  function transaction(mode, run) {
+  function transaction(mode, run, tables = ['routes']) {
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open('luode-gpx', 1);
-      request.onupgradeneeded = () => request.result.createObjectStore('routes', {keyPath: 'id'});
+      const request = indexedDB.open('luode-gpx', 2);
+      request.onupgradeneeded = event => {
+        if (event.oldVersion < 1) request.result.createObjectStore('routes', {keyPath: 'id'});
+        request.result.createObjectStore('drafts');
+      };
       request.onerror = () => reject(request.error);
       request.onblocked = () => {
         request.onsuccess = () => request.result.close();
@@ -94,11 +97,11 @@ const gpxLibrary = (() => {
       request.onsuccess = () => {
         const db = request.result;
         try {
-          const tx = db.transaction('routes', mode, {durability: mode === 'readwrite' ? 'strict' : 'default'});
+          const tx = db.transaction(tables, mode, {durability: mode === 'readwrite' ? 'strict' : 'default'});
           let result;
           tx.oncomplete = () => resolve(result);
           tx.onabort = () => reject(tx.error);
-          run(tx.objectStore('routes'), value => { result = value; });
+          run(tx.objectStore(tables[0]), value => { result = value; }, tx);
         } catch (error) {
           reject(error);
         } finally {
@@ -116,7 +119,58 @@ const gpxLibrary = (() => {
   function remove(id) {
     return transaction('readwrite', store => store.delete(id));
   }
-  async function save(file, index) {
+  // Checkpoint only new GPX fields. Keep a lock until the completed file
+  // replaces its chunks so a second tab cannot recover a live recording.
+  const range = id => IDBKeyRange.bound([id, 0], [id, Infinity]);
+  const lockName = id => 'luode-gpx-' + id;
+  function beginDraft() {
+    if (!navigator.locks || !crypto.randomUUID) return null;
+    const id = crypto.randomUUID();
+    let release, ready, offset = 0;
+    const end = new Promise(resolve => { release = resolve; });
+    const acquired = new Promise(resolve => { ready = resolve; });
+    navigator.locks.request(lockName(id), () => {
+      ready(true);
+      return end;
+    }).catch(() => ready(false));
+    let pending = Promise.resolve();
+    const draft = {id, release, unavailable: false, flush};
+    function flush(points) {
+      // Retrying a failed transaction writes the same range, without a gap.
+      pending = pending.then(async () => {
+        if (offset >= points.length) return;
+        if (!await acquired) throw Error('GPX lock unavailable');
+        const chunk = points.slice(offset).map(({lat,lng,at,height}) => ({lat,lng,at,height}));
+        await transaction('readwrite', store => store.put(chunk, [id, offset]), ['drafts']);
+        offset += chunk.length;
+        draft.unavailable = false;
+      }).catch(() => { draft.unavailable = true; });
+      return pending;
+    }
+    return draft;
+  }
+  async function recoverDrafts(restore) {
+    if (!navigator.locks) return 0;
+    const keys = await transaction('readonly', (store, done) => {
+      const read = store.getAllKeys();
+      read.onsuccess = () => done(read.result);
+    }, ['drafts']);
+    let count = 0;
+    for (const id of new Set(keys.map(key => key[0]))) {
+      await navigator.locks.request(lockName(id), {ifAvailable:true}, async lock => {
+        if (!lock) return;
+        const blocks = await transaction('readonly', (store, done) => {
+          const read = store.getAll(range(id));
+          read.onsuccess = () => done(read.result);
+        }, ['drafts']);
+        if (!blocks.length) return;
+        await restore(blocks.flat(), id);
+        count++;
+      });
+    }
+    return count;
+  }
+  async function save(file, index, draftId) {
     if (file.size > maxBytes) throw new ImportError('GPX files can be up to 10 MiB.');
     const bytes = await file.arrayBuffer();
     let text;
@@ -128,18 +182,19 @@ const gpxLibrary = (() => {
     const id = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
     const filename = file.name.replace(/\.gpx$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_') || 'Route';
     const blob = await mapFiles.pack(new Blob([bytes], {type}));
-    const duplicate = await transaction('readwrite', (store, done) => {
+    const duplicate = await transaction('readwrite', (store, done, tx) => {
       const read = store.getKey(id);
       read.onsuccess = () => {
         if (!read.result) store.add({
           id, blob, filename: filename + '.gpx', at: Date.now(), name: (shape.name || filename).slice(0, 160),
           bounds: shape.bounds, hasPath: !!shape.lines.length, stats: shape.stats, colour: colours[index % colours.length],
         });
+        if (draftId) tx.objectStore('drafts').delete(range(draftId));
         done(!!read.result);
       };
-    });
+    }, draftId ? ['routes','drafts'] : ['routes']);
     return {id, shape, duplicate};
   }
   const original = row => mapFiles.unpack(row.blob, type);
-  return {list, save, remove, original, parse, ImportError};
+  return {list, save, remove, original, parse, ImportError, beginDraft, recoverDrafts};
 })();

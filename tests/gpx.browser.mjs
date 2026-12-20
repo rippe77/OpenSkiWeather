@@ -120,8 +120,26 @@ export async function checkGpx(page) {
   await page.waitForSelector('#gpxTracks[aria-pressed="false"]');
   assert(await page.locator('#gpxCanvas').isHidden());
   assert.equal(await page.evaluate(async () => (await gpxLibrary.list()).length), 2);
+  // Leave two durable chunks with no final save. Reloading the page will
+  // release its lock just as terminating the recording tab would.
+  await page.evaluate(async()=>{
+    const draft=gpxLibrary.beginDraft(), at=Date.UTC(2026,0,1);
+    const points=[{at,lat:45,lng:7,height:0}];
+    await draft.flush(points);
+    points.push({at:at+2000,lat:45.001,lng:7,height:12});
+    await draft.flush(points);
+    if (draft.unavailable) throw Error('GPX draft unavailable');
+  });
 }
 export async function checkGpxReload(page) {
+  await page.waitForFunction(()=>$('manageGpx').textContent.includes('(3)'));
+  assert.deepEqual(await page.evaluate(async()=>{
+    const row=(await gpxLibrary.list()).find(item=>item.name.startsWith('GPS '));
+    const shape=gpxLibrary.parse(await (await gpxLibrary.original(row)).text());
+    await gpxLibrary.remove(row.id);
+    return [shape.heights,$('locate').getAttribute('aria-pressed'),
+      await gpxLibrary.recoverDrafts(()=>{throw Error('Duplicate recovery');})];
+  }),[[[0,12]],'false',0]);
   await openTerrain(page);
   await page.waitForSelector('#gpxSwitch[aria-pressed="false"]');
   assert(await page.locator('#gpxCanvas').isHidden());

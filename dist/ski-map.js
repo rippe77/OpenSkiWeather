@@ -403,7 +403,7 @@ const skiMap = (() => {
     // Keep names clear of controls, the weather key and the timeline.
     const frame = canvas.getBoundingClientRect();
     for (const node of document.querySelectorAll(
-      '.map-tools > *, #camera3d, #forecastTimeline, #smallLegend, #skiCredit, .sample-label b',
+      '.map-tools > *, #zoomTools, .field-tools, #camera3d, #gpsBar, #forecastTimeline, #smallLegend, #skiCredit, .sample-label b',
     )) {
       const r = node.getBoundingClientRect();
       if (!r.width || !r.height) continue;

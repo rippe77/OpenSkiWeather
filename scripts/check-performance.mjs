@@ -49,6 +49,7 @@ for (const name of names) {
       opacity.exposure=.7;
       offset=3;
     });
+    if (await page.locator('#moreTools').isVisible()) await page.click('#moreTools');
     await page.click('#shareMap');
     const url=new URL(await page.inputValue('#mapLink'));
     assert.equal(url.search,'');

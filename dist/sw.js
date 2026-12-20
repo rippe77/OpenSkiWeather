@@ -1,7 +1,7 @@
 'use strict';
 // Install after the first online visit. Only the local app shell is precached.
 // User-selected terrain and model data live in independent IndexedDB records.
-const version = 'luode-shell-64';
+const version = 'luode-shell-65';
 const assets = [
   './',
   'openskiweather.svg',
@@ -10,7 +10,7 @@ const assets = [
   'openskiweather-512.png',
   'openskiweather-maskable-512.png',
   'manifest.webmanifest',
-  'style.css?v=64',
+  'style.css?v=65',
   'vendor/leaflet.css',
   'vendor/leaflet.js',
   'vendor/maplibre-gl.css',
@@ -65,7 +65,7 @@ const assets = [
   'vendor/delaunator.min.js',
   'grid-detail.js?v=64',
   'ski-data.js?v=57',
-  'ski-map.js?v=64',
+  'ski-map.js?v=65',
   'models.js?v=23',
   'model-chooser.js?v=30',
   'layer-support.js?v=27',
@@ -87,13 +87,13 @@ const assets = [
   'outdoor-map.js?v=62',
   'route-analysis.js?v=56',
   'route-profile.js?v=64',
-  'gpx.js?v=55',
-  'gpx-map.js?v=64',
+  'gpx.js?v=65',
+  'gpx-map.js?v=65',
   'compass.js?v=64',
-  'gps.js?v=64',
-  'map-tools.js?v=64',
+  'gps.js?v=65',
+  'map-tools.js?v=65',
   'browse-offline.js?v=63',
-  'app.js?v=64',
+  'app.js?v=65',
 ];
 const absolute = (path) => new URL(path, self.registration.scope).href;
 const urls = new Set(assets.map(absolute));

@@ -46,3 +46,53 @@ test('Route progress interpolates remaining ascent and distance, excluding disco
   assert.equal(gps.progress(samples,{lat:0,lng:.01}).climb,null);
   assert(gps.progress([{...samples[0],lng:179.9},{...samples[1],lng:180.1}],{lat:0,lng:-179.95}).gap<1);
 });
+
+const screenKeeper=vm.runInNewContext(source.split('const gpsTracker')[0]+'gpsScreen',{document:{hidden:false}});
+function screenLock() {
+  const lock=new EventTarget();
+  lock.release=async()=>{
+    lock.released=true;
+    lock.dispatchEvent(new Event('release'));
+  };
+  return lock;
+}
+
+test('Keep screen on waits for opt-in, resumes on return, and honours power-saving revocation',async()=>{
+  const locks=[];
+  let state;
+  const keep=screenKeeper({request:async type=>{
+    assert.equal(type,'screen');
+    const lock=screenLock();
+    locks.push(lock);
+    return lock;
+  }},(...update)=>state=update);
+  await keep(false,true);
+  assert.equal(locks.length,0);
+  await keep(true,true);
+  assert.deepEqual(state,[true,'Active']);
+  await keep(true,false);
+  assert(locks[0].released);
+  assert.deepEqual(state,[true,'Paused']);
+  await keep(true,true);
+  assert.equal(locks.length,2);
+  await locks[1].release();
+  assert.deepEqual(state,[false,'Released']);
+  assert.equal(locks.length,2);
+});
+
+test('Stopping GPS releases a late lock and permission failure never shows Active',async()=>{
+  let state,grant;
+  const show=(...update)=>state=update;
+  const keep=screenKeeper({request:()=>new Promise(resolve=>{grant=resolve;})},show);
+  const started=keep(true,true);
+  await keep(false,true);
+  const late=screenLock();
+  grant(late);
+  await started;
+  assert(late.released);
+  assert.deepEqual(state,[false,'Off']);
+  await screenKeeper({request:async()=>{throw Error('Battery low');}},show)(true,true);
+  assert.deepEqual(state,[false,'Unavailable']);
+  await screenKeeper(undefined,show)(true,true);
+  assert.deepEqual(state,[false,'Unsupported']);
+});

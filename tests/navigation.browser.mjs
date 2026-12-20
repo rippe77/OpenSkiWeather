@@ -32,13 +32,39 @@ export async function checkNavigation(page,context) {
   assert.equal(await page.locator('#gpsHeight').innerText(),'1,234 m');
   await page.click('#gpsSummary');
   assert.match(await page.locator('#gpsCourse').innerText(),/90° E/);
+  assert(!await page.isChecked('#gpsWake'));
   await page.click('#gpsRecord');
   await page.evaluate(()=>{emitFailure({code:3});});
   assert.match(await page.locator('#gpsStatus').innerText(),/Waiting/);
   await page.evaluate(()=>emitFix(1));
   assert.equal(await page.locator('#gpsStatus').innerText(),'REC');
+  // Simulate leaving the visible page. The second fix should be flushed
+  // immediately even if the five-second timer hasn't run yet.
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const readDraft=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open('luode-gpx');
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+      const db=req.result;
+      const read=db.transaction('drafts').objectStore('drafts').getAll();
+      read.onsuccess=()=>resolve(read.result.flat());
+      read.onerror=()=>reject(read.error);
+      db.close();
+    };
+  }));
+  for (let i=0;i<60 && (await readDraft()).length<2;i++) await page.waitForTimeout(50);
+  assert.deepEqual((await readDraft()).map(p=>p.height),[1234,1235]);
+  await page.evaluate(()=>{
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  assert.equal(await page.evaluate(()=>gpxLibrary.recoverDrafts(()=>{throw Error('Still recording');})),0);
   await page.click('#gpsRecord');
   await page.waitForFunction(()=>$('gpsNote').textContent.includes('GPX saved'));
+  assert.deepEqual(await readDraft(),[]);
   assert.deepEqual(await page.evaluate(async()=>{
     const [row]=await gpxLibrary.list();
     const shape=gpxLibrary.parse(await (await gpxLibrary.original(row)).text());

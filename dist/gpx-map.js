@@ -294,9 +294,10 @@ const gpxRoutes = (() => {
     dialog.onclose = () => { if (!dialog.open) $('gpxList').replaceChildren(); };
     run(refresh);
   }
-  async function saveRecording(file) {
-    const saved=await gpxLibrary.save(file,rows.length);
+  async function saveRecording(file,draftId,recovered=false) {
+    const saved=await gpxLibrary.save(file,rows.length,draftId);
     await refresh(saved);
+    if (recovered) return;
     storageStatus(true);
     if (!enabled) setVisible(true);
   }
