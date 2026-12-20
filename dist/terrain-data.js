@@ -225,14 +225,58 @@ const terrainData = (() => {
     if (!complete.has(heights)) complete.set(heights,heights.every(Number.isFinite));
     return complete.get(heights);
   }
-  async function get({ x, y, z }, signal = new AbortController().signal, pack = null) {
+  // Estimate the finest source intersecting the area independently of its
+  // width. These are grid spacings, not guarantees of survey coverage.
+  function limit([w,n,e,s]) {
+    let finest=14;
+    for (let j=0;j<=4;j++) for (let i=0;i<=4;i++) {
+      const [lat,lon]=coords(w+(e-w)*i/4,n+(s-n)*j/4);
+      for (const [,z] of sources(lat,lon,maxZoom)) finest=Math.max(finest,z);
+    }
+    return finest;
+  }
+  async function fromSaved({blob,gsi,factor},x,y) {
+    const data=await offline(blob,gsi);
+    if (factor===1) return data;
+    const heights=new Float32Array(length).fill(NaN);
+    fill(heights,data.heights,factor,x,y,size);
+    return {heights};
+  }
+  async function get({ x, y, z }, signal = new AbortController().signal, pack = null, browsing = true) {
     if (![x,y,z].every(Number.isInteger) || z < 0 || z > 19 || x < 0 || y < 0 || Math.max(x,y) >= 2**z)
       throw Error('Invalid terrain address');
-    if (pack) return offline(pack.tiles[x + '/' + y], pack.gsi?.includes(x + '/' + y));
+    if (pack) {
+      if (pack.levels?.length && z>pack.area.z) {
+        const hit=await deviceStore.detailTile(pack,'terrain',{x,y,z});
+        signal.throwIfAborted();
+        if (hit) return fromSaved(hit,x,y);
+      }
+      const factor=2**(z-(pack.area?.z ?? z));
+      const key=Math.floor(x/factor)+'/'+Math.floor(y/factor);
+      return fromSaved({blob:pack.tiles[key],gsi:pack.gsi?.includes(key),factor},x,y);
+    }
     const [lat, lng] = coords((x+0.5)/2**z, (y+0.5)/2**z);
-    let heights;
+    const canReuse=browsing && typeof deviceStore!=='undefined' && deviceStore.fallback;
+    let heights,pinned;
+    // Prefer a more detailed source already in the browsing cache. Never
+    // promote an enlarged preview to a new download at a finer scale.
+    async function savedTile() {
+      pinned ??= deviceStore.fallback('terrain',{x,y,z}).catch(()=>null);
+      const hit=await pinned;
+      signal.throwIfAborted();
+      return hit;
+    }
     for (const [name, level] of available(lat, lng, z)) {
       const factor = 2**(z-level);
+      if (canReuse && globalThis.navigator?.onLine===false && factor>1) {
+        const hit=await savedTile();
+        if (hit && hit.factor<factor) {
+          const value=await fromSaved(hit,x,y);
+          if (!heights) return value;
+          fill(heights,value.heights,1,x,y,size);
+          break;
+        }
+      }
       const wide = name === 'mapterhorn', span = wide ? 2*factor : factor;
       const request = source(name, wide ? level-1 : level, Math.floor(x/span), Math.floor(y/span));
       const result = await terrainCache.get(request, signal).catch(() => null);
@@ -253,7 +297,13 @@ const terrainData = (() => {
       fill(heights, result.heights, factor, x, y, wide ? 512 : size);
       if (heights.every(Number.isFinite)) break;
     }
-    if (!heights?.some(Number.isFinite)) throw Error('Elevation tile unavailable');
+    if (!heights?.some(Number.isFinite)) {
+      if (canReuse) {
+        const hit=await savedTile();
+        if (hit) return fromSaved(hit,x,y);
+      }
+      throw Error('Elevation tile unavailable');
+    }
     return { heights };
   }
 
@@ -266,8 +316,13 @@ const terrainData = (() => {
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
       const px = (left+i+width)%width, py = Math.min(width-1, Math.max(0, top+j));
       const x = Math.floor(px/side), y = Math.floor(py/side), key = x + '/' + y;
-      if (!tiles.has(key)) tiles.set(key, pack ? pack.tiles[key] : source(name, wide ? z-1 : z, x, y));
+      if (!tiles.has(key)) tiles.set(key, pack ? {x,y,z} : source(name, wide ? z-1 : z, x, y));
       corners.push([key, (py%side)*side + px%side]);
+    }
+    async function savedPoint(tile) {
+      if (tile.z===pack.area.z) return get(tile,undefined,pack);
+      const hit=await deviceStore.detailTile(pack,'terrain',tile);
+      if (hit?.factor===1) return offline(hit.blob,hit.gsi);
     }
     const dx = gx-left, dy = gy-top;
     return {
@@ -285,7 +340,7 @@ const terrainData = (() => {
       async load(signal) {
         const values = new Map();
         await Promise.all([...tiles].map(async ([key, item]) => {
-          const value = pack ? await offline(item, pack.gsi?.includes(key)) : await terrainCache.get(item, signal);
+          const value = pack ? await savedPoint(item) : await terrainCache.get(item, signal);
           values.set(key, value);
         }));
         return values;
@@ -306,7 +361,8 @@ const terrainData = (() => {
   function point(latlng, pack) {
     if (Math.abs(latlng.lat) > 85.051129) return;
     const ll = latlng.wrap(), pos = world(ll);
-    const levels = pack ? [['saved', pack.area.z]] : available(ll.lat, ll.lng, maxZoom, 8);
+    const levels = pack ? [...(pack.levels || []).filter(r=>r.kind==='terrain' && r.done)
+      .map(r=>['saved',r.z]).reverse(),['saved', pack.area.z]] : available(ll.lat, ll.lng, maxZoom, 8);
     if (pack) {
       const [x,y] = pos.map(v => Math.floor(v * 2**pack.area.z));
       if (!pack.tiles[x + '/' + y]) return;
@@ -340,5 +396,5 @@ const terrainData = (() => {
       },
     };
   }
-  return { get, png, point, maxZoom };
+  return { get, png, point, maxZoom, limit };
 })();

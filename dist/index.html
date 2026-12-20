@@ -1000,11 +1000,10 @@
           </div>
           <div id="areaOptions">
             <button id="chooseArea"><i data-icon="map-pin"></i> Choose on map</button>
-            <label>Detail<select id="areaDetail">
-              <option value="-1">Compact</option><option value="0" selected>Standard</option><option value="1">Fine</option>
-            </select></label>
+            <label>Max zoom<select id="areaZoom"><option value="">Auto</option></select></label>
             <label>Basemap<select id="areaBase">
               <option value="relief">Shaded relief</option><option value="topographic" selected>Outdoor topo</option>
+              <option value="monochrome">OSM mono</option>
             </select></label>
             <fieldset id="areaLocalMaps" hidden>
               <legend>Local maps</legend>
@@ -1014,6 +1013,7 @@
               <option value="">None</option><option value="current" hidden>Displayed image</option>
               <option value="winter">Best winter</option><option value="latest">Latest image</option>
             </select></label>
+            <small>Includes available ski and Outdoor layers. Choose what to show later.</small>
             <label class="area-3d"><input type="checkbox" id="area3D" /> Open in 3D</label>
           </div>
           <div id="sizeNote"></div>
@@ -1023,8 +1023,7 @@
           <button id="stopArea" hidden>Cancel download</button>
         </div>
         <p>
-          Includes terrain for 2D and 3D, ski layers and up to seven days of weather.
-          Select Outdoor layers before saving to include routes and nearby places.
+          Includes 2D and 3D terrain and up to seven days of weather.
           Keep this page open while saving. If you use the home screen app, save your area there. Reopen OpenSkiWeather
           in airplane mode before leaving. Browser storage can be cleared.
         </p>
@@ -1034,8 +1033,8 @@
       <div id="savedHeading" class="eyebrow">Saved areas</div>
       <div id="savedAreas"></div>
       <p class="area-info">
-        Choose one or more local maps for this area. Each saves one zoom level. Check coverage before leaving.
-        Outdoor topo adds mapped roads, trails, water and places to shaded terrain. Sentinel-2 may have clouds or gaps. Dates use UTC.
+        Auto balances detail and storage. Choose a higher zoom for more detail. Check saved coverage before leaving.
+        Outdoor topo and Monochrome use OpenStreetMap roads, trails, water and places over relief. Sentinel-2 may have clouds or gaps. Dates use UTC.
         Update older areas to add route details. Weather is saved from Open-Meteo. Values away from the centre are estimates from
         a grid adapted to the selected model. Limited-range forecasts expire earlier. Check current conditions
         and avalanche bulletins before you leave.
@@ -1245,13 +1244,13 @@
       <div id="localBody"></div>
     </dialog>
     <script src="vendor/leaflet.js"></script>
-    <script src="device-store.js?v=61"></script>
+    <script src="device-store.js?v=62"></script>
     <script src="terrain.js?v=60"></script>
     <script src="terrain-cache.js?v=50"></script>
     <script src="terrain-coverage.js?v=44"></script>
     <script src="survey-coverage.js?v=45"></script>
     <script src="terrain-surveys.js?v=45"></script>
-    <script src="terrain-data.js?v=50"></script>
+    <script src="terrain-data.js?v=62"></script>
     <script src="inspection.js?v=56"></script>
     <script src="model-runs.js?v=34"></script>
     <script src="weather-cache.js?v=50"></script>
@@ -1266,17 +1265,18 @@
     <script src="satellite-cache.js?v=53"></script>
     <script src="satellite.js?v=60"></script>
     <script src="topo-maps.js?v=51"></script>
-    <script src="photo-tiles.js?v=61"></script>
+    <script src="photo-tiles.js?v=62"></script>
     <script src="map-link.js?v=56"></script>
     <script src="particles.js?v=50"></script>
-    <script src="map.js?v=61"></script>
+    <script src="map.js?v=62"></script>
     <script src="forecast.js?v=50"></script>
     <script src="history.js?v=10"></script>
     <script src="history-map.js?v=50"></script>
-    <script src="area-local.js?v=61"></script>
-    <script src="area-tools.js?v=61"></script>
-    <script src="area-maps.js?v=61"></script>
-    <script src="offline.js?v=61"></script>
+    <script src="area-levels.js?v=62"></script>
+    <script src="area-local.js?v=62"></script>
+    <script src="area-tools.js?v=62"></script>
+    <script src="area-maps.js?v=62"></script>
+    <script src="offline.js?v=62"></script>
     <script src="vendor/delaunator.min.js"></script>
     <script src="grid-detail.js?v=50"></script>
     <script src="ski-data.js?v=57"></script>
@@ -1294,17 +1294,17 @@
     <script src="live-panel.js?v=51"></script>
     <script src="imagery.js?v=38"></script>
     <script src="outdoor-data.js?v=59"></script>
-    <script src="outdoor-cache.js?v=57"></script>
+    <script src="outdoor-cache.js?v=62"></script>
     <script src="feature-info.js?v=59"></script>
-    <script src="outdoor-map.js?v=59"></script>
+    <script src="outdoor-map.js?v=62"></script>
     <script src="route-analysis.js?v=56"></script>
     <script src="route-profile.js?v=57"></script>
     <script src="gpx.js?v=55"></script>
     <script src="gpx-map.js?v=55"></script>
     <script src="map-tools.js?v=56"></script>
-    <script src="sun-overlay.js?v=55"></script>
+    <script src="sun-overlay.js?v=62"></script>
     <script src="point-analysis.js?v=27"></script>
     <script src="browse-offline.js?v=50"></script>
-    <script src="app.js?v=61"></script>
+    <script src="app.js?v=62"></script>
   </body>
 </html>

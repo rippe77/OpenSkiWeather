@@ -54,11 +54,11 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
   await page.click('#drawUse');
   await page.fill('#customName','Test fell');
   await page.selectOption('#areaScene','winter');
-  await page.selectOption('#areaDetail','-1');
+  const z=await page.evaluate(()=>areaTools.draft().area.z);
+  await page.selectOption('#areaZoom',String(z));
   const compact=await page.locator('#areaEstimate').textContent();
-  await page.selectOption('#areaDetail','1');
+  await page.selectOption('#areaZoom',String(z+1));
   assert.notEqual(await page.locator('#areaEstimate').textContent(),compact);
-  await page.selectOption('#areaDetail','0');
   const local='#areaLocalChoices input';
   assert.deepEqual(await page.locator(local).evaluateAll(items=>items.map(i=>i.value)),['finland','mapant']);
   const initial=await page.locator('#areaEstimate').textContent();
@@ -75,7 +75,12 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
     g.fillStyle='rgb(31,130,67)';
     g.fillRect(0,0,256,256);
     const blob=await new Promise(ok=>c.toBlob(ok)),at=Date.now();
-    const urls=areaLocal.plan(draft.area,'mapant').tiles.map(tile=>topoMaps.address('mapant',tile));
+    const {tiles,levels}=areaLocal.plan(draft.area,'mapant');
+    for (const {z} of levels) {
+      const grid=areaLevels.range(draft.area.bounds,z);
+      for (let i=0;i<grid.count;i++) tiles.push(grid.at(i));
+    }
+    const urls=tiles.map(tile=>topoMaps.address('mapant',tile));
     for (const url of urls) await deviceStore.put('basemap',{key:'map/'+url,at,expires:at+86400000,blob});
     g.fillStyle='rgb(182,140,80)';
     g.fillRect(0,0,256,256);
@@ -90,10 +95,27 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
   await page.route(warm,route=>{warmHits++;return route.abort();});
   await page.check('#area3D');
   await screenshot('options');
+  await page.evaluate(()=>{
+    outdoorMap.restore({selection:[]});
+    const read=fetchTerrain;
+    const z=areaTools.draft().area.z;
+    let interrupted=false;
+    fetchTerrain=async (...args)=>{
+      if (!interrupted && args[0].z>z) {
+        interrupted=true;
+        throw Error('Transient DEM failure');
+      }
+      return read(...args);
+    };
+  });
   await page.click('#saveArea');
   await page.waitForFunction(()=>!downloadController);
-  assert.match(await page.locator('#areaStatus').innerText(),/Saved on this device/);
+  assert.match(await page.locator('#areaStatus').innerText(),/Overview saved/);
   const card=page.locator('#savedAreas article').filter({hasText:'Test fell'}).first();
+  const resume=card.getByText('Resume download',{exact:true});
+  await resume.click();
+  await page.waitForFunction(()=>!downloadController && $('areaStatus').textContent.includes('Detail saved'));
+  assert.equal(await resume.count(),0);
   if (!await card.locator('details').evaluate(el=>el.open)) await card.locator('summary').click();
   assert.match(await card.innerText(),/100% pixels/);
   assert.match(await card.innerText(),/Outdoor topo.*2 features/);
@@ -107,6 +129,17 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
       await deviceStore.discard(row.key,row.id);
     }
   },urls);
+  await page.evaluate(async()=>{
+    const entry=(await deviceStore.list()).find(e=>e.name==='Test fell');
+    const pack=await deviceStore.load(entry.id);
+    if (!pack.outdoor.files.length || pack.outdoor.selection.length) throw Error('Outdoor requires prior selection');
+    if (!entry.levels.length || entry.levels.some(row=>row.done!==row.count)) throw Error('Detail incomplete');
+    const tile=areaLevels.range(pack.area.bounds,pack.area.z+1).at(0);
+    for (const key of ['terrain','mapant','finland']) {
+      const hit=await deviceStore.fallback(key,tile);
+      if (hit?.factor!==1) throw Error('Missing pinned '+key);
+    }
+  });
   const hits=coldHits;
   await screenshot('saved');
   // No optional provider should run during a forecast-only refresh.
@@ -123,6 +156,7 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
     const pack=await deviceStore.load(entry.id);
     if (!pack.area.selection || !pack.maps.image.tiles[Object.keys(pack.tiles)[0]]) throw Error('Missing selected image');
     if (pack.area.bounds.join()!==pack.area.selection.join()) throw Error('Selection changed');
+    if (pack.levels.some(r=>r.done!==r.count)) throw Error('Lost detail on update');
     return entry.id;
   });
   await page.context().setOffline(true);
@@ -135,6 +169,8 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
     await page.click('#dimension');
     await page.waitForFunction(()=>!relief && !base.isLoading());
     if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
+    await page.evaluate(()=>map.setZoom(offlinePack.area.z+1,{animate:false}));
+    await page.waitForFunction(()=>base._tileZoom===offlinePack.area.z+1 && !base.isLoading());
     for (const [key,red] of [['mapant',31],['finland',182]]) {
       await page.selectOption('#basemap',key);
       await page.waitForFunction(key=>base.options.key===key && !base.isLoading(),key);
@@ -148,6 +184,13 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
     await page.click('#dimension');
     await page.waitForFunction(()=>!relief && !base.isLoading());
     if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
+    await page.selectOption('#basemap','savedMono');
+    await page.waitForFunction(()=>base.options.key==='savedMono' && !base.isLoading());
+    assert(await page.evaluate(()=>Object.values(base._tiles).some(({el})=>{
+      const [r,g,b,a]=el.getContext('2d').getImageData(128,128,1,1).data;
+      return r===g && r===b && a===255;
+    })));
+    await screenshot('mono');
     await page.selectOption('#basemap','savedTopo');
     await page.waitForFunction(()=>base.options.key==='savedTopo' && !base.isLoading());
     assert(await page.evaluate(()=>base.loadedHeights.size>0));
@@ -161,7 +204,11 @@ export async function checkAreas(page,origin,screenshot=async()=>{}) {
     if (await page.locator('#layersPane').isHidden()) await page.click('#layersToggle');
     await page.selectOption('#basemap','relief');
     await page.waitForFunction(()=>base.options.key==='relief' && !base.isLoading());
-    await page.evaluate(id=>deviceStore.remove(id),id);
+    await page.evaluate(async id=>{
+      await deviceStore.remove(id);
+      const tile=areaLevels.range(offlinePack.area.bounds,offlinePack.area.z+1).at(0);
+      if (await deviceStore.detailTile(offlinePack,'mapant',tile)) throw Error('Orphaned detail');
+    },id);
   } finally {
     await page.context().setOffline(false);
     await page.unroute(pattern);

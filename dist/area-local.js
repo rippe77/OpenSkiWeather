@@ -1,6 +1,6 @@
 'use strict';
 // Personal, on-demand snapshots. Keep the requested map scale separate from
-// the elevation grid, and take only one level of each selected local map.
+// the elevation grid, with a bounded overview and streamed detail.
 const areaLocal = (() => {
   const sources=topoMaps.entries.filter(([,style])=>style.country);
   function available(area) {
@@ -22,7 +22,7 @@ const areaLocal = (() => {
     // Kartverket's z12+ services include separately licensed Geovekst data.
     const max=m.country==='NO' ? 11 : m.max;
     const min=m.min || 0;
-    let z=Math.max(min,Math.min(max,area.z+(area.detail<0?0:area.detail>0?2:1)));
+    let z=Math.max(min,Math.min(max,area.zoom ? area.z : area.z+(area.detail<0?0:area.detail>0?2:1)));
     const [w,n,e,s]=area.bounds;
     function extent() {
       const t=2**z;
@@ -36,10 +36,12 @@ const areaLocal = (() => {
     if ((x1-x0)*(y1-y0)>400) throw Error('Local map too large');
     const tiles=[];
     for (let y=y0;y<y1;y++) for (let x=x0;x<x1;x++) tiles.push({z,x,y});
-    const bytes=tiles.length*(tileKiB[id] || 48)*1024;
-    return {z,tiles,bytes};
+    const unit=(tileKiB[id] || 48)*1024;
+    const levels=area.zoom ? areaLevels.levels(area,id,z,max,unit) : [];
+    const bytes=tiles.length*unit;
+    return {z,tiles,bytes,levels};
   }
-  const sizeLabel=bytes=>bytes<104858 ? Math.ceil(bytes/1024)+' KiB' : (bytes/1048576).toFixed(1)+' MiB';
+  const sizeLabel=bytes=>bytes>=1073741824 ? (bytes/1073741824).toFixed(2)+' GiB' : bytes<104858 ? Math.ceil(bytes/1024)+' KiB' : (bytes/1048576).toFixed(1)+' MiB';
   const estimate=(area,ids=[])=>ids.reduce((sum,id)=>sum+plan(area,id).bytes,0);
   // Retain checks across detail and size changes, never across providers
   // that have disappeared from the new selection.
@@ -63,9 +65,10 @@ const areaLocal = (() => {
     }
     const ids=[];
     for (const input of list.querySelectorAll('input')) {
-      const {z,bytes}=plan(area,input.value);
-      input.nextElementSibling.textContent='z'+z+' · ≈ '+sizeLabel(bytes);
       if (input.checked) ids.push(input.value);
+      if (!area.zoom) continue;
+      const {z,bytes,levels}=plan(area,input.value);
+      input.nextElementSibling.textContent='z'+z+(levels.length?'–'+levels.at(-1).z:'')+' · ≈ '+sizeLabel(bytes+areaLevels.bytes(levels));
     }
     return ids;
   }
@@ -140,23 +143,42 @@ const areaLocal = (() => {
       signal.addEventListener('abort',cancel,{once:true});
     });
   }
+  // The overview and every detailed level use the same eligibility checks,
+  // archive renderer, cache and per-source network pacing.
+  function reader(id,grid,bounds,signal) {
+    const archive=topoMaps.get(id).country==='CH' ?
+      swissSource(id,[grid.at(0),grid.at(grid.count-1)],signal) : null;
+    let last=0,errors=0;
+    async function beforeDownload() {
+      if (errors>=4) throw Error('Map downloads paused');
+      if (id==='mapant' && Date.now()-last<180) await pause(180,signal);
+      signal.throwIfAborted();
+      last=Date.now();
+    }
+    return {
+      async read(tile) {
+        try { topoMaps.address(id,tile); } catch { return null; }
+        try {
+          const blob=archive ? await archive.read(tile,errors<4) : await photoTiles.forArea(id,tile,signal,beforeDownload);
+          const count=await measure(blob,tile,bounds);
+          if (errors<4) errors=0;
+          return count ? {blob,count,partial:count<areaMaps.coverage(tile,bounds)[1]} : null;
+        } catch (error) {
+          errors++;
+          throw error;
+        }
+      },
+      close:()=>archive?.close(),
+    };
+  }
   async function save(area,id,before,signal,step) {
     const {z,tiles}=plan(area,id);
     const m=topoMaps.get(id);
     const out={z,tiles:{},counts:{},valid:0,total:0,bytes:0,retained:false};
     const old=before?.z===z ? before : null;
     const task=AbortSignal.any([signal,AbortSignal.timeout(timeLimit)]);
-    const archive=m.country==='CH' ? swissSource(id,tiles,task) : null;
-    let errors=0, last=0;
+    const source=reader(id,{at:i=>tiles[i],count:tiles.length},area.bounds,task);
     const status=typeof document!=='undefined' && document.getElementById?.('areaStatus');
-    async function beforeDownload() {
-      // Space network misses on the volunteer MapAnt service. Reads from
-      // IndexedDB remain immediate, even during provider cooldowns.
-      if (errors>=4) throw Error('Map downloads paused');
-      if (id==='mapant' && Date.now()-last<180) await pause(180,task);
-      task.throwIfAborted();
-      last=Date.now();
-    }
     try {
       for (const [index,tile] of tiles.entries()) {
         if (status) status.textContent='Saving '+m.title+' · '+(index+1)+'/'+tiles.length+' tiles…';
@@ -165,17 +187,11 @@ const areaLocal = (() => {
         const size=areaMaps.coverage(tile,area.bounds)[1];
         out.total+=size;
         let blob, count=0;
-        let covered=true;
-        try { topoMaps.address(id,tile); } catch { covered=false; }
-        if (size && covered && !task.aborted) {
+        if (size && !task.aborted) {
           try {
-            blob=archive ? await archive.read(tile,errors<4) : await photoTiles.forArea(id,tile,task,beforeDownload);
-            count=await measure(blob,tile,area.bounds);
-            if (errors<4) errors=0;
-          } catch {
-            signal.throwIfAborted();
-            errors++;
-          }
+            const item=await source.read(tile);
+            if (item) ({blob,count}=item);
+          } catch { signal.throwIfAborted(); }
         }
         if (old?.counts[key]>count) {
           blob=old.tiles[key];
@@ -190,7 +206,7 @@ const areaLocal = (() => {
         }
         step();
       }
-    } finally { archive?.close(); }
+    } finally { source.close(); }
     signal.throwIfAborted();
     out.partial=out.valid<out.total;
     if (before && out.partial && before.valid/before.total>out.valid/out.total)
@@ -221,5 +237,5 @@ const areaLocal = (() => {
       }
     }
   }
-  return {available,plan,choices,estimate,save,draw,sizeLabel,timeLimit};
+  return {available,plan,choices,estimate,reader,save,draw,sizeLabel,timeLimit};
 })();

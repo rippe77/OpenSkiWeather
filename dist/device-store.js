@@ -460,11 +460,25 @@ const deviceStore = (() => {
         pin.count++;
         t.pins.put(pin,hash);
       }
-      for (const hash of prior) {
-        const pin = await read(t.pins.get(hash));
-        if (!pin) throw Error('Missing saved file');
-        if (--pin.count) t.pins.put(pin,hash);
-        else { t.pins.delete(hash); await release(t,hash); }
+      for (const hash of prior) await unpin(t,hash);
+      const entry=await read(t.areas.get(id));
+      if (entry?.levels) {
+        if (manifest) {
+          meta.levels=entry.levels;
+          meta.extraBytes=entry.extraBytes;
+        } else {
+          // Array keys share the existing store without colliding with
+          // string manifest IDs. Reclaim every pin in this transaction.
+          const range=IDBKeyRange.bound([id],[id,[]]);
+          for (;;) {
+            const rows=await read(t.data.getAll(range,128));
+            if (!rows.length) break;
+            for (const row of rows) {
+              await unpin(t,row.hash);
+              t.data.delete(row.id);
+            }
+          }
+        }
       }
       signal?.throwIfAborted();
       if (!manifest) {
@@ -481,10 +495,97 @@ const deviceStore = (() => {
       signal?.throwIfAborted();
     });
   }
+  async function unpin(t,hash) {
+    const pin=await read(t.pins.get(hash));
+    if (!pin) throw Error('Missing saved file');
+    if (--pin.count) t.pins.put(pin,hash);
+    else { t.pins.delete(hash); await release(t,hash); }
+  }
+  const tileId=(id,kind,{z,x,y})=>[id,kind,z,x,y];
+  function missing(id,kind,batch) {
+    return transaction(['data'],'readonly',async t=>{
+      const present=await Promise.all(batch.map(tile=>read(t.data.count(tileId(id,kind,tile)))));
+      return batch.filter((_,i)=>!present[i]);
+    });
+  }
+  async function saveDetails(id,level,items) {
+    const hashes=await Promise.all(items.map(item=>identify(item.blob)));
+    return transaction(['data','areas','files','pins'],'readwrite',async t=>{
+      const entry=await read(t.areas.get(id));
+      const row=entry?.levels?.find(r=>r.kind===level.kind && r.z===level.z);
+      if (!row) throw Error('Area no longer available.');
+      for (const [i,{tile,blob,gsi,partial}] of items.entries()) {
+        const key=tileId(id,row.kind,tile);
+        if (await read(t.data.count(key))) continue; // Also protects against a second tab.
+        const hash=hashes[i];
+        const pin=await read(t.pins.get(hash)) || {count:0,size:blob.size};
+        if (!await read(t.files.count(hash))) t.files.put(blob,hash);
+        pin.count++;
+        t.pins.put(pin,hash);
+        t.data.put({id:key,hash,gsi});
+        row.done++;
+        if (partial) row.partial=true;
+        entry.extraBytes=(entry.extraBytes || 0)+blob.size;
+      }
+      t.areas.put(entry);
+      return row.done;
+    });
+  }
+  async function raster(t,hash,gsi) {
+    if (!hash) return;
+    const blob=await read(t.files.get(hash));
+    if (!blob) return;
+    known.set(blob,Promise.resolve(hash));
+    return {blob,gsi};
+  }
+  // Read only the requested tile and its nearest saved parent. The returned
+  // scale locates the correct quadrant when a download is still incomplete.
+  async function detail(t,entry,kind,tile) {
+    const rows=(entry.levels || []).filter(r=>r.kind===kind && r.done && r.z<=tile.z);
+    for (const {z} of rows.reverse()) {
+      const factor=2**(tile.z-z);
+      const address={z,x:Math.floor(tile.x/factor),y:Math.floor(tile.y/factor)};
+      const item=await read(t.data.get(tileId(entry.id,kind,address)));
+      if (!item) continue;
+      const result=await raster(t,item.hash,item.gsi);
+      if (result) return {...result,factor};
+    }
+  }
+  const detailTile=(pack,kind,tile)=>transaction(['data','files'],'readonly',t=>detail(t,pack,kind,tile));
+  // Browsing normally hits the source cache first. If that entry was
+  // evicted, the matching area can still supply an offline raster without
+  // opening all its weather, vector and terrain files.
+  function fallback(kind,tile) {
+    return transaction(['areas','data','files'],'readonly',async t=>{
+      const entries=await read(t.areas.getAll());
+      const n=2**tile.z;
+      let best;
+      for (const entry of entries.sort((a,b)=>b.at-a.at)) {
+        if (!entry.bounds) continue;
+        const [w,topy,e,b]=entry.bounds;
+        if (tile.x>=e*n || tile.y>=b*n || tile.x+1<=w*n || tile.y+1<=topy*n) continue;
+        let found=await detail(t,entry,kind,tile);
+        if (!found) {
+          const pack=await read(t.data.get(entry.id));
+          const layer=kind==='terrain'?pack:pack.maps?.local?.[kind];
+          if (!layer) continue;
+          const factor=2**(tile.z-(layer.z ?? pack.area.z));
+          if (factor<1) continue;
+          const key=Math.floor(tile.x/factor)+'/'+Math.floor(tile.y/factor);
+          const data=await raster(t,layer.tiles[key],pack.gsi?.includes(key));
+          if (data) found={...data,factor};
+        }
+        if (found && (!best || found.factor<best.factor)) best=found;
+        if (best?.factor===1) break;
+      }
+      return best;
+    });
+  }
   async function load(id) {
     const files = new Map();
-    const pack = await transaction(['data','files'],'readonly',async t => {
+    const pack = await transaction(['data','files','areas'],'readonly',async t => {
       const data = await read(t.data.get(id));
+      if (data?.area?.zoom) data.levels=(await read(t.areas.get(id)))?.levels;
       await Promise.all((data?.refs || []).map(async hash => {
         const blob = await read(t.files.get(hash));
         if (!blob) throw Error('Incomplete saved map');
@@ -525,9 +626,17 @@ const deviceStore = (() => {
   const basemapKeys = () => transaction(['catalog'],'readonly',async t =>
     new Set(await read(t.catalog.index('lru').getAllKeys(IDBKeyRange.bound(['basemap',0],['basemap',Infinity])))));
   const savedBytes = () => transaction(['pins','areas'],'readonly',async t => {
-    const pins = await read(t.pins.getAll());
+    // Bound the amount of metadata held in memory even for large regions.
+    let bytes=0, range;
+    for (;;) {
+      const pins=await read(t.pins.getAll(range,512));
+      for (const pin of pins) bytes+=pin.size;
+      if (pins.length<512) break;
+      const keys=await read(t.pins.getAllKeys(range,512));
+      range=IDBKeyRange.lowerBound(keys.at(-1),true);
+    }
     const old = (await read(t.areas.getAll())).filter(entry => !entry.bounds);
-    return [...pins,...old].reduce((sum,item) => sum + (item.bytes ?? item.size ?? 0),0);
+    return old.reduce((sum,item) => sum + (item.bytes ?? item.size ?? 0),bytes);
   });
   const keys = () => transaction(['catalog'],'readonly',async t =>
     (await read(t.catalog.index('lru').getAll(IDBKeyRange.bound(['terrain',0],['terrain',Infinity]))))
@@ -535,6 +644,6 @@ const deviceStore = (() => {
   const outdoorIndex = () => transaction(['catalog'],'readonly',async t =>
     (await read(t.catalog.index('lru').getAll(rangeFor('outdoor'))))
       .filter(row => row.size && deadline(row)>Date.now()));
-  return { outdoorIndex, open, list, load, save, find, put, discard, compactScene, retention, usage, savedBytes, keys, terrain, importTerrain,
+  return { missing, saveDetails, detailTile, fallback, outdoorIndex, open, list, load, save, find, put, discard, compactScene, retention, usage, savedBytes, keys, terrain, importTerrain,
     basemapKeys, trim:() => put(), remove:id=>commit(id) };
 })();

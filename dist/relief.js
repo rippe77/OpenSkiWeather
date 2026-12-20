@@ -6,7 +6,7 @@ async function readReliefTile(address,key) {
   let detail;
   try {
     if (offlinePack) {
-      if (key==='savedTopo') {
+      if (key==='savedTopo' || key==='savedMono') {
         ctx.fillStyle='#e7e9dd';
         ctx.fillRect(0,0,256,256);
       }
@@ -155,7 +155,7 @@ class ReliefView {
     const token = ++this.serial,
       key = displayedBase();
     const valid = () => token === this.serial && relief === this;
-    const z = Math.min(offlinePack?.area.z ?? bases[key][1], terrainData.maxZoom, map.getZoom()),
+    const z = Math.min(offlinePack ? areaLevels.max(offlinePack) : Math.min(bases[key][1],terrainData.maxZoom), map.getZoom()),
       tiles = 2 ** z;
     const center = map.project(map.getCenter(), z);
     const span = (light3D ? 440 : 640) / 2 ** (map.getZoom() - z);

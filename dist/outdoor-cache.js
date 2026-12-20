@@ -161,10 +161,10 @@ const outdoorCache = (() => {
     signal.throwIfAborted();
     return {files:[...new Set([...results.values()].flat())],missing,partial,stale};
   }
-  async function save(view,selection,region,old,signal) {
+  async function save(view,selection,region,old,signal,all=false) {
     const on=new Set([...(old?.selection||[]),...selection]);
     // A user may switch a layer off after visiting it. Pin its local files too
-    // without enabling it or fetching unrequested detail for a new area.
+    // without changing which layers are initially visible.
     const extra=[];
     const allowed=new Set(outdoorData.plans(new Set(outdoorData.names),region.ids).map(j=>j.key));
     allowed.add('nordic');
@@ -174,10 +174,10 @@ const outdoorCache = (() => {
       const file=await read(meta).catch(()=>null);
       if (file) { extra.push(file); used.add(meta.group); }
     }
-    if (!on.size && !extra.length) return old;
+    if (!all && !on.size && !extra.length) return old;
     // Freeze points along routes too. Keep successful sources when another
     // service fails and retain prior pinned files on an incomplete refresh.
-    const wanted=new Set(on);
+    const wanted=new Set(all ? outdoorData.names : on);
     if ([...on].some(k=>outdoorData.routes.includes(k))) {
       for (const key of [...outdoorData.places,...outdoorData.access]) wanted.add(key);
     }

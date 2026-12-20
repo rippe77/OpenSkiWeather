@@ -397,7 +397,7 @@ function renderLegend() {
     if (layer === 'sunlight') {
       $('ramp').style.background += ', repeating-conic-gradient(#4b605e 0 25%, #81928d 0 50%) 0 0 / 8px 8px';
     }
-    const interval = layer === 'contours' && contourStep(offlinePack?.area.z ?? relief?.scene?.z ??
+    const interval = layer === 'contours' && contourStep(offlinePack ? Math.max(offlinePack.area.z,Math.min(areaLevels.max(offlinePack),map.getZoom())) : relief?.scene?.z ??
       Math.min(terrainData.maxZoom, glReady ? Math.round(gl.getZoom() + 1) : map.getZoom()));
     const labels =
       layer === 'wind' || layer === 'gust'

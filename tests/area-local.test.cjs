@@ -7,9 +7,9 @@ const read=name=>source(name+'.js');
 function api(extra={}) {
   const regions=JSON.parse(source('regions.json'));
   const extent=read('ski-data').split('function extent(b) {')[1].split('function intersects')[0];
-  const files=['local-maps','bulletins','topo-maps','area-maps','area-local'];
+  const files=['local-maps','bulletins','topo-maps','area-maps','area-levels','area-local'];
   return vm.runInNewContext('const skiData={extent(b){'+extent+'};'+files.map(read).join('\n')+
-    ';({areaLocal,areaMaps,regionalBulletins})',{
+    ';({areaLocal,areaMaps,areaLevels,regionalBulletins})',{
       liveData:{products:{}},layerHelp:{tips:{}},liveCache:{directory:(_url,_provider,get)=>get()},
       apiMonitor:{fetchJSON:async()=>regions},URLSearchParams,AbortSignal,setTimeout,clearTimeout,...extra,
     });
@@ -91,4 +91,62 @@ test('Swiss saves reject unrestricted responses, untrusted sheet links and repea
   const bad={collection:'ch.swisstopo.landeskarte-farbe_winter_25',id:'swiss-map-raster25_1348',
     bbox:[7,46,8,47],assets:{'swiss-map-raster25_1348_krelwinter_1.25_2056.tif':{href:'https://example.test/tile'}}};
   await assert.rejects(swiss({fetch:async()=>Response.json({features:[bad]})}).winterSheets(bad.bbox,14),/No matching/);
+});
+
+test('A wide area keeps its explicit zoom and every intermediate level without allocating the high zoom grid',()=>{
+  const {areaLevels}=api();
+  const a={...area(67.02,27.15,.42),z:9,zoom:19,demZoom:15};
+  const rows=areaLevels.plan(a,{local:['finland','mapant'],scene:'winter'});
+  const levels=kind=>Array.from(rows.filter(r=>r.kind===kind),r=>r.z);
+  assert.deepEqual(levels('terrain'),[10,11,12,13,14,15]);
+  assert.deepEqual(levels('savedImage'),[10,11,12,13,14]);
+  assert.deepEqual(levels('finland'),[12,13,14,15,16]);
+  assert.deepEqual(levels('mapant'),[10,11,12,13,14,15,16,17,18,19]);
+  assert.ok(rows.at(-1).count>1e6);
+  assert.ok(areaLevels.bytes(rows)>1e9);
+  const grid=areaLevels.range(a.bounds,19);
+  assert.equal(grid.count,rows.at(-1).count);
+  assert.equal(grid.at(grid.count-1).x,Math.ceil(a.bounds[2]*2**19)-1);
+  assert.equal(grid.at(grid.count-1).y,Math.ceil(a.bounds[3]*2**19)-1);
+  assert.equal(grid.at(0).x,Math.floor(a.bounds[0]*2**19));
+  const no=areaLevels.plan({...area(69.57,20.13,.3),z:9,zoom:18,demZoom:16},{local:['noraster']});
+  assert.deepEqual(Array.from(no.filter(r=>r.kind==='noraster'),r=>r.z),[10,11]);
+});
+
+test('Interrupted detail saves commit bounded batches, resume only holes and pause repeated failures',async()=>{
+  let unavailable=true;
+  const seen=new Set(), calls=[], sizes=[];
+  const {areaLevels}=api({
+    navigator:{onLine:true},
+    deviceStore:{
+      missing:async (id,kind,list)=>list.filter(t=>!seen.has(t.x)),
+      saveDetails:async (id,row,items)=>{
+        sizes.push(items.length);
+        for (const {tile} of items) seen.add(tile.x);
+        return seen.size;
+      }
+    },
+    fetchTerrain:async tile=>{
+      calls.push(tile.x);
+      if (unavailable && tile.x>=18) throw Error('Provider unavailable');
+      return new Blob(['terrain']);
+    }
+  });
+  const area={bounds:[0,0,40/64,1/64],z:5,zoom:6,demZoom:6};
+  const pack={area,id:'test',levels:areaLevels.plan(area,{})};
+  const run=()=>areaLevels.download(pack,new AbortController().signal,{},{});
+  await run();
+  assert.ok(calls.length>=22 && calls.length<=23); // One additional request may already be in flight.
+  assert.deepEqual(sizes,[16,2]);
+  assert.equal(areaLevels.max(pack),6);
+  assert.equal(areaLevels.pending(pack.levels),true);
+  assert.equal(areaLevels.report(pack.levels)[0][2],true);
+  assert.equal(areaLevels.bytes(pack.levels),22*85000);
+  unavailable=false;
+  calls.length=0;
+  await run();
+  assert.equal(calls[0],18);
+  assert.equal(calls.length,22);
+  assert.equal(seen.size,40);
+  assert.equal(areaLevels.pending(pack.levels),false);
 });

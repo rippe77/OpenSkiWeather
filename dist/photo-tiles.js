@@ -218,6 +218,14 @@ const photoTiles = (() => {
       await paint(exact,ctx,signal);
       return exact.stale ? 'stale' : false;
     }
+    if (topoMaps.get(key)?.country && deviceStore.fallback) {
+      const pinned=await deviceStore.fallback(key,pos).catch(()=>null);
+      if (pinned) {
+        const {blob,factor}=pinned;
+        await paint({blob,x:pos.x%factor,y:pos.y%factor,size:256/factor},ctx,signal);
+        return 'stale';
+      }
+    }
     if (!inventory || Date.now()>=checkAt) {
       inventory=deviceStore.basemapKeys().catch(()=>null);
       checkAt=navigator.onLine ? Date.now()+5000 : Infinity;

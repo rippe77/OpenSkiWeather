@@ -8,10 +8,10 @@ const point = (lat, lng) => ({lat, lng, wrap() { return this; }});
 const solid = value => ({heights: new Float32Array(65536).fill(value)});
 const signal = () => new AbortController().signal;
 
-function fixture(load, onLine = true) {
+function fixture(load, onLine = true, deviceStore) {
   const calls = [];
   const context = {
-    navigator:{onLine},
+    navigator:{onLine},deviceStore,
     L: {GridLayer:{extend: () => {}}}, AbortController, URLSearchParams,
     weatherCache: { lifetime: 3600000 },
     terrainCache: {peek() {}, async get(request) {
@@ -434,4 +434,16 @@ test('Empty survey rasters expire after six hours and give newly published heigh
   assert.equal(calls,1);
   advance(3600e3);
   assert.equal(await api.get(source,signal()),'fresh');
+});
+
+test('Offline terrain uses finer browsed data first and a download never pins an enlarged saved preview',async()=>{
+  let reads=0;
+  const store={fallback:async()=>{ reads++; return {factor:8,blob:{}}; }};
+  const tile={x:8192,y:8192,z:14};
+  const {data}=fixture(()=>solid(326),false,store);
+  assert.equal((await data.get(tile)).heights[0],326);
+  assert.equal(reads,0);
+  const empty=fixture(()=>null,true,store);
+  await assert.rejects(empty.data.get(tile,signal(),null,false),/unavailable/);
+  assert.equal(reads,0);
 });

@@ -366,3 +366,16 @@ test('Finland keeps official routes separate from other snowmobile trails and de
   assert.throws(()=>data.parse(job,{date:raw.date,rows:[]}));
   assert.throws(()=>data.parse(job,{date:raw.date,rows:[['bad',9,4402]]}));
 });
+
+test('Saving all Outdoor groups with no visible layer keeps them available without enabling them',async()=>{
+  const {outdoor,records,load,navigator,calls}=cache();
+  const view=[6.4,45.75,6.7,45.92];
+  const pack=await outdoor.save(view,new Set(),{ids:[]},null,new AbortController().signal,true);
+  assert.deepEqual([...pack.selection],[]);
+  assert.deepEqual([...records.values()].map(row=>row.group).sort(),['access','path','places','routes','sled']);
+  const before=calls();
+  navigator.onLine=false;
+  records.clear();
+  assert.equal((await load(view,pack)).files[0].rows[0].k,'hut');
+  assert.equal(calls(),before);
+});

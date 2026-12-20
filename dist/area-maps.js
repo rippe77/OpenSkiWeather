@@ -1,5 +1,5 @@
 'use strict';
-// A saved map covers the selected area at one detail level per source.
+// Keep the overview readable while additional zoom levels are downloading.
 const areaMaps = (() => {
   const cap=16000;
   function topoURL(bounds,detail) {
@@ -45,7 +45,7 @@ const areaMaps = (() => {
     return {blob:new Blob([JSON.stringify(parts)],{type:'application/json'}),count:parts.length,partial,at:Date.now()};
   }
   async function topography(area,signal) {
-    return apiMonitor.fetchJSON(topoURL(area.bounds,area.detail),AbortSignal.any([signal,AbortSignal.timeout(35000)]),
+    return apiMonitor.fetchJSON(topoURL(area.bounds,area.zoom>=14 ? 1 : area.detail),AbortSignal.any([signal,AbortSignal.timeout(35000)]),
       {provider:'© OpenStreetMap contributors',label:'Offline topography',format:'response'},async response=>{
         const limit=30*1024*1024;
         if (+response.headers.get('Content-Length')>limit) throw Error('Topo response too large');
@@ -146,7 +146,7 @@ const areaMaps = (() => {
       const item=maps?.[key], failed=maps?.failed?.includes(key);
       const note=!item?'Unavailable':key==='topo'?item.count+' features'+(item.partial?' · Partial':''):
         Math.floor(100*item.valid/item.total)+'% pixels · '+date(item);
-      rows.push([key==='topo'?'Outdoor topo':'Sentinel-2',note+(failed&&item?' · Kept earlier data':''),!!(failed||item?.partial||!item)]);
+      rows.push([key==='topo'?(options.mono?'Monochrome':'Outdoor topo'):'Sentinel-2',note+(failed&&item?' · Kept earlier data':''),!!(failed||item?.partial||!item)]);
     }
     for (const id of options?.local || []) {
       const item=maps?.local?.[id], failed=maps?.failed?.includes(id);
@@ -240,6 +240,7 @@ const areaMaps = (() => {
     return tiles;
   }
   async function height(address,pack) {
+    if (address.z>pack.area.z && pack.levels?.length) return (await terrainData.get(address,undefined,pack)).heights;
     const parts=children(address,pack);
     if (!parts.length) return null;
     if (address.z===pack.area.z) return (await terrainData.get(address,undefined,pack)).heights;
@@ -252,9 +253,28 @@ const areaMaps = (() => {
     return output;
   }
   async function overlay(ctx,address,key,pack,native=true) {
-    if (key==='savedTopo') return drawTopo(ctx,address,pack.maps.topo.blob);
+    if (key==='savedTopo' || key==='savedMono') {
+      await drawTopo(ctx,address,pack.maps.topo.blob);
+      if (key==='savedMono') {
+        const image=ctx.getImageData(0,0,256,256), pixels=image.data;
+        for (let i=0;i<pixels.length;i+=4)
+          pixels[i]=pixels[i+1]=pixels[i+2]=.213*pixels[i]+.715*pixels[i+1]+.072*pixels[i+2];
+        ctx.putImageData(image,0,0);
+      }
+      return;
+    }
+    if (pack.levels?.some(r=>r.kind===key && r.done && r.z<=address.z)) {
+      const hit=await deviceStore.detailTile(pack,key,address);
+      if (hit) {
+        const side=256/hit.factor, bitmap=await createImageBitmap(hit.blob);
+        try { ctx.drawImage(bitmap,(address.x%hit.factor)*side,(address.y%hit.factor)*side,side,side,0,0,256,256); }
+        finally { bitmap.close(); }
+        return;
+      }
+    }
     if (pack.maps?.local?.[key]) return areaLocal.draw(ctx,address,pack.maps.local[key],native);
     if (key!=='savedImage') return;
+    if (address.z>pack.area.z) return areaLocal.draw(ctx,address,{z:pack.area.z,tiles:pack.maps.image.tiles},false);
     for (const {id,left,top,size} of children(address,pack)) {
       const blob=pack.maps.image.tiles[id];
       if (!blob) continue;
@@ -264,19 +284,23 @@ const areaMaps = (() => {
     }
   }
   function credit(key) {
-    if (offlinePack.maps?.local?.[key]) return topoMaps.get(key).credit+' · '+demCredit;
-    if (key==='savedTopo') return '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL</a> · '+demCredit;
+    if (offlinePack.options?.local?.includes(key) || offlinePack.maps?.local?.[key]) return topoMaps.get(key).credit+' · '+demCredit;
+    if (key==='savedTopo' || key==='savedMono') return '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL</a> · '+demCredit;
     if (key==='savedImage') return baseCredit('sentinel')+' · '+date(offlinePack.maps.image)+' · '+demCredit;
     return demCredit;
   }
   function menu(pack) {
     const el=$('basemap');
     el.replaceChildren(new Option('Shaded relief','relief'));
-    if (pack.maps?.topo) el.add(new Option('Outdoor topo','savedTopo'));
+    if (pack.maps?.topo) {
+      el.add(new Option('Outdoor topo','savedTopo'));
+      el.add(new Option('Monochrome','savedMono'));
+    }
     if (pack.maps?.image) el.add(new Option('Sentinel-2 · '+date(pack.maps.image),'savedImage'));
-    const local=Object.keys(pack.maps?.local || {});
+    const local=(pack.options?.local || Object.keys(pack.maps?.local || {}))
+      .filter(id=>pack.maps?.local?.[id] || pack.levels?.some(r=>r.kind===id && r.done));
     for (const key of local) el.add(new Option(topoMaps.get(key).title,key));
-    el.value=pack.maps?.image?'savedImage':local[0] || (pack.maps?.topo?'savedTopo':'relief');
+    el.value=pack.options?.mono && pack.maps?.topo?'savedMono':pack.maps?.image?'savedImage':local[0] || (pack.maps?.topo?'savedTopo':'relief');
     document.body.classList.toggle('saved-maps',el.options.length>1);
     el.onchange=()=>{
       if (map.hasLayer(base)) map.removeLayer(base);
@@ -287,5 +311,5 @@ const areaMaps = (() => {
       else base.addTo(map);
     };
   }
-  return {save,report,summary,date,coverage,vectorData,topoURL,overlay,height,menu,credit};
+  return {save,report,summary,date,coverage,encode,vectorData,topoURL,overlay,height,menu,credit};
 })();

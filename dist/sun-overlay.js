@@ -27,7 +27,8 @@ const sunOverlay = (() => {
     // A selected route can afford finer sampling than a moving viewport.
     // Target four tiles across, including the horizon on both sides.
     const tileWidth = forRoute ? (span+2*range)/4 : Math.max(4300,span/4);
-    const z = pack?.area.z ?? Math.min(13,Math.floor(Math.log2(circumference/tileWidth)));
+    const target=Math.floor(Math.log2(circumference/tileWidth));
+    const z=pack ? Math.max(pack.area.z,Math.min(target,areaLevels.max(pack,'terrain'))) : Math.min(13,target);
     const units = 256*2**z, metres = circumference/units;
     const margin = Math.ceil(range/metres)+2;
     const [west,north,east,south] = pack?.area.bounds || [-Infinity,0,Infinity,1];

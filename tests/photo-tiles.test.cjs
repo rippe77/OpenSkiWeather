@@ -47,7 +47,7 @@ function setup(control='public, max-age=86400',extra={}) {
     draw.forArea=(key,pos)=>api.forArea(key,pos,new AbortController().signal);
     return draw;
   }
-  return {open,requests,paints,saved,navigator,advance:t=>now+=t,respond:n=>code=n,terrain:()=>backdrop=true,
+  return {open,requests,paints,saved,navigator,deviceStore,advance:t=>now+=t,respond:n=>code=n,terrain:()=>backdrop=true,
     failEncoding:()=>encode=false};
 }
 
@@ -360,4 +360,19 @@ test('An area pins eligible local pixels only and respects rate limits, exact sc
   await assert.rejects(reopened('mapant',pos));
   await assert.rejects(reopened('mapant',{...pos,x:pos.x+1}));
   assert.equal(f.requests.length,2);
+});
+
+test('Normal offline browsing can crop a matching saved local map after cache eviction',async()=>{
+  const f=setup(), draw=f.open();
+  f.navigator.onLine=false;
+  const tile={x:4711,y:2013,z:13};
+  f.deviceStore.fallback=async (key,pos)=>{
+    assert.equal(key,'mapant');
+    assert.equal(pos,tile);
+    return {blob:new Blob(['saved map']),factor:4};
+  };
+  assert.equal(await draw('mapant',tile),'stale');
+  assert.deepEqual(f.paints,[['saved map',192,64,64,64,0,0,256,256]]);
+  assert.equal(f.requests.length,0);
+  assert.equal(f.saved.size,0);
 });

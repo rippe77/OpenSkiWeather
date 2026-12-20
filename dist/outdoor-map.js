@@ -168,7 +168,7 @@ const outdoorMap = (() => {
       return;
     }
     if (offlineMode && !offlinePack.outdoor) {
-      status.textContent='No Outdoor data saved. Select layers and update this area online.';
+      status.textContent='No Outdoor data saved. Update this area online.';
       return;
     }
     const signal=(controller=new AbortController()).signal;
@@ -398,7 +398,17 @@ const outdoorMap = (() => {
   }
   function save(view,old,signal) {
     const [w,s,e,n]=view;
-    return outdoorCache.save(view,selected,regionAt([(s+n)/2,(w+e)/2]),old,signal);
+    // A cross-border rectangle can need more sources than its centre.
+    const center=[(s+n)/2,(w+e)/2];
+    const region=regionAt(center);
+    function include(other) {
+      for (const id of other.ids) if (!region.ids.includes(id)) region.ids.push(id);
+      for (const link of other.links) if (!region.links.some(a=>a[1]===link[1])) region.links.push(link);
+    }
+    for (const lat of [s,center[0],n]) for (const lon of [w,center[1],e]) include(regionAt([lat,lon]));
+    for (const cc of ['FI','NO','SE','CH','LI','IT','US','CA','JP'])
+      if (regionalBulletins.intersects(cc,view)) include(outdoorData.region(center,cc));
+    return outdoorCache.save(view,selected,region,old,signal,true);
   }
   return {setup,restore,save,refresh,moving,enabled,details,pointAt,nearby,
     setting:()=>[...selected].join(','),sections:()=>lines};

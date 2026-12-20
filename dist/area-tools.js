@@ -6,21 +6,50 @@ const areaTools = (() => {
   function point(box) {
     return ['Custom area','Selected rectangle',...coords((box[0]+box[2])/2,(box[1]+box[3])/2)];
   }
+  let available=Infinity;
+  async function storage() {
+    try {
+      const {usage,quota}=await navigator.storage.estimate();
+      available=Math.max(0,quota-usage);
+      if ($('areas').open) showSize();
+    } catch {}
+  }
   function draft() {
     const p=selected ? point(selected) : place.slice();
     if (selected) p[0]=$('customName').value.trim() || p[0];
-    const area=areaPlan(p,areaWidth,currentModel,selected,+$('areaDetail').value);
-    const options={topo:$('areaBase').value==='topographic', scene:$('areaScene').value, start3D:$('area3D').checked};
+    const area=areaPlan(p,areaWidth,currentModel,selected);
+    const options={topo:$('areaBase').value!=='relief',mono:$('areaBase').value==='monochrome', scene:$('areaScene').value, start3D:$('area3D').checked};
     if (options.scene==='current') options.pass=scenes.pass();
     options.local=areaLocal.choices(area);
+    if (area) {
+      area.demZoom=terrainData.limit(area.bounds);
+      const select=$('areaZoom'), manual=+select.value;
+      const limit=Math.max(area.demZoom,...options.local.map(id=>{
+        const m=topoMaps.get(id);
+        return m.country==='NO'?11:m.max;
+      }));
+      const first=Math.max(area.z,...options.local.map(id=>topoMaps.get(id).min || 0));
+      let zoom=first;
+      const budget=Math.min(64*1048576,available/4);
+      while (zoom<limit && areaLevels.bytes(areaLevels.plan({...area,zoom:zoom+1},options))<=budget) zoom++;
+      const choices=[new Option('Auto · z'+zoom,'')];
+      for (let z=first;z<=limit;z++) choices.push(new Option('z'+z+' · '+(area.metres/2**(z-area.z)).toFixed(1)+' m/px',z));
+      select.replaceChildren(...choices);
+      if (manual) select.value=String(Math.max(first,Math.min(limit,manual)));
+      area.zoom=+select.value || zoom;
+      areaLocal.choices(area);
+    }
     return {p,area,options};
   }
   function estimate(area,options) {
     // Compressed tiles, forecast series and a typical regional ski extract.
     // The device may already hold some of the same files.
+    const levels=areaLevels.plan(area,options);
+    const count=area.tiles.length*(options.scene?2:1)+options.local.reduce((n,id)=>n+areaLocal.plan(area,id).tiles.length,0)+
+      levels.reduce((n,row)=>n+row.count,0);
     const bytes=areaLocal.estimate(area,options.local)+area.tiles.length*(85000+(options.scene?42000:0))+(area.points.length+1)*43000+
-      650000+(options.topo?1250000:0)+(outdoorMap.setting()?1800000:0);
-    return (bytes/1048576).toFixed(1);
+      2450000+(options.topo?1250000:0)+areaLevels.bytes(levels);
+    return areaLocal.sizeLabel(bytes)+' · '+count.toLocaleString('en')+' tiles'+(bytes>available?' · May exceed free space':'');
   }
   function update() {
     if ($('areaEditor').hidden) return;
@@ -30,7 +59,7 @@ const areaTools = (() => {
     const pos=(x,y)=>world(map.containerPointToLatLng([x,y]));
     const box=[...pos(l,t),...pos(r,b)];
     const p=point(box);
-    const plan=areaPlan(p,0,currentModel,box,+$('areaDetail').value);
+    const plan=areaPlan(p,0,currentModel,box);
     target=plan?.selection;
     $('drawUse').disabled=!target;
     const tooWide=Math.max(box[2]-box[0],box[3]-box[1])*40075.01669*Math.cos(p[2]*Math.PI/180)>100.01;
@@ -136,5 +165,5 @@ const areaTools = (() => {
     if (pass) item.textContent='Displayed · '+new Date(sentinel.passTime(pass)).toISOString().slice(0,10);
     else if (item.selected) $('areaScene').value='';
   }
-  return {draft,setup,estimate,reset,sync};
+  return {draft,setup,estimate,reset,sync,storage};
 })();
