@@ -113,9 +113,15 @@ Import runs on your device. Shared map links omit GPX files but include the map 
 
 ### Which hour looks best?
 
-Open **7-day forecast** to compare local days. The green line shows mean temperature. Switch the bars between **Snowfall** and **Precip.** The summary covers complete days only. A shorter model run can end with a partial day marked with an asterisk.
+Open **7-day forecast** to compare local days. The green line shows mean temperature. Switch the bars between **Snowfall** and **Precip.** Select a row to see hourly weather. The map keeps the same local time if the model covers it. Drag across the chart, use the arrow keys or pick an hour card to change the map time. Hover to preview values. **All days** brings back the daily chart.
 
-Select a row to move the map to that day and see hourly weather. The map keeps the local time if the model covers it. Drag across the chart, use the arrow keys or pick an hour card to change the map time. Hover to preview values. **All days** brings back the daily chart. **Show on map** closes the panel and keeps the selected time.
+### Where will the most snow fall?
+
+Choose **Full period → New snow → Show on map** in the forecast panel. For a single day, select its row or choose **Day**. For one hour, pick an hour card or choose **Hour**. The value beside the selector is for the selected point. The map uses the same interval across the whole view, in that point’s time zone.
+
+The full period starts at local midnight today, including hours that have already passed. If the model ends early, the panel marks the last day with an asterisk and shows the cutoff time. The summary and map include the available part of that day. A missing hour within the interval leaves the result blank.
+
+Switch layers to compare new snow, precipitation, mean temperature, lowest temperature, highest temperature or peak gust. A single hour has one temperature reading. Play or scrub through days or hours on the map, select **Full period** for the whole forecast or use **Back** to return to your original layers at the selected time.
 
 <details>
 <summary>See the hourly forecast for Sunday in Chamonix</summary>

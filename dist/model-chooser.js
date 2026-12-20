@@ -164,12 +164,13 @@ const modelChooser = (() => {
     if (smallScreen.matches && $('historyPanel').hidden) setPane('layers', false);
   }
   function context() {
-    const historic = !!pastMap || !$('historyPanel').hidden;
+    const historic = historyMode(pastMap) || !$('historyPanel').hidden;
     const onPoint = !$('historyPanel').hidden || !$('week').hidden;
+    const period = pastMap?.forecast ? pastMap : !$('week').hidden && days.length ? weekSelection() : null;
     const loc = onPoint ? place.slice(2, 4) : center();
     const image = !historic && typeof imageryMap !== 'undefined' && imageryMap.products[layer];
     const mapMetric = image ? image.metric : layer;
-    const key = pastMap?.metric || (historic ? historyMetric : mapMetric);
+    const key = period?.metric || pastMap?.metric || (historic ? historyMetric : mapMetric);
     const fields = historic
       ? ['temperature_2m', 'precipitation', 'snowfall', 'wind_gusts_10m']
       : [
@@ -184,16 +185,17 @@ const modelChooser = (() => {
           'showers',
         ];
     const aliases = { fresh: 'snowfall', future: 'snowfall', cloudBase: 'dew_point_2m', rainSnow: 'rain' };
-    const metric =
-      (historic
-        ? { precip: 'precipitation', snow: 'snowfall', gust: 'wind_gusts_10m' }[key]
-        : snowInputs[key]?.[0] || aliases[key] || defs[key]?.[2]) || 'temperature_2m';
+    const metric = historic || period ? periodFields[key] :
+      snowInputs[key]?.[0] || aliases[key] || defs[key]?.[2] || 'temperature_2m';
     if (!fields.includes(metric)) fields.push(metric);
-    const label = historic ? pastMetrics[key][0] : defs[key]?.[2] ? defs[key][0] : 'Temperature';
+    const label = period ? periodLabel(key, period) : historic ? pastMetrics[key][0] :
+      defs[key]?.[2] ? defs[key][0] : 'Temperature';
     const stamp = historic ? hour : stampTime();
     let start = stamp,
       end = stamp;
-    if (historic) {
+    if (period) {
+      ({start, end} = forecastSpan(period, key));
+    } else if (historic) {
       const scope = pastMap || historyData;
       const day = pastMap ? !pastMap.all && pastMap.days[pastMap.index] : historyDay;
       const hours = (day ? [day] : scope?.days.slice(-(pastMap?.length || historyLength)))?.flatMap(
@@ -208,7 +210,7 @@ const modelChooser = (() => {
       start += 3600;
       end += periods.future * 3600;
     }
-    const interval = historic
+    const interval = period ? forecastPeriodTitle(period) : historic
       ? 'History · ' +
         (pastMap
           ? pastMap.all
@@ -269,7 +271,7 @@ const modelChooser = (() => {
       const bits = row?.available[field],
         i = Math.round((from - row.start) / 3600),
         j = Math.round((to - row.start) / 3600);
-      return bits && i >= 0 && j < bits.length && bits.subarray(i, j + 1).every(Boolean);
+      return bits && i >= 0 && j >= i && j < bits.length && bits.subarray(i, j + 1).every(Boolean);
     }
     const supports =
       due &&

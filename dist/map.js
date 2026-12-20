@@ -473,7 +473,7 @@ function drawField() {
   routeProfile.update();
   layerSupport.sync();
   missingNote = '';
-  const surfaceGrid = pastMap ? pastMap.grid : grid;
+  const surfaceGrid = mapSurface();
   const enabled = pastMap ? [pastMap.metric] : weatherLayers();
   const size = map.getSize();
   const hasSize = !movingMap && !relief?.adjusting && size.x && size.y;

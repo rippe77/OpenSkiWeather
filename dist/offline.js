@@ -569,6 +569,7 @@ function refreshOffline() {
   $('groups').hidden = !valid;
   $('weekToggle').disabled = !valid;
   if (!valid) {
+    if (pastMap?.forecast) exitPastMap();
     for (const id of weatherLayers()) active.delete(id);
     layer = [...active].at(-1) || 'slope';
     group = 'terrain';

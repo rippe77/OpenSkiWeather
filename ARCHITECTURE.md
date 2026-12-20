@@ -55,7 +55,9 @@ flowchart TD
 | Observations | `observations.js`, `live-panel.js`, `bulletins.js` | Nearby stations, previous-run checks, public provider links and published warnings |
 | Help | `layer-help.js`, `index.html` | Layer definitions, coverage limits, licensing and safety context |
 
-The history map uses the selected point’s time zone throughout a view. Daily temperatures use the start of each hour. Precipitation, snowfall and peak gusts use the period ending at the following hourly timestamp, including the next midnight. A local day can contain 23, 24 or 25 hours. Incomplete periods must not produce reassuring totals.
+Forecast and history share the timeline, layer controls and renderer in `history-map.js`. History reduces its own grid to daily rows. Forecast periods read the ordinary hourly forecast grid and request only the selected field for missing samples. The three temperature views share a single cached column. The point preview, summary and map use the same forecast aggregation.
+
+Both maps use the selected point’s time zone throughout a view. Daily temperatures use the start of each hour. Precipitation, snowfall and peak gusts use the period ending at the following hourly timestamp, including the next midnight. A local day can contain 23, 24 or 25 hours. Period means give each local day equal weight. A short forecast ends at the displayed cutoff. Missing data within the chosen interval leaves the result unavailable.
 
 Imagery has its own acquisition and forecast times. JMA imagery uses Japan Standard Time. Other image feeds can display UTC. A coloured image pixel can represent a range or category. Changing imagery never changes a model’s numeric grid resolution.
 

@@ -55,7 +55,7 @@ const layerSupport = (() => {
   }
   function sync() {
     if (movingMap) return;
-    const g = pastMap ? pastMap.grid : grid;
+    const g = mapSurface();
     // A single early batch cannot decide availability for the whole view.
     if (g?.preview) return;
     const t = stampTime();
@@ -69,7 +69,7 @@ const layerSupport = (() => {
       const wrapped = x + Math.round((w + e) / 2 - x);
       if (wrapped < w || wrapped > e || y < n || y > s) localPoint = null;
     }
-    const next = [localGrid, currentModel, localPoint, t, pastMap, pastMap?.index, pastMap?.length, pastMap?.all, group];
+    const next = [localGrid, currentModel, localPoint, t, pastMap, pastMap?.index, pastMap?.length, pastMap?.all, pastMap?.hourly, pastMap?.stamp, group];
     if (signature && next.every((v, i) => v === signature[i])) return;
     signature = next;
     const rows = localGrid?.nodes.filter(Boolean) || [];
@@ -77,6 +77,17 @@ const layerSupport = (() => {
     if (pastMap) {
       blocked = {};
       spans = {};
+      if (pastMap.forecast) {
+        // An unrequested column can still be fetched. Preserve the selected
+        // quantity across missing hours instead of substituting another map.
+        for (const [id, field] of Object.entries(periodFields)) {
+          const known = rows.filter(row => row.hourly?.[field]);
+          if (known.length && !known.some(row => Number.isFinite(pastValue(row, id))))
+            blocked[id] = 'No complete values for this period. Try a different day or model.';
+        }
+        if (old !== JSON.stringify([blocked, spans])) renderPastLayers();
+        return;
+      }
       if (!rows.length && pastMap.originalKey) rows.push(pastMap.days);
       if (rows.length) {
         for (const id of Object.keys(pastMetrics))

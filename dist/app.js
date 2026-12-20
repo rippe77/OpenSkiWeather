@@ -3,7 +3,8 @@
 // without its new dependencies. Recover once, retaining the requested view.
 (() => {
   const url = new URL(location.href);
-  if (typeof drawWeatherChart === 'undefined' || !document.getElementById('weekCursor') ||
+  if (typeof forecastPeriodValue === 'undefined' || !document.getElementById('weekLayer') ||
+      typeof drawWeatherChart === 'undefined' || !document.getElementById('weekCursor') ||
       typeof gpsTracker === 'undefined' || typeof mapCompass === 'undefined' || !document.getElementById('gpsWake') ||
       typeof featureInfo === 'undefined' || !document.getElementById('outdoorEnglish') || typeof skiData === 'undefined' || !skiData.minZoom ||
       typeof outdoorMap === 'undefined' || !document.getElementById('outdoorControls') || typeof liveCache === 'undefined' || typeof mapTools === 'undefined' || !document.getElementById('measure') || typeof livePanel === 'undefined' || typeof liveData === 'undefined' || typeof imageryMap === 'undefined' ||
@@ -19,7 +20,7 @@
       !document.getElementById('liveTab') || !document.getElementById('buildInfo') ||
       !document.getElementById('phoneTime') || !document.getElementById('terrainTab') || !document.getElementById('routeOpen')) {
     if (navigator.onLine && !url.searchParams.has('offline') && !url.searchParams.has('reloadShell')) {
-      url.searchParams.set('reloadShell', '67');
+      url.searchParams.set('reloadShell', '68');
       location.replace(url.href);
     } else {
       const label = document.getElementById('source');
@@ -288,6 +289,8 @@ function toggleWeek(open) {
   if (open) {
     $('week').scrollTop = 0;
     weekHourly = false;
+    weekScope = 'all';
+    $('weekLayer').value = weekMetric;
     renderWeek();
     updateWeek();
   }
@@ -297,7 +300,7 @@ for (const id of ['layers', 'point']) {
   $(id === 'layers' ? 'hideLayers' : 'hidePoint').onclick = () => setPane(id, false);
 }
 $('weekToggle').onclick = () => toggleWeek($('week').hidden);
-$('closeWeek').onclick = $('weekMap').onclick = () => {
+$('closeWeek').onclick = () => {
   toggleWeek(false);
   $('weekToggle').focus();
 };
@@ -647,7 +650,7 @@ function expireForecasts() {
     pointNote = 'Point forecast unavailable';
     pointChanged();
   } else {
-    if (redraw && !pastMap) drawField();
+    if (redraw && (!pastMap || pastMap.forecast)) drawField();
     if (redraw || expiredHover) renderInspection();
   }
 }
@@ -673,7 +676,7 @@ async function checkActiveRun() {
   const model = currentModel, selected = place;
   const idsAt = ll => model === modelAtlas.best ? modelRuns.sources(ll) : [model.id];
   const pointIds = idsAt(selected.slice(2, 4));
-  const mapTimes = !pastMap && gridAt ? gridDetail.sourceTimes() : new Map();
+  const mapTimes = (!pastMap || pastMap.forecast) && gridAt ? gridDetail.sourceTimes() : new Map();
   const hover = !pastMap && inspection?.fields?.length && !inspection.pinned ? inspection : null;
   const pos = hover?.latlng.wrap();
   const hoverIds = pos ? idsAt([pos.lat, pos.lng]) : [];
@@ -689,7 +692,7 @@ async function checkActiveRun() {
   }
   if (!changed.size) return;
   if (pointAt && pointIds.some(id => pointAt < changed.get(id))) loadPoint();
-  if (!pastMap && [...changed].some(([id, release]) => mapTimes.get(id) < release)) loadGrid();
+  if ((!pastMap || pastMap.forecast) && [...changed].some(([id, release]) => mapTimes.get(id) < release)) loadGrid();
   if (hover && hover === inspection && hoverIds.some(id => hover.at < changed.get(id))) refreshHover(hover);
 }
 setInterval(checkActiveRun, 60000);

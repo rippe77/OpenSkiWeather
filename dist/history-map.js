@@ -1,7 +1,13 @@
 'use strict';
-// History and forecasts share the camera, terrain and colour canvas. Their
-// sample caches and clocks are separate so a date change needs no network I/O.
+// The period map shares controls and rendering. History uses daily rows,
+// while forecast periods always reuse the normal hourly forecast grid.
 let pastMap = null;
+const historyMode = (state) => !!state && !state.forecast;
+const mapSurface = () => historyMode(pastMap) ? pastMap.grid : grid;
+const periodFields = {
+  temp: 'temperature_2m', low: 'temperature_2m', high: 'temperature_2m',
+  precip: 'precipitation', snow: 'snowfall', gust: 'wind_gusts_10m',
+};
 const pastMetrics = {
   precip: [
     'Precipitation',
@@ -38,12 +44,66 @@ const pastMetrics = {
     'max',
   ],
 };
+// The selected point fixes the UTC boundaries for every sample. Temperature
+// is instantaneous. Snow, water and gusts belong to the hour ending at t+1.
+function forecastSpan(state, key) {
+  const first = state.all ? state.days[0] : state.days[state.index];
+  const last = state.all ? state.days.at(-1) : first;
+  const interval = periodFields[key] !== 'temperature_2m';
+  const start = (state.hourly ? state.stamp : first.start) + (interval ? 3600 : 0);
+  const end = state.hourly ? start : last.end + (interval ? 3600 : 0);
+  return { start, end: Math.min(end, state.through) };
+}
+function forecastPeriodValue(row, key, state) {
+  const values = row?.hourly?.[periodFields[key]];
+  if (!values) return null;
+  const {start, end} = forecastSpan(state, key);
+  const first = sampleAt(row, start), count = (end - start) / 3600 + 1;
+  if (first < 0 || count < 1 || !Number.isInteger(count) || first + count > values.length) return null;
+  const kind = pastMetrics[key][5];
+  let result = kind === 'max' ? -Infinity : kind === 'min' ? Infinity : 0;
+  let day = 0, daySum = 0, dayHours = 0;
+  for (let i = 0; i < count; i++) {
+    const value = values[first + i], t = start + i * 3600;
+    if (row.hourly.time[first + i] !== t || !Number.isFinite(value)) return null;
+    if (kind === 'min') result = Math.min(result, value);
+    else if (kind === 'max') result = Math.max(result, value);
+    else if (kind === 'sum') result += value;
+    else {
+      // As in the table, every local day contributes one mean, even at DST.
+      daySum += value;
+      dayHours++;
+      if (i === count - 1 || (state.all && t === state.days[day].end)) {
+        result += daySum / dayHours;
+        day++;
+        daySum = dayHours = 0;
+      }
+    }
+  }
+  return kind === 'mean' ? result / day : result;
+}
+function forecastPeriodTitle(state) {
+  const d = state.days[state.index];
+  const time = t => clock(t, state.zone, {hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
+  if (state.hourly) {
+    const repeated = d.hours.length > 24 && d.hours.some(({t}) => t !== state.stamp && time(t) === time(state.stamp));
+    const label = repeated ? clock(state.stamp, state.zone, {hour:'2-digit', minute:'2-digit', timeZoneName:'short'}) : time(state.stamp);
+    return d.date + ' · ' + label;
+  }
+  const last = state.all ? state.days.at(-1) : d;
+  const title = state.all && state.days.length > 1 ? state.days[0].date + ' – ' + last.date : d.name + ' ' + d.date;
+  return title + (last.partial || state.through < last.end + 3600 ? ' · to ' + time(state.through) : '');
+}
+function periodLabel(key, state = pastMap) {
+  return state.hourly && periodFields[key] === 'temperature_2m' ? 'Temperature' : pastMetrics[key][0];
+}
 function pastStyle() {
-  const [label, unit, , scale, colors, kind] = pastMetrics[pastMap.metric];
+  const [, unit, , scale, colors, kind] = pastMetrics[pastMap.metric];
   const cumulative = kind === 'sum';
-  const multiplier = cumulative && pastMap.all ? { 7: 3, 14: 5, 30: 10 }[pastMap.length] : 1;
+  const multiplier = !cumulative ? 1 : pastMap.hourly ? 0.2 :
+    pastMap.all ? Math.ceil(pastMap.length / 3) : 1;
   return {
-    label,
+    label: periodLabel(pastMap.metric),
     unit,
     stops: (scale || pastMetrics.temp[3]).map((v) => v * multiplier),
     palette: (colors || pastMetrics.temp[4]).map(rgb),
@@ -52,6 +112,7 @@ function pastStyle() {
 }
 function pastValue(row, key) {
   if (!row) return null;
+  if (pastMap.forecast) return forecastPeriodValue(row, key, pastMap);
   if (!pastMap.all) return row[pastMap.index]?.[key] ?? null;
   const values = row.slice(-pastMap.length).map((d) => d?.[key]);
   if (!values.every(Number.isFinite)) return null;
@@ -104,12 +165,10 @@ function pastDaily(row, days) {
   });
 }
 async function requestPast(points, signal, state, label, fields) {
-  const columns = {temp:'temperature_2m', low:'temperature_2m', high:'temperature_2m',
-    precip:'precipitation', snow:'snowfall', gust:'wind_gusts_10m'};
   const rows = await fetchHourly(
     points,
     signal,
-    [...new Set(fields.map(id => columns[id]))].join(','),
+    [...new Set(fields.map(id => periodFields[id]))].join(','),
     32,
     1,
     null,
@@ -228,8 +287,9 @@ async function resolvePastPin(target) {
   }
 }
 function renderPastInspection(panel, cursor, size) {
-  const { latlng, pinned, past, failed } = inspection;
-  const { grid, metric } = pastMap;
+  const { latlng, pinned, failed } = inspection;
+  const past = pastMap.forecast ? (pinned ? point : null) : inspection.past;
+  const grid = mapSurface(), { metric } = pastMap;
   const ll = latlng.wrap();
   let cell;
   if (grid && !past) {
@@ -237,12 +297,13 @@ function renderPastInspection(panel, cursor, size) {
     if (inModelDomain(grid, x, y)) cell = gridDetail.lookup(x, y, true) || surfaceCell(grid, x, y);
   }
   $('readCoords').textContent = locationLabel([null, null, ll.lat, ll.lng]);
-  const keys = [metric, ...Object.keys(pastMetrics).filter((k) => k !== metric)];
-  updateReadings(keys.map(k=>[pastMetrics[k][0],
+  const keys = [metric, ...Object.keys(pastMetrics).filter((k) =>
+    k !== metric && (!pastMap.hourly || !['low', 'high'].includes(k)))];
+  updateReadings(keys.map(k=>[periodLabel(k),
     val(past ? pastValue(past,k) : blendPast(cell,k),pastMetrics[k][1],1)]));
   const source = past
-    ? 'Point estimate'
-    : pinned && !failed
+    ? pastMap.forecast ? (point.estimated ? 'Map estimate' : 'Point forecast') : 'Point estimate'
+    : pinned && !failed && (!pastMap.forecast || pointNote.startsWith('Loading'))
       ? 'Loading point…'
       : cell
         ? 'Grid estimate'
@@ -255,13 +316,15 @@ function renderPastInspection(panel, cursor, size) {
 
 function renderPastLayers() {
   layerHelp.hide();
-  $('layersTitle').textContent = 'History layers';
+  $('layersTitle').textContent = pastMap.forecast ? 'Forecast layers' : 'History layers';
   livePanel.render();
   renderLayerGroups();
   $('stack').hidden = true;
   const rows = $('layerRows');
   rows.replaceChildren();
-  for (const [key, [name, , symbol]] of Object.entries(pastMetrics)) {
+  for (const [key, [, , symbol]] of Object.entries(pastMetrics)) {
+    if (pastMap.hourly && ['low', 'high'].includes(key)) continue;
+    const name = periodLabel(key);
     const row = document.createElement('div'),
       button = document.createElement('button');
     const selected = pastMap.metric === key;
@@ -269,14 +332,20 @@ function renderPastLayers() {
     button.innerHTML = icon(symbol) + name + (selected ? icon('check') : '');
     button.setAttribute('aria-pressed', String(selected));
     button.onclick = () => {
+      const sameField = pastMap.forecast && periodFields[pastMap.metric] === periodFields[key];
       pastMap.metric = key;
       renderPastLayers();
-      loadGrid();
+      if (pastMap.forecast) paintPastTime();
+      if (!sameField) loadGrid();
       renderInspection();
       if (smallScreen.matches) setPane('layers', false);
     };
     row.append(button);
-    layerHelp.attach(row, key, true);
+    if (pastMap.hourly) {
+      const help = periodFields[key] === 'temperature_2m' ? 'Air temperature at the selected time.' :
+        name + ' for the hour starting at the selected time.';
+      layerHelp.attachHelp(row, name, help, layerSupport.reason(key));
+    } else layerHelp.attach(row, key, true);
     rows.append(row);
   }
   const row = document.createElement('div'), label = document.createElement('button'),
@@ -300,8 +369,10 @@ function renderPastLegend() {
   $('periods').hidden = true;
   $('opacity').value = pastMap.alpha * 100;
   $('alpha').textContent = Math.round(pastMap.alpha * 100) + '%';
-  $('layerNote').textContent =
-    (cumulative
+  $('layerNote').textContent = pastMap.forecast
+    ? (layerSupport.reason(pastMap.metric) || (pastMap.hourly ? 'Selected hour' :
+        pastMap.all ? 'Full forecast period' : 'Selected local day') + ' · Tap for a point estimate.')
+    : (cumulative
       ? pastMap.all
         ? pastMap.length + '-day total'
         : 'Daily total'
@@ -333,13 +404,21 @@ function paintPastTime() {
   const { index, days, length, all, zone } = pastMap;
   const start = days.length - length;
   const d = days[index];
-  $('pastStamp').textContent = all ? days[start].date + ' – ' + days.at(-1).date : d.name + ' ' + d.date;
+  if (pastMap.forecast) {
+    pastMap.stamp = forecastDayTime(d, pastMap.stamp, zone);
+    $('forecastStep').textContent = pastMap.hourly ? 'Daily' : 'Hourly';
+    $('pastStamp').textContent = forecastPeriodTitle(pastMap);
+  } else $('pastStamp').textContent = all ? days[start].date + ' – ' + days.at(-1).date : d.name + ' ' + d.date;
   $('phonePast').textContent = $('pastStamp').textContent;
   $('pastZone').textContent = pastMap.model.name + ' · ' + zone.replaceAll('_', ' ');
   $('pastAll').setAttribute('aria-pressed', String(all));
-  $('pastScrub').value = index - start;
-  $('pastScrub').setAttribute('aria-valuetext', $('pastStamp').textContent);
-  $('pastScrub').style.setProperty('--pos', ((index - start) / (length - 1)) * 100 + '%');
+  const scrub = $('pastScrub');
+  scrub.max = pastMap.hourly ? (days.at(-1).end - days[0].start) / 3600 : length - 1;
+  scrub.value = pastMap.hourly ? (pastMap.stamp - days[0].start) / 3600 : index - start;
+  scrub.setAttribute('aria-label', pastMap.forecast ? (pastMap.hourly ? 'Forecast hour' : 'Forecast day') : 'History day');
+  scrub.setAttribute('aria-valuetext', $('pastStamp').textContent);
+  scrub.style.setProperty('--pos', (+scrub.value / Math.max(1, +scrub.max)) * 100 + '%');
+  $('pastPlay').disabled = +scrub.max < 1;
   $('pastTimeline').classList.toggle('whole-period', all);
   for (const b of $('pastDates').children)
     b.setAttribute('aria-pressed', String(!all && +b.dataset.index === index));
@@ -359,8 +438,7 @@ function setPastPeriod(length, index) {
   const { days } = pastMap;
   pastMap.length = length;
   pastMap.all = index == null;
-  pastMap.index = index ?? days.length - 1;
-  $('pastScrub').max = length - 1;
+  pastMap.index = index ?? (pastMap.forecast ? pastMap.index : days.length - 1);
   for (const b of $('pastPeriod').children)
     b.setAttribute('aria-pressed', String(+b.dataset.length === length));
   const buttons = days.slice(-length).map((d, i) => {
@@ -389,34 +467,42 @@ function stopPastPlay() {
   clearInterval(pastMap.timer);
   pastMap.timer = null;
   $('pastPlay').innerHTML = icon('play');
-  $('pastPlay').setAttribute('aria-label', 'Play history');
+  $('pastPlay').setAttribute('aria-label', pastMap.forecast ? 'Play forecast period' : 'Play history');
 }
 function openPastMap() {
   if (!historyData || pastMap) return;
+  toggleHistory(false);
+  const days = historyData.days;
+  enterPeriodMap({
+    model: currentModel, zone: historyData.zone, days, metric: historyMetric, length: historyLength,
+    all: !historyDay, index: historyDay ? days.indexOf(historyDay) : days.length - 1, grid: null,
+  });
+}
+function openForecastMap() {
+  if (!point || !days.length || pastMap) return;
+  const state = weekSelection();
+  toggleWeek(false);
+  enterPeriodMap({...state, length: days.length});
+}
+function enterPeriodMap(state) {
   stop();
   closeInspection();
-  toggleHistory(false);
   cancelGrid();
   clearTimeout(reloadTimer);
   gridNote = '';
-  const days = historyData.days;
   pastMap = {
-    model: currentModel,
-    zone: historyData.zone,
-    days,
-    metric: historyMetric,
-    alpha: 0.57,
-    length: historyLength,
-    all: !historyDay,
-    index: historyDay ? days.indexOf(historyDay) : days.length - 1,
-    grid: null,
-    timer: null,
+    ...state, alpha: 0.57, timer: null,
     priorLayersOpen: !$('layersPane').hidden,
     terrain: [...active].filter((k) => k !== 'contours' && groups.terrain.includes(k)),
   };
-  // A tap on the original pin should reproduce the table without another request.
-  pastMap.originalKey = pastKey(pastMap, [place[2], place[3]]);
-  // Avoid mixing historical colours with slope or aspect on entry.
+  if (!state.forecast) pastMap.originalKey = pastKey(pastMap, [place[2], place[3]]);
+  $('pastExit').querySelector('span').textContent = state.forecast ? 'Back' : 'Forecast';
+  $('pastExit').title = state.forecast ? 'Return to the hourly forecast map' : 'Return to the forecast';
+  $('pastExit').setAttribute('aria-label', $('pastExit').title);
+  $('pastPeriod').hidden = !!state.forecast;
+  $('forecastStep').hidden = !state.forecast;
+  $('pastTimeline').setAttribute('aria-label', state.forecast ? 'Forecast period timeline' : 'Weather history timeline');
+  // Avoid mixing period colours with slope or aspect on entry.
   pastMap.terrain.forEach((k) => active.delete(k));
   imageryMap.sync();
   $('ticks').classList.remove('jma-ticks');
@@ -428,7 +514,7 @@ function openPastMap() {
   $('forecastTimeline').hidden = true;
   setPane('layers', !smallScreen.matches);
   renderPastLayers();
-  setPastPeriod(historyLength, historyDay ? days.indexOf(historyDay) : null);
+  setPastPeriod(state.length, state.all ? null : state.index);
   syncTerrain();
   loadGrid();
 }
@@ -439,12 +525,17 @@ function exitPastMap() {
   clearTimeout(reloadTimer);
   closeInspection();
   const previous = pastMap;
-  historyLength = previous.length;
-  for (const b of $('historyPeriod').children)
-    b.setAttribute('aria-pressed', String(+b.dataset.period === historyLength));
-  if (['snow', 'precip'].includes(previous.metric)) historyMetric = previous.metric;
-  $('historyRainKey').setAttribute('aria-pressed', String(historyMetric === 'precip'));
-  $('historySnowKey').setAttribute('aria-pressed', String(historyMetric === 'snow'));
+  if (previous.forecast) {
+    const next = Math.round((previous.stamp - hour) / 3600);
+    if (days.length) offset = Math.min(+$('time').max, Math.max(+$('time').min, next));
+  } else {
+    historyLength = previous.length;
+    for (const b of $('historyPeriod').children)
+      b.setAttribute('aria-pressed', String(+b.dataset.period === historyLength));
+    if (['snow', 'precip'].includes(previous.metric)) historyMetric = previous.metric;
+    $('historyRainKey').setAttribute('aria-pressed', String(historyMetric === 'precip'));
+    $('historySnowKey').setAttribute('aria-pressed', String(historyMetric === 'snow'));
+  }
   pastMap = null;
   previous.terrain.forEach((k) => active.add(k));
   $('atlas').classList.remove('past-map');
@@ -459,39 +550,66 @@ function exitPastMap() {
   setPane('layers', !smallScreen.matches && previous.priorLayersOpen);
   renderLayers();
   syncTerrain();
+  if (previous.forecast) show();
   loadGrid();
 }
+for (const key of ['snow', 'precip', 'temp', 'low', 'high', 'gust'])
+  $('weekLayer').add(new Option(pastMetrics[key][0], key));
+$('weekMap').onclick = openForecastMap;
 $('historyMap').onclick = openPastMap;
 $('pastExit').onclick = exitPastMap;
 $('pastRetry').onclick = () => loadGrid();
 $('pastScrub').oninput = (e) => {
   if (pastMap.timer) stopPastPlay();
   cancelAnimationFrame(pastMap.seek);
-  pastMap.index = pastMap.days.length - pastMap.length + +e.target.value;
+  if (pastMap.hourly) selectForecastHour(+e.target.value);
+  else pastMap.index = pastMap.days.length - pastMap.length + +e.target.value;
   pastMap.all = false;
   pastMap.seek = requestAnimationFrame(paintPastTime);
 };
 $('pastScrub').onclick = () => {
   if (pastMap.all) choosePastDate(pastMap.days.length - pastMap.length + +$('pastScrub').value);
 };
+function selectForecastHour(hourIndex) {
+  pastMap.stamp = pastMap.days[0].start + hourIndex * 3600;
+  pastMap.index = pastMap.days.findIndex(day => pastMap.stamp <= day.end);
+}
+$('forecastStep').onclick = () => {
+  stopPastPlay();
+  pastMap.all = false;
+  pastMap.hourly = !pastMap.hourly;
+  if (pastMap.hourly && ['low','high'].includes(pastMap.metric)) pastMap.metric = 'temp';
+  renderPastLayers();
+  paintPastTime();
+};
 $('pastAll').onclick = () => {
   stopPastPlay();
+  if (pastMap.hourly) {
+    pastMap.hourly = false;
+    renderPastLayers();
+  }
   pastMap.all = !pastMap.all;
   paintPastTime();
 };
 for (const b of $('pastPeriod').children) b.onclick = () => setPastPeriod(+b.dataset.length, null);
 $('pastPlay').onclick = () => {
   if (pastMap.timer) return stopPastPlay();
-  const last = pastMap.days.length - 1;
-  if (pastMap.all || pastMap.index === last) pastMap.index = last + 1 - pastMap.length;
-  pastMap.all = false;
-  paintPastTime();
-  $('pastPlay').innerHTML = icon('pause');
-  $('pastPlay').setAttribute('aria-label', 'Pause history');
-  pastMap.timer = setInterval(() => {
-    if (!pastMap || !pastMap.grid || movingMap) return;
-    pastMap.index++;
+  const last = +$('pastScrub').max;
+  let position = +$('pastScrub').value;
+  const seek = () => {
+    if (pastMap.hourly) selectForecastHour(position);
+    else pastMap.index = pastMap.days.length - pastMap.length + position;
+    pastMap.all = false;
     paintPastTime();
-    if (pastMap.index === last) stopPastPlay();
+  };
+  if (pastMap.all || position === last) position = 0;
+  seek();
+  $('pastPlay').innerHTML = icon('pause');
+  $('pastPlay').setAttribute('aria-label', pastMap.forecast ? 'Pause forecast period' : 'Pause history');
+  pastMap.timer = setInterval(() => {
+    if (!pastMap || !mapSurface() || movingMap) return;
+    position++;
+    seek();
+    if (position === last) stopPastPlay();
   }, 1050);
 };

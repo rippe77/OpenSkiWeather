@@ -170,14 +170,14 @@ const browseOffline = (() => {
       }
       const fields = gridFields(pastMap);
       let samples = 0;
-      const group = pastMap ? historyGroup(pastMap) : forecastGroup();
+      const group = historyMode(pastMap) ? historyGroup(pastMap) : forecastGroup();
       await weatherCache.nearby(group, key => {
         const [lat,lng] = key.split(',').map(Number);
         const [x,y] = world({lat,lng});
         return x+Math.round(centre-x)>=w && x+Math.round(centre-x)<=e && y>=n && y<=s;
       }, (key,entry) => {
         if (!weatherCache.coversFields(entry.row,fields)) return;
-        if (!pastMap && sampleAt(entry.row,stampTime())<0) return;
+        if (!historyMode(pastMap) && sampleAt(entry.row,stampTime())<0) return;
         const [lat,lng] = key.split(',').map(Number);
         if (samples++ < 900) L.circleMarker([lat,lng+360*Math.round(centre-(lng+180)/360)],
           {radius:smallScreen.matches ? 2 : 3,color:'#112a32',weight:1,fillColor:'#85edff',fillOpacity:1,interactive:false}).addTo(overlay);

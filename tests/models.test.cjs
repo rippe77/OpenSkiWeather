@@ -67,7 +67,7 @@ function fixture() {
       slice('offline', 'function packEnd', 'function areaTime'),
       read('grid-detail').replace(/return\s*\{\s*setup,/, 'return {candidates,setup,'),
       read('model-chooser').replace(/return\s*\{\s*setup,/, 'return {context,probe,rank,setup,'),
-      '({modelAtlas,modelChooser,world,coords,gridPlan,gridDetail,forecastSamples,forecastGroup,pointKeyFor,historyGroup,pastKey,weatherCache,surfaceFor,surfaceCell,inModelDomain,areaPlan,packEnd,hour,forecastDayTime,daysFor(row,stamp){point=row;hour=stamp;buildDays();return days;}})',
+      '({modelAtlas,modelChooser,world,coords,gridPlan,gridDetail,forecastSamples,forecastGroup,pointKeyFor,historyGroup,pastKey,weatherCache,surfaceFor,surfaceCell,inModelDomain,areaPlan,packEnd,hour,forecastDayTime,forecastPeriodValue,gridFields,daysFor(row,stamp){point=row;hour=stamp;buildDays();return days;}})',
     ].join('\n'),
     context,
   );
@@ -329,6 +329,91 @@ test('Forecast selection clamps to a short model run without inventing a noon or
   assert.equal(short.hours[0].snow, 1);
   assert.equal(short.hours.at(-1).snow, null);
   assert.equal(app.forecastDayTime(short, start + 12 * 3600, 'UTC'), time.at(-1));
+});
+
+test('Forecast periods reuse the ordinary forecast cache and only request missing source fields', async () => {
+  const app = fixture(), signal = new AbortController().signal;
+  app.setLayers('fresh');
+  await app.forecastSamples([alps], signal, 'Forecast map');
+  for (const metric of ['snow','low','high','temp','gust','precip','snow']) {
+    const fields = app.gridFields({forecast:true, metric});
+    await app.forecastSamples([alps], signal, 'Forecast detail', false, app.modelAtlas.best, null, fields);
+  }
+  assert.deepEqual(app.requests.map(q => q.get('hourly')),
+    ['snowfall','temperature_2m','wind_gusts_10m','precipitation']);
+});
+
+test('Forecast maps share hourly cache fields and aggregate local days, whole periods and hours', () => {
+  const app = fixture();
+  for (const [month, length] of [[2,23],[9,25]]) {
+    const start = Date.UTC(2026,month,month === 2 ? 28 : 24,12) / 1000;
+    const time = Array.from({length:220}, (_, i) => start + (i - 20) * 3600);
+    const hourly = {
+      time, temperature_2m: time.map((_, i) => i - 80),
+      snowfall: time.map(() => 1), precipitation: time.map(() => 0),
+      wind_gusts_10m: time.map(() => 3),
+    };
+    const point = {timezone:'Europe/Paris', hourly};
+    const days = app.daysFor(point, start);
+    const state = {forecast:true, days, index:1, through:time.at(-1), all:false, hourly:false};
+    const value = key => app.forecastPeriodValue(point, key, state);
+    const first = days[1].indices[0], end = first + length;
+    hourly.snowfall[first] = 50;
+    hourly.snowfall[end] = 6;
+    hourly.wind_gusts_10m[first] = 55;
+    hourly.wind_gusts_10m[end] = 15;
+    assert.equal(value('snow'), length + 5);
+    assert.equal(value('precip'), 0);
+    assert.equal(value('gust'), 15);
+    for (const key of ['temp','low','high']) {
+      assert.equal(value(key), days[1][key]);
+      assert.deepEqual([...app.gridFields({...state, metric:key})], ['temperature_2m']);
+    }
+    assert.deepEqual([...app.gridFields({...state, metric:'snow'})], ['snowfall']);
+    assert.deepEqual([...app.gridFields({...state, metric:'precip'})], ['precipitation']);
+    assert.deepEqual([...app.gridFields({...state, metric:'gust'})], ['wind_gusts_10m']);
+    state.all = true;
+    assert.equal(value('snow'), 6 * 24 + length + 54);
+    assert.equal(value('low'), days[0].low);
+    assert.equal(value('high'), days.at(-1).high);
+    assert.equal(value('temp'), days.reduce((sum,d) => sum + d.temp, 0) / days.length);
+    assert.equal(value('gust'), 55);
+    hourly.snowfall[end - 1] = null;
+    assert.equal(value('snow'), null);
+    assert.equal(value('precip'), 0);
+    state.all = false;
+    state.hourly = true;
+    state.stamp = time[end - 1];
+    assert.equal(value('snow'), 6);
+    assert.equal(value('temp'), hourly.temperature_2m[end - 1]);
+    assert.equal(value('gust'), 15);
+    // A neighbouring grid node can use a different local date and UTC start.
+    const shifted = Object.fromEntries(Object.entries(hourly).map(([k,arr]) => [k,arr.slice(4)]));
+    assert.equal(app.forecastPeriodValue({timezone:'UTC',hourly:shifted},'snow',state),6);
+    shifted.time[end - 4] += 3600;
+    assert.equal(app.forecastPeriodValue({hourly:shifted},'snow',state),null);
+  }
+});
+
+test('Forecast map clips a partial last day to the point horizon and rejects gaps inside it', () => {
+  const app = fixture(), start = Date.UTC(2026,11,20) / 1000;
+  const time = Array.from({length: 50}, (_, i) => start + i * 3600);
+  const hourly = {time, temperature_2m:time.map((_,i) => i < 30 ? 0 : null),
+    snowfall:time.map(() => 2), precipitation:time.map(() => 0)};
+  const point = {timezone:'UTC', hourly};
+  const days = app.daysFor(point, start);
+  const state = {forecast:true, days, index:1, through:time[29], all:true};
+  const snow = () => app.forecastPeriodValue(point, 'snow', state);
+  assert.equal(snow(),58);
+  state.all = false;
+  assert.equal(snow(),10);
+  hourly.snowfall[28] = null;
+  assert.equal(snow(),null);
+  assert.equal(app.forecastPeriodValue(point, 'gust', state),null);
+  state.hourly = true;
+  state.stamp = time[29];
+  assert.equal(snow(),null);
+  assert.equal(app.forecastPeriodValue(point, 'temp', state),0);
 });
 
 test('Stored series preserve timestamps, temperatures, large numbers, gaps and old cache entries', () => {

@@ -1563,6 +1563,38 @@ dialog h3 {
 #week .history-head {
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
+#weekMapOptions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+#weekLayer, #forecastStep {
+  padding: 8px 10px;
+  font-size: .86rem;
+  color: var(--lime);
+  background: #203431;
+  border: 1px solid #415751;
+  border-radius: 8px;
+}
+#weekValue {
+  margin-left: auto;
+  font-size: .85rem;
+  font-weight: 550;
+  color: #d7e6df;
+}
+#weekScope { flex-shrink: 0; }
+#week #weekScope button { padding: 7px 12px; }
+@media (max-width: 760px) {
+  #weekMapOptions { margin-top: 8px; gap: 6px; padding-bottom: 7px; }
+  #weekScope { width: 100%; }
+  #week #weekScope button { padding: 7px 4px; }
+  #weekLayer { font-size: .8rem; padding: 7px 4px; max-width: 49%; }
+  #weekValue { flex: 1; text-align: right; font-size: .8rem; }
+}
 #weekScroll {
   border-block: 1px solid var(--line);
 }

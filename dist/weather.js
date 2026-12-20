@@ -457,7 +457,7 @@ function metricFields(ids, animate = false) {
   return [...fields];
 }
 function gridFields(state) {
-  if (state) return [state.metric];
+  if (state) return [state.forecast ? periodFields[state.metric] : state.metric];
   return metricFields(weatherLayers(), true);
 }
 function gridIncludes(surface, fields) {
@@ -724,7 +724,7 @@ function gridPreview(plan, seq, state) {
     const frame = surfaceFor(plan, nodes, true, at);
     frame.times = times;
     frame.preview = true;
-    if (state) state.grid = frame;
+    if (historyMode(state)) state.grid = frame;
     else {
       frame.points = plan.points;
       grid = frame;
@@ -742,14 +742,14 @@ async function loadGrid(force = false) {
   if (movingMap) return;
   cancelGrid();
   const seq = gridSeq;
-  if (pastMap) return loadPastGrid(seq, force);
-  if (!weatherLayers().length) {
+  if (historyMode(pastMap)) return loadPastGrid(seq, force);
+  if (!pastMap && !weatherLayers().length) {
     gridNote = '';
     drawField();
     return;
   }
   const b = box(),
-    plan = gridPlan(b), fields = gridFields(null);
+    plan = gridPlan(b), fields = gridFields(pastMap);
   gridDetail.expire();
   if (grid && !gridIncludes(grid, fields)) grid = null;
   if (!plan) {
@@ -764,7 +764,7 @@ async function loadGrid(force = false) {
   // publication times and the latest forecast are still in flight.
   if (!grid && !force) {
     gridRequest = new AbortController();
-    const saved = await gridDetail.cachedSurface(plan, gridRequest.signal, null);
+    const saved = await gridDetail.cachedSurface(plan, gridRequest.signal, pastMap);
     if (seq !== gridSeq || movingMap) return;
     if (saved) {
       grid = saved;
@@ -806,7 +806,7 @@ async function loadGrid(force = false) {
       times,
       stale,
     } = await forecastSamples(plan.points, controller.signal, 'Forecast map', force, currentModel,
-      covers(grid, b) && hasGridTime(grid) ? null : gridPreview(plan, seq, null), fields);
+      covers(grid, b) && hasGridTime(grid) ? null : gridPreview(plan, seq, pastMap), fields);
     if (seq !== gridSeq) return;
     const partial = nodes.includes(null);
     if (!nodes.some(Boolean) || (partial && covers(grid, b) && !grid.partial && hasGridTime(grid))) {
@@ -822,7 +822,7 @@ async function loadGrid(force = false) {
   } catch {
     if (seq !== gridSeq) return;
     if (!covers(grid, b) || !hasGridTime(grid)) {
-      const fallback = await gridDetail.cachedSurface(plan, controller.signal, null);
+      const fallback = await gridDetail.cachedSurface(plan, controller.signal, pastMap);
       if (seq !== gridSeq) return;
       grid = fallback;
       if (grid) gridAt = grid.at;

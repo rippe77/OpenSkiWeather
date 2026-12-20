@@ -18,7 +18,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="openskiweather-180.png" />
     <link rel="stylesheet" href="vendor/leaflet.css" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-    <link rel="stylesheet" href="style.css?v=67" />
+    <link rel="stylesheet" href="style.css?v=68" />
   </head>
   <body>
     <header>
@@ -643,6 +643,15 @@
             <div><span>Total precip.</span><strong id="weekPrecip"></strong></div>
             <div><span>New snow</span><strong id="weekSnow"></strong></div>
           </div>
+          <div id="weekMapOptions">
+            <div id="weekScope" class="segments" role="group" aria-label="Forecast map period">
+              <button data-scope="all" aria-pressed="true">Full period</button>
+              <button data-scope="day" aria-pressed="false">Day</button>
+              <button data-scope="hour" aria-pressed="false">Hour</button>
+            </div>
+            <select id="weekLayer" aria-label="Forecast map layer"></select>
+            <output id="weekValue" for="weekLayer weekCursor"></output>
+          </div>
           <div class="history-plot-head">
             <div><button id="weekDaily" hidden>All days</button><strong id="weekScale"></strong></div>
             <div class="history-keys">
@@ -696,6 +705,7 @@
               <strong id="pastStamp"></strong>
               <p id="pastZone"></p>
             </div>
+            <button id="forecastStep" hidden>Hourly</button>
             <div class="segments" role="group" id="pastPeriod" aria-label="Map history period">
               <button data-length="7" aria-label="7 days">7d</button>
               <button data-length="14" aria-label="14 days">14d</button>
@@ -1356,10 +1366,10 @@
     <script src="survey-coverage.js?v=45"></script>
     <script src="terrain-surveys.js?v=45"></script>
     <script src="terrain-data.js?v=62"></script>
-    <script src="inspection.js?v=56"></script>
+    <script src="inspection.js?v=68"></script>
     <script src="model-runs.js?v=34"></script>
     <script src="weather-cache.js?v=50"></script>
-    <script src="weather.js?v=50"></script>
+    <script src="weather.js?v=68"></script>
     <script src="models.js?v=23"></script>
     <script src="api-monitor.js?v=56"></script>
     <script src="analysis-core.js?v=55"></script>
@@ -1376,23 +1386,23 @@
     <script src="photo-tiles.js?v=63"></script>
     <script src="map-link.js?v=66"></script>
     <script src="particles.js?v=50"></script>
-    <script src="map.js?v=64"></script>
+    <script src="map.js?v=68"></script>
     <script src="weather-report.js?v=67"></script>
-    <script src="forecast.js?v=67"></script>
+    <script src="forecast.js?v=68"></script>
     <script src="history.js?v=67"></script>
-    <script src="history-map.js?v=50"></script>
+    <script src="history-map.js?v=68"></script>
     <script src="area-levels.js?v=62"></script>
     <script src="area-local.js?v=62"></script>
     <script src="area-tools.js?v=64"></script>
     <script src="area-maps.js?v=63"></script>
-    <script src="offline.js?v=62"></script>
+    <script src="offline.js?v=68"></script>
     <script src="vendor/delaunator.min.js"></script>
-    <script src="grid-detail.js?v=64"></script>
+    <script src="grid-detail.js?v=68"></script>
     <script src="ski-data.js?v=57"></script>
     <script src="ski-map.js?v=65"></script>
-    <script src="model-chooser.js?v=67"></script>
+    <script src="model-chooser.js?v=68"></script>
     <aside id="mapHelp" role="tooltip" hidden><strong></strong><p></p><span></span></aside>
-    <script src="layer-support.js?v=27"></script>
+    <script src="layer-support.js?v=68"></script>
     <script src="layer-help.js?v=66"></script>
     <script src="jma.js?v=10"></script>
     <script src="live-data.js?v=22"></script>
@@ -1415,7 +1425,7 @@
     <script src="map-tools.js?v=65"></script>
     <script src="sun-overlay.js?v=62"></script>
     <script src="point-analysis.js?v=27"></script>
-    <script src="browse-offline.js?v=63"></script>
-    <script src="app.js?v=67"></script>
+    <script src="browse-offline.js?v=68"></script>
+    <script src="app.js?v=68"></script>
   </body>
 </html>

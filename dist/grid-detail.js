@@ -17,7 +17,7 @@ const gridDetail = (() => {
     selected = [];
   let retained = new Map(),
     retainedGroup;
-  const groupFor = (state) => (state ? historyGroup(state) : forecastGroup());
+  const groupFor = (state) => (historyMode(state) ? historyGroup(state) : forecastGroup());
   function remember(key, entry) {
     if ((retained.get(key)?.at ?? 0) <= entry.at) retained.set(key, entry);
   }
@@ -79,14 +79,14 @@ const gridDetail = (() => {
     if (!removed && !trimmed) return false;
     if (removed) grid.partial = true;
     if (oldest === Infinity && retainedGroup === group) {
-      const fields = gridFields(null);
+      const fields = gridFields(pastMap);
       for (const entry of retained.values())
         if (weatherCache.coversFields(entry.row, fields)) oldest = Math.min(oldest, entry.at);
     }
     if (oldest === Infinity) {
       grid = null;
       gridAt = 0;
-      if (!pastMap) gridNote = 'Forecast expired';
+      if (!historyMode(pastMap)) gridNote = 'Forecast expired';
     } else grid.at = gridAt = oldest;
     return true;
   }
@@ -266,7 +266,7 @@ const gridDetail = (() => {
   // detail in the once-a-minute check, keeping one timestamp per source.
   function sourceTimes() {
     const times = new Map();
-    if (!grid || !weatherLayers().length) return times;
+    if (!grid || (!pastMap && !weatherLayers().length)) return times;
     const named = currentModel !== modelAtlas.best;
     function track(ll, at) {
       for (const id of named ? [currentModel.id] : modelRuns.sources(ll))
@@ -275,7 +275,7 @@ const gridDetail = (() => {
     if (named) times.set(currentModel.id, gridAt);
     else grid.points?.forEach((ll, i) => track(ll, grid.times?.[i] ?? gridAt));
     if (retainedGroup === forecastGroup()) {
-      const fields = gridFields(null);
+      const fields = gridFields(pastMap);
       for (const [key, entry] of retained)
         if (weatherCache.coversFields(entry.row, fields)) track(key.split(',').map(Number), entry.at);
     }
@@ -283,7 +283,8 @@ const gridDetail = (() => {
   }
   async function refine(plan, b, signal) {
     const state = pastMap,
-      surface = state ? state.grid : grid,
+      surface = mapSurface(),
+      history = historyMode(state),
       ticket = ++generation,
       group = groupFor(state), fields = gridFields(state);
     const valid = () => ticket === generation && !signal.aborted && state === pastMap && !offlineMode;
@@ -305,7 +306,7 @@ const gridDetail = (() => {
       const targets = candidates(plan, b, mode, mode === 'base' ? null : contrasts(plan,surface,state));
       // Revisit saved detail from earlier zooms after the regular pass.
       // Preserve the Base opt-out, Auto budget and per-batch quota checks.
-      if (!state && mode !== 'base' && !surface.partial) {
+      if (!history && mode !== 'base' && !surface.partial) {
         const planned = new Set([...plan.points, ...targets].map(keyOf));
         for (const [key, entry] of retained) {
           if (mode === 'auto' && targets.length >= 64) break;
@@ -326,8 +327,8 @@ const gridDetail = (() => {
       // One batch at a time. Recompute the headroom after every batch,
       // including foreground work in other tabs and server cooldowns.
       let wait = 450, partial = false, painted = Date.now(), retry = [], rateLimited = false;
-      const days = state ? 33 : Math.min(15,Math.ceil(currentModel.hours/24)+8);
-      const quota = () => apiMonitor.detailQuota(!!state, fields.length, retry, days);
+      const days = history ? 33 : Math.min(15,Math.ceil(currentModel.hours/24)+8);
+      const quota = () => apiMonitor.detailQuota(history, fields.length, retry, days);
       while (missing.length && valid()) {
         if (wait) await delay(wait, signal);
         wait = 200;
@@ -361,10 +362,10 @@ const gridDetail = (() => {
         }
         note = 'Refining…';
         renderStatus();
-        const batch = missing.splice(0, Math.min(state ? 10 : 12, budget)).filter(needed);
+        const batch = missing.splice(0, Math.min(history ? 10 : 12, budget)).filter(needed);
         if (!batch.length) continue;
         if (spacing) wait = Math.max(wait,Math.ceil(spacing*batch.length));
-        const result = state
+        const result = history
           ? await historySamples(batch, signal, state, true, false, true)
           : await forecastSamples(batch, signal, 'Forecast detail', false, currentModel, null, fields);
         if (!valid()) return;
@@ -585,7 +586,7 @@ const gridDetail = (() => {
       retainedGroup = group;
       retained.clear();
     }
-    if (!offlineMode && !pastMap && point && !point.estimated &&
+    if (!offlineMode && !historyMode(pastMap) && point && !point.estimated &&
         weatherCache.displayable(group, pointAt, Date.now(), place.slice(2, 4))) {
       remember(keyOf(place.slice(2, 4)), { at: pointAt, row: point });
     }
@@ -615,7 +616,7 @@ const gridDetail = (() => {
       .sort((a, b) => b.value - a.value);
     const total = ordered.length;
     const now = Date.now();
-    const saved = offlineMode || pastMap ? 0 :
+    const saved = offlineMode || historyMode(pastMap) ? 0 :
       ordered.filter(p => !weatherCache.freshAt(group, p.at, now, p.ll)).length;
     surface.saved = saved;
     const savedLabel = saved ? ' · ' + saved + ' saved' : '';
@@ -726,7 +727,7 @@ const gridDetail = (() => {
       Math.min(...Array.from(points.values(), (p) => p.at)),
     );
     surface.times = plan.points.map(ll => points.get(keyOf(ll))?.at);
-    if (!state) surface.points = plan.points;
+    if (!historyMode(state)) surface.points = plan.points;
     return surface;
   }
   return { setup, prepare, lookup, clear, cancel, refine, cachedSurface, triangulate, sourceTimes, expire };

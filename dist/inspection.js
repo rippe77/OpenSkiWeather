@@ -413,7 +413,7 @@ function pinInspection(latlng, pickRoute = true) {
   if (typeof livePanel!=='undefined') livePanel.pin();
   map.attributionControl?.addAttribution(demCredit);
   inspection = { latlng, pinned: true };
-  if (pastMap) resolvePastPin(inspection);
+  if (historyMode(pastMap)) resolvePastPin(inspection);
   $('map').classList.add('inspecting');
   renderInspection();
 }
